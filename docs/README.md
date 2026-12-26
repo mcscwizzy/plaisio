@@ -94,6 +94,9 @@ PLAISIO, BHF, and CKL.
 - [LX1 lexicon readiness audit](lexicon-v1-readiness-audit.md) — measured
   architecture and coverage audit, prioritized gap analysis, LX2–LX6 phased
   proposal, 1.0 acceptance criteria, and Hebrew/Aramaic/Greek test cases.
+- [LX2 lexical data integrity report](lexicon-v1-lx2-report.md) — implemented
+  Aramaic classification, Greek Strong's mapping, word forms, provenance,
+  normalization, coverage results, remaining blockers, and LX3 scope.
 - [Data retention](bhf-data-retention.md) — what is source data, runtime
   output, and historical evidence.
 

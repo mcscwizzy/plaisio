@@ -118,6 +118,9 @@ class WordStudyService:
             "path": str(self.database_path),
             "lexical_database_found": self.database_path.is_file(),
             "lexical_entry_count": 0,
+            "hebrew_entry_count": 0,
+            "aramaic_entry_count": 0,
+            "greek_entry_count": 0,
             "verse_word_count": 0,
             "word_form_count": 0,
             "sample_checks": [],
@@ -131,6 +134,11 @@ class WordStudyService:
 
         try:
             diagnostics["lexical_entry_count"] = self.repository.count_entries()
+            counts_method = getattr(self.repository, "counts_by_language", None)
+            entry_counts = counts_method() if counts_method is not None else {}
+            diagnostics["hebrew_entry_count"] = int(entry_counts.get("hebrew", 0))
+            diagnostics["aramaic_entry_count"] = int(entry_counts.get("aramaic", 0))
+            diagnostics["greek_entry_count"] = int(entry_counts.get("greek", 0))
             diagnostics["verse_word_count"] = self.repository.count_table("verse_words")
             diagnostics["word_form_count"] = self.repository.count_table("word_forms")
             diagnostics["sample_checks"] = [
@@ -195,6 +203,9 @@ class WordStudyService:
         *,
         query: str | None,
     ) -> WordOccurrence | list[WordOccurrence] | None:
+        token_book, token_chapter, token_verse = self._token_reference(
+            book, chapter, verse
+        )
         position = _int_or_none(
             _first(
                 passage,
@@ -205,20 +216,26 @@ class WordStudyService:
             )
         )
         if position is not None:
-            occurrence = self.repository.lookup_word_at_position(book, chapter, verse, position)
+            occurrence = self.repository.lookup_word_at_position(
+                token_book, token_chapter, token_verse, position
+            )
             if occurrence is not None:
                 return occurrence
-            if self.repository.count_verse_words(book, chapter, verse):
+            if self.repository.count_verse_words(token_book, token_chapter, token_verse):
                 return _UnavailableResolution(
                     f"No deterministic original-language token exists at position {position} "
-                    f"for {book} {chapter}:{verse}."
+                    f"for {token_book} {token_chapter}:{token_verse}."
                 )
-            return _UnavailableResolution(_no_verse_tokens_message(book, chapter, verse))
+            return _UnavailableResolution(
+                _no_verse_tokens_message(token_book, token_chapter, token_verse)
+            )
 
         strongs_number = _strongs_from_context(passage, query)
         if strongs_number:
             entries = self.repository.lookup_by_strongs(strongs_number)
-            occurrence = self._occurrence_for_entries(book, chapter, verse, entries)
+            occurrence = self._occurrence_for_entries(
+                token_book, token_chapter, token_verse, entries
+            )
             if occurrence is not None:
                 return occurrence
 
@@ -226,13 +243,19 @@ class WordStudyService:
         lemma = str(_first(passage, "lemma", "selected_lemma") or "").strip()
         if language and lemma:
             entries = self.repository.lookup_by_lemma(language, lemma)
-            occurrence = self._occurrence_for_entries(book, chapter, verse, entries)
+            occurrence = self._occurrence_for_entries(
+                token_book, token_chapter, token_verse, entries
+            )
             if occurrence is not None:
                 return occurrence
 
-        verse_words = self.repository.lookup_verse_words(book, chapter, verse)
+        verse_words = self.repository.lookup_verse_words(
+            token_book, token_chapter, token_verse
+        )
         if not verse_words:
-            return _UnavailableResolution(_no_verse_tokens_message(book, chapter, verse))
+            return _UnavailableResolution(
+                _no_verse_tokens_message(token_book, token_chapter, token_verse)
+            )
 
         selected = str(
             _first(passage, "surface_form", "selected_surface_form", "selected_text")
@@ -252,6 +275,44 @@ class WordStudyService:
         # list made longer verses appear to have missing original-language
         # words and prevented readers from selecting later tokens.
         return verse_words
+
+    def _token_reference(self, book: str, chapter: int, verse: int) -> tuple[str, int, int]:
+        """Resolve a passage reference to its token verse.
+
+        Missing direct token verses use the verse map (Joel 2:28, Malachi 4:1).
+        A multi-mapped English reference also uses the map (Psalm 51:1 -> token
+        Psalm 51:3, not the superscription at token 51:1). A direct token verse
+        with at most one map row is kept as-is so existing token-oriented
+        callers (for example Psalm 51:3) remain stable until an explicit
+        reference scheme is added.
+        """
+
+        count_method = getattr(self.repository, "count_verse_words", None)
+        resolve_method = getattr(self.repository, "resolve_english_verse", None)
+        if count_method is None or resolve_method is None:
+            return book, chapter, verse
+        try:
+            direct_count = int(count_method(book, chapter, verse) or 0)
+            mapped = resolve_method(book, chapter, verse) or []
+        except (sqlite3.Error, ValueError, TypeError):
+            return book, chapter, verse
+        candidates: list[tuple[str, int, int]] = []
+        for row in mapped:
+            token_chapter = _int_or_none(row.get("token_chapter"))
+            token_verse = _int_or_none(row.get("token_verse"))
+            mapped_book = str(row.get("book") or book).strip() or book
+            if token_chapter is None or token_verse is None:
+                continue
+            try:
+                if int(count_method(mapped_book, token_chapter, token_verse) or 0) > 0:
+                    candidates.append((mapped_book, token_chapter, token_verse))
+            except (sqlite3.Error, ValueError, TypeError):
+                continue
+        if direct_count > 0 and len(mapped) <= 1:
+            return book, chapter, verse
+        if candidates:
+            return candidates[-1]
+        return book, chapter, verse
 
     def _occurrence_for_entries(
         self,
@@ -314,10 +375,14 @@ class WordStudyService:
         entries = self._entries_for_occurrence(occurrence)
         if not entries:
             identifier = occurrence.strongs_number or occurrence.lemma or occurrence.surface_form
+            status_detail = ""
+            if occurrence.resolution_status:
+                reason = f" ({occurrence.resolution_reason})" if occurrence.resolution_reason else ""
+                status_detail = f" Token status: {occurrence.resolution_status}{reason}."
             return _unavailable(
                 reference,
                 "Original-language token was found, but no lexicon entry resolved for "
-                f"{identifier} at {occurrence.reference}.",
+                f"{identifier} at {occurrence.reference}.{status_detail}",
                 translation_id=translation_id,
                 translation_text=translation_text,
             )
@@ -326,11 +391,8 @@ class WordStudyService:
             for entry in entries
             for gloss in entry.glosses
         )
-        representative = self.repository.find_occurrences(
-            occurrence.language,
-            occurrence.lemma,
-            limit=5,
-        )
+        representative = self._representative_occurrences(occurrence)
+        homographs = self._homograph_entries(occurrence, entries)
         repository_sources = self.repository.sources()
         sources = _sources_for_entries(entries, repository_sources)
         sources = _with_occurrence_source(sources, occurrence, repository_sources)
@@ -359,6 +421,7 @@ class WordStudyService:
             morphology_code=occurrence.morphology_code,
             lexical_range=lexical_range,
             lexical_entries=entries,
+            homograph_entries=homographs,
             representative_occurrences=representative,
             sources=sources,
             contextual_information=contextual_information,
@@ -367,11 +430,66 @@ class WordStudyService:
         )
 
     def _entries_for_occurrence(self, occurrence: WordOccurrence) -> list[LexicalEntry]:
-        entries: list[LexicalEntry] = []
+        """Resolve the primary entry by exact Strong's identity first.
+
+        Homograph entries that share a normalized lemma are never mixed into
+        the primary entry list; they are exposed separately as alternatives.
+        """
+
         if occurrence.strongs_number:
-            entries.extend(self.repository.lookup_by_strongs(occurrence.strongs_number))
-        entries.extend(self.repository.lookup_by_lemma(occurrence.language, occurrence.lemma))
-        return _dedupe_entries(entries)
+            lookup_any = getattr(self.repository, "lookup_by_strongs_any_language", None)
+            entries = (
+                lookup_any(occurrence.strongs_number)
+                if lookup_any is not None
+                else self.repository.lookup_by_strongs(occurrence.strongs_number)
+            )
+            if entries:
+                return _dedupe_entries(entries)
+        entries = self.repository.lookup_by_lemma(occurrence.language, occurrence.lemma)
+        if entries:
+            return _dedupe_entries(entries)
+        exact_lookup = getattr(self.repository, "lookup_by_lemma_exact", None)
+        if exact_lookup is not None:
+            return _dedupe_entries(exact_lookup(occurrence.language, occurrence.lemma))
+        return []
+
+    def _homograph_entries(
+        self,
+        occurrence: WordOccurrence,
+        primary: list[LexicalEntry],
+    ) -> list[LexicalEntry]:
+        if not occurrence.lemma:
+            return []
+        candidates = self.repository.lookup_by_lemma(occurrence.language, occurrence.lemma)
+        primary_keys = {
+            (entry.source, entry.lemma, entry.strongs_number)
+            for entry in primary
+        }
+        return [
+            entry
+            for entry in _dedupe_entries(candidates)
+            if (entry.source, entry.lemma, entry.strongs_number) not in primary_keys
+        ]
+
+    def _representative_occurrences(
+        self,
+        occurrence: WordOccurrence,
+        *,
+        limit: int = 5,
+    ) -> list[WordOccurrence]:
+        by_strongs = getattr(self.repository, "find_occurrences_by_strongs", None)
+        if occurrence.strongs_number and by_strongs is not None:
+            rows = by_strongs(
+                occurrence.language,
+                occurrence.strongs_number,
+                limit=limit,
+            )
+            if rows:
+                return rows
+        find = getattr(self.repository, "find_occurrences", None)
+        if find is None:
+            return []
+        return find(occurrence.language, occurrence.lemma, limit=limit)
 
     def _ambiguous_result(
         self,
@@ -522,15 +640,23 @@ def _plain_morphology(morphology: Mapping[str, Any]) -> str:
     return ", ".join(str(morphology[key]) for key in ordered if morphology.get(key))
 
 
+def _source_name(source: Mapping[str, Any]) -> str:
+    return str(source.get("name") or source.get("source") or "").strip()
+
+
 def _sources_for_entries(
     entries: list[LexicalEntry],
     repository_sources: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
-    source_by_name = {str(source.get("name")): source for source in repository_sources}
+    source_by_name = {
+        _source_name(source): source
+        for source in repository_sources
+        if _source_name(source)
+    }
     output: list[dict[str, Any]] = []
     for entry in entries:
         source = dict(source_by_name.get(entry.source, {}))
-        source.setdefault("name", entry.source)
+        source["name"] = entry.source
         if entry.license:
             source.setdefault("license", entry.license)
         if entry.attribution:
@@ -546,9 +672,13 @@ def _with_occurrence_source(
 ) -> list[dict[str, Any]]:
     if not occurrence.source:
         return sources
-    source_by_name = {str(source.get("name")): source for source in repository_sources}
+    source_by_name = {
+        _source_name(source): source
+        for source in repository_sources
+        if _source_name(source)
+    }
     source = dict(source_by_name.get(occurrence.source, {}))
-    source.setdefault("name", occurrence.source)
+    source["name"] = occurrence.source
     return _dedupe_source_dicts([*sources, source])
 
 

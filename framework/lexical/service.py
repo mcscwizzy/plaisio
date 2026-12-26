@@ -14,6 +14,7 @@ from typing import Any, Iterable
 
 from .models import LexicalEntry
 from .repository import LexicalRepository
+from .schema import SCHEMA_VERSION
 
 
 DEFAULT_LEXICAL_DATABASE_PATH = str(Path(__file__).resolve().parent / "database" / "lexicon.sqlite")
@@ -45,7 +46,18 @@ def bundled_lexical_database_path() -> Path:
     runtime_dir.mkdir(parents=True, exist_ok=True)
     runtime_path = runtime_dir / packaged_path.name
     if runtime_path.is_file():
-        return runtime_path
+        try:
+            connection = sqlite3.connect(f"file:{runtime_path}?mode=ro", uri=True)
+            try:
+                version = int(connection.execute("PRAGMA user_version").fetchone()[0])
+            finally:
+                connection.close()
+        except (sqlite3.Error, OSError, TypeError, ValueError):
+            version = 0
+        if version >= SCHEMA_VERSION:
+            return runtime_path
+        # Rematerialize stale files (for example a v2 database left in a
+        # reused serverless /tmp directory) by replacing them atomically.
 
     temporary_path: str | None = None
     try:
@@ -139,7 +151,9 @@ class LexicalLookupService:
             "lexical_database_found": self.database_path.is_file(),
             "lexical_entry_count": 0,
             "hebrew_entries": 0,
+            "aramaic_entries": 0,
             "greek_entries": 0,
+            "word_form_count": 0,
             "build_command": lexical_database_build_command(self.database_path),
         }
         if not diagnostics["lexical_database_found"]:
@@ -149,7 +163,9 @@ class LexicalLookupService:
             counts = self.repository.counts_by_language()
             diagnostics["lexical_entry_count"] = self.repository.count()
             diagnostics["hebrew_entries"] = counts.get("hebrew", 0)
+            diagnostics["aramaic_entries"] = counts.get("aramaic", 0)
             diagnostics["greek_entries"] = counts.get("greek", 0)
+            diagnostics["word_form_count"] = self.repository.count_table("word_forms")
         except (OSError, sqlite3.Error, ValueError) as exc:
             diagnostics["error"] = str(exc)
         return diagnostics
@@ -157,11 +173,12 @@ class LexicalLookupService:
     def _log_startup_diagnostics(self) -> dict[str, Any]:
         diagnostics = self.diagnostics()
         LOGGER.info(
-            "lexical database found=%s path=%s lexical entry count=%d Hebrew entries=%d Greek entries=%d",
+            "lexical database found=%s path=%s lexical entry count=%d Hebrew entries=%d Aramaic entries=%d Greek entries=%d",
             diagnostics["lexical_database_found"],
             diagnostics["path"],
             diagnostics["lexical_entry_count"],
             diagnostics["hebrew_entries"],
+            diagnostics["aramaic_entries"],
             diagnostics["greek_entries"],
         )
         if not diagnostics["lexical_database_found"]:
@@ -205,17 +222,21 @@ class LexicalLookupService:
         """Resolve only explicit original-language targets in a question."""
 
         normalized_language = str(language or "").strip().lower()
-        if normalized_language not in {"hebrew", "greek"}:
+        if normalized_language not in {"hebrew", "greek", "aramaic"}:
             normalized_language = ""
         candidates: list[LexicalEntry] = []
         seen: set[tuple[str, str, str]] = set()
         strongs_numbers = [match.group("value") for match in _STRONGS_RE.finditer(question or "")]
         for strongs_number in strongs_numbers:
-            current_language = normalized_language or (
-                "hebrew" if strongs_number.upper().startswith("H") else "greek"
-            )
-            for entry in self.lookup(language=current_language, strongs=strongs_number):
-                _append_unique(candidates, seen, entry)
+            if normalized_language:
+                languages: tuple[str, ...] = (normalized_language,)
+            elif strongs_number.upper().startswith("H"):
+                languages = ("hebrew", "aramaic")
+            else:
+                languages = ("greek",)
+            for current_language in languages:
+                for entry in self.lookup(language=current_language, strongs=strongs_number):
+                    _append_unique(candidates, seen, entry)
         if normalized_language:
             for term in terms:
                 for entry in self.lookup(

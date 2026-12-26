@@ -70,6 +70,9 @@ class WordOccurrence:
     morphology_code: str | None
     source: str | None
     source_word_id: str | None
+    strongs_source: str | None = None
+    resolution_status: str | None = None
+    resolution_reason: str | None = None
 
     @property
     def reference(self) -> str:
@@ -90,5 +93,8 @@ class WordOccurrence:
             "morphology_code": self.morphology_code,
             "source": self.source,
             "source_word_id": self.source_word_id,
+            "strongs_source": self.strongs_source,
+            "resolution_status": self.resolution_status,
+            "resolution_reason": self.resolution_reason,
             "reference": self.reference,
         }

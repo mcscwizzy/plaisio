@@ -6,30 +6,42 @@ the local SQLite database.
 
 ## Current Runtime
 
-The deterministic Word Study action now uses the standalone lexical SQLite
-database at `framework/lexical/database/lexicon.sqlite` through an application
-service layer. The model explanation path receives compact retrieved lexical
-context only after deterministic data is found.
+The deterministic Word Study action uses the standalone lexical SQLite
+database through an application service layer. The packaged database is
+`framework/lexical/database/lexicon.sqlite.gz`; a local
+`framework/lexical/database/lexicon.sqlite` takes precedence when present.
+When only the archive exists, runtime expands it into the writable runtime
+directory (`BHF_DATA_DIR`, `/tmp/bhf-data` on Vercel, or `.bhf-data` locally).
+The model explanation path receives compact retrieved lexical context only
+after deterministic data is found.
 
 Docker builds generate a seeded lexical database at
-`/app/.bhf-seed/lexicon.sqlite`. On first container start, the entrypoint copies
-that seed to the mounted runtime path, `.bhf/lexicon.sqlite` on the host and
-`/app/.bhf-data/lexicon.sqlite` in the container, if the runtime file is
-missing.
+`/app/.bhf-seed/lexicon.sqlite` with Hebrew, Aramaic, and Greek entries, verse
+tokens, word forms, MACULA Greek Strong's mappings, and the OSHB exception
+verse map. On first container start, the entrypoint copies that seed to the
+mounted runtime path, `.bhf/lexicon.sqlite` on the host and
+`/app/.bhf-data/lexicon.sqlite` in the container, according to the configured
+seed policy.
 
 ## Runtime Data
 
 When the lexical database is populated, runtime code can retrieve:
 
-- Original-language word
+- Original-language word with source-supported language (`hebrew`, `aramaic`, or `greek`)
 - Lemma
 - Transliteration
-- Strong's identifier
-- Morphology code and decoded morphology
+- Strong's identifier and mapping provenance
+- Morphology code and decoded morphology (including Aramaic stems/states and Hebrew/Greek suffixes)
 - Concise gloss/definition data
-- Verse word positions
-- Representative occurrences by exact lemma
+- Verse word positions and verse-map resolution
+- Representative occurrences by Strong's number
+- Token resolution status (`resolved`, `prefix_or_particle`, or `source_gap`) with reason
 - Source attribution
+
+Tokens that are prefixes/particles without a Strong's number are classified
+`prefix_or_particle`; Greek compound/zero MACULA mappings are explicit
+`source_gap` rows. Word Study reports these statuses instead of inventing an
+entry or Strong's number.
 
 If a selected English word cannot be aligned to one original-language token,
 the UI should present all original words in the verse and let the user choose.
@@ -64,10 +76,11 @@ sense.
 
 ## Troubleshooting
 
-If `framework/lexical/database/lexicon.sqlite` is missing, startup logs a
-diagnostic with the expected path and build command. Word Study should treat
-lexical data as unavailable in that state; it must not invent Hebrew or Greek
-definitions, Strong's numbers, or lexical ranges from model memory.
+If both the local database and `framework/lexical/database/lexicon.sqlite.gz`
+are missing, startup logs a diagnostic with the expected path and build
+command. Word Study should treat lexical data as unavailable in that state; it
+must not invent Hebrew, Aramaic, or Greek definitions, Strong's numbers, or
+lexical ranges from model memory.
 
 In Docker, if Word Study is still using an old lexical database, remove
 `.bhf/lexicon.sqlite` and rebuild/restart the web container so the image seed is

@@ -3,14 +3,18 @@
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 import threading
 from pathlib import Path
 from typing import Any
 
 from framework.canonical_library.lexicon_normalization import (
+    normalize_lemma_identity,
     normalize_script_form,
+    normalize_strongs_number,
     normalize_transliteration as normalize_lexical_transliteration,
+    transliteration_aliases,
 )
 
 from .models import LexicalEntry, WordOccurrence
@@ -45,6 +49,7 @@ class LexicalRepository:
             pass
 
     def lookup_by_strongs(self, language: str, strongs: str) -> list[LexicalEntry]:
+        language = language.strip().lower()
         normalized = _normalize_strongs(strongs, language)
         if not normalized:
             return []
@@ -56,7 +61,33 @@ class LexicalRepository:
             WHERE e.language = ? AND e.strongs_number = ?
             ORDER BY e.source, e.id
             """,
-            (language.strip().lower(), normalized),
+            (language, normalized),
+        ).fetchall()
+        return [_entry_from_row(row) for row in rows]
+
+    def lookup_by_strongs_any_language(self, strongs: str) -> list[LexicalEntry]:
+        """Look up a Strong's identifier across Hebrew/Aramaic/Greek.
+
+        Strong's identifiers are unique within the H range and the G range, so
+        an exact identifier is safe cross-language identity. This is needed for
+        Aramaic tokens whose dictionary entry is tagged as a shared proper name
+        in the Hebrew source (for example H426 / H1841).
+        """
+
+        normalized = normalize_strongs_number(strongs)
+        if not normalized:
+            return []
+        if normalized[0] not in {"H", "G"}:
+            return []
+        rows = self._connection.execute(
+            """
+            SELECT e.*, s.attribution
+            FROM lexical_entries AS e
+            LEFT JOIN lexical_sources AS s ON s.source = e.source
+            WHERE e.strongs_number = ?
+            ORDER BY CASE e.language WHEN 'aramaic' THEN 0 ELSE 1 END, e.source, e.id
+            """,
+            (normalized,),
         ).fetchall()
         return [_entry_from_row(row) for row in rows]
 
@@ -77,8 +108,9 @@ class LexicalRepository:
         ).fetchall()
         return [_entry_from_row(row) for row in rows]
 
-    def lookup_by_transliteration(self, language: str, transliteration: str) -> list[LexicalEntry]:
-        normalized = _normalize_transliteration(transliteration)
+    def lookup_by_lemma_exact(self, language: str, lemma: str) -> list[LexicalEntry]:
+        language = language.strip().lower()
+        normalized = normalize_lemma_identity(lemma, language=language)
         if not normalized:
             return []
         rows = self._connection.execute(
@@ -86,12 +118,58 @@ class LexicalRepository:
             SELECT e.*, s.attribution
             FROM lexical_entries AS e
             LEFT JOIN lexical_sources AS s ON s.source = e.source
-            WHERE e.language = ? AND e.normalized_transliteration = ?
+            WHERE e.language = ? AND e.normalized_lemma_exact = ?
             ORDER BY e.source, e.id
             """,
-            (language.strip().lower(), normalized),
+            (language, normalized),
         ).fetchall()
         return [_entry_from_row(row) for row in rows]
+
+    def lookup_by_transliteration(self, language: str, transliteration: str) -> list[LexicalEntry]:
+        normalized = _normalize_transliteration(transliteration)
+        if not normalized:
+            return []
+        aliases = transliteration_aliases(transliteration, language=language)
+        placeholders = ",".join("?" for _ in aliases)
+        rows = self._connection.execute(
+            f"""
+            SELECT e.*, s.attribution
+            FROM lexical_entries AS e
+            LEFT JOIN lexical_sources AS s ON s.source = e.source
+            WHERE e.language = ? AND e.normalized_transliteration IN ({placeholders})
+            ORDER BY CASE WHEN e.normalized_transliteration = ? THEN 0 ELSE 1 END,
+                     e.source, e.id
+            """,
+            (language.strip().lower(), *aliases, normalized),
+        ).fetchall()
+        return [_entry_from_row(row) for row in rows]
+
+    def lookup_word_form(self, language: str, form: str) -> list[WordOccurrence]:
+        if not self._has_table("word_forms"):
+            return []
+        language = str(language or "").strip().lower()
+        normalized_form = _normalize_form(form, language=language)
+        aliases = transliteration_aliases(form, language=language)
+        if not normalized_form and not aliases:
+            return []
+        transliteration_placeholders = ",".join("?" for _ in aliases)
+        rows = self._connection.execute(
+            f"""
+            SELECT * FROM word_forms
+            WHERE language = ?
+              AND (
+                  normalized_form = ?
+                  OR normalized_transliteration IN ({transliteration_placeholders})
+              )
+            ORDER BY surface_form, normalized_lemma, strongs_number, source_word_id
+            LIMIT 100
+            """,
+            (language, normalized_form, *aliases),
+        ).fetchall()
+        return [_occurrence_from_word_form_row(row) for row in rows]
+
+    # Alias that matches the older architecture note name.
+    lookup_word_forms = lookup_word_form
 
     def count(self) -> int:
         return int(self._connection.execute("SELECT COUNT(*) FROM lexical_entries").fetchone()[0])
@@ -120,7 +198,8 @@ class LexicalRepository:
         rows = self._connection.execute(
             """
             SELECT source, license, attribution, source_url, revision,
-                   imported_at, source_file
+                   imported_at, source_file, license_url, redistribution_status,
+                   content_hash, retrieved_at
             FROM lexical_sources
             ORDER BY source, revision
             """
@@ -223,6 +302,52 @@ class LexicalRepository:
         ).fetchall()
         return [_occurrence_from_row(row) for row in rows]
 
+    def find_occurrences_by_strongs(
+        self,
+        language: str,
+        strongs_number: str,
+        limit: int = 5,
+    ) -> list[WordOccurrence]:
+        if limit <= 0 or not self._has_table("verse_words"):
+            return []
+        normalized = _normalize_strongs_unfiltered(strongs_number)
+        if not normalized:
+            return []
+        rows = self._connection.execute(
+            """
+            SELECT *
+            FROM verse_words
+            WHERE language = ? AND strongs_number = ?
+            ORDER BY book, chapter, verse, word_position
+            LIMIT ?
+            """,
+            (str(language).strip().lower(), normalized, int(limit)),
+        ).fetchall()
+        return [_occurrence_from_row(row) for row in rows]
+
+    def resolve_english_verse(
+        self,
+        book: str,
+        chapter: int,
+        verse: int,
+    ) -> list[dict[str, Any]]:
+        """Resolve an English (KJV-style) reference to token verse rows."""
+
+        if not self._has_table("verse_map"):
+            return []
+        rows = self._connection.execute(
+            """
+            SELECT book, token_chapter, token_verse, english_chapter,
+                   english_verse, mapping_type, source
+            FROM verse_map
+            WHERE book = ? AND english_chapter = ? AND english_verse = ?
+            ORDER BY CASE mapping_type WHEN 'full' THEN 0 ELSE 1 END,
+                     token_chapter, token_verse, source
+            """,
+            (str(book).strip(), int(chapter), int(verse)),
+        ).fetchall()
+        return [dict(row) for row in rows]
+
     @property
     def _connection(self) -> sqlite3.Connection:
         holder = getattr(self._local, "connection_holder", None)
@@ -276,6 +401,7 @@ def _entry_from_row(row: sqlite3.Row) -> LexicalEntry:
 
 
 def _occurrence_from_row(row: sqlite3.Row) -> WordOccurrence:
+    keys = set(row.keys())
     return WordOccurrence(
         book=str(row["book"]),
         chapter=int(row["chapter"]),
@@ -290,6 +416,39 @@ def _occurrence_from_row(row: sqlite3.Row) -> WordOccurrence:
         morphology_code=_optional(row["morphology_code"]),
         source=_optional(row["source"]),
         source_word_id=_optional(row["source_word_id"]),
+        strongs_source=_optional(row["strongs_source"]) if "strongs_source" in keys else None,
+        resolution_status=(
+            _optional(row["resolution_status"]) if "resolution_status" in keys else None
+        ),
+        resolution_reason=(
+            _optional(row["resolution_reason"]) if "resolution_reason" in keys else None
+        ),
+    )
+
+
+def _occurrence_from_word_form_row(row: sqlite3.Row) -> WordOccurrence:
+    keys = set(row.keys())
+    return WordOccurrence(
+        book="",
+        chapter=0,
+        verse=0,
+        position=0,
+        language=str(row["language"]),
+        surface_form=str(row["surface_form"]),
+        lemma=str(row["lemma"]),
+        strongs_number=_optional(row["strongs_number"]),
+        morphology=_json_object(row["morphology_json"]),
+        transliteration=_optional(row["transliteration"]),
+        morphology_code=_optional(row["morphology_code"]),
+        source=_optional(row["source"]),
+        source_word_id=_optional(row["source_word_id"]),
+        strongs_source=_optional(row["strongs_source"]) if "strongs_source" in keys else None,
+        resolution_status=(
+            _optional(row["resolution_status"]) if "resolution_status" in keys else None
+        ),
+        resolution_reason=(
+            _optional(row["resolution_reason"]) if "resolution_reason" in keys else None
+        ),
     )
 
 
@@ -332,14 +491,23 @@ def _normalize_transliteration(value: str) -> str:
 
 
 def _normalize_strongs(value: str, language: str) -> str | None:
-    import re
-
     raw = str(value or "").strip().upper()
     match = re.fullmatch(r"([HG])?\s*0*([0-9]+)[A-Z]?", raw)
     if not match:
         return None
     prefix, digits = match.groups()
-    expected = "H" if language.strip().lower() == "hebrew" else "G"
+    expected = "H" if language.strip().lower() in {"hebrew", "aramaic"} else "G"
     if prefix and prefix != expected:
         return None
     return f"{expected}{int(digits)}"
+
+
+def _normalize_strongs_unfiltered(value: str) -> str | None:
+    raw = str(value or "").strip().upper()
+    match = re.fullmatch(r"([HG])?\s*0*([0-9]+)[A-Z]?", raw)
+    if not match:
+        return None
+    prefix, digits = match.groups()
+    if not prefix:
+        return None
+    return f"{prefix}{int(digits)}"

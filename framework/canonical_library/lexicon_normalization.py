@@ -10,7 +10,7 @@ VALID_LEXICON_LANGUAGES = frozenset({"hebrew", "aramaic", "greek"})
 _HEBREW_MARKS = re.compile(r"[\u0591-\u05bd\u05bf-\u05c7]")
 _GREEK_COMBINING_MARKS = re.compile(r"[\u0300-\u036f]")
 _GREEK_OPTIONAL_ENDING = re.compile(r"\([^)]*\)")
-_GREEK_PUNCTUATION = re.compile(r"[^0-9\u0370-\u03ff\s]+")
+_GREEK_PUNCTUATION = re.compile(r"[^0-9\u0370-\u03ff\u1f00-\u1fff\s]+")
 _HEBREW_PUNCTUATION = re.compile(r"[^0-9\u0590-\u05ff\s]+")
 _SPACE = re.compile(r"\s+")
 
@@ -43,12 +43,78 @@ def normalize_script_form(value: str, *, language: str) -> str:
     return text
 
 
+def normalize_lemma_identity(value: str, *, language: str) -> str:
+    """Normalize a lemma for identity comparison without merging distinct lemmas.
+
+    Search normalization intentionally removes Hebrew pointing and Greek accents so
+    pointed and unpointed queries match. Identity normalization keeps those marks:
+    Greek ``εἰς`` (G1519) and ``εἷς`` (G1520), and Hebrew ``חָנַן`` (H2603) and
+    ``חֲנַן`` (H2604), stay distinct. Only case, whitespace, punctuation, optional
+    Greek endings, and final sigma are normalized.
+    """
+
+    normalized_language = normalize_language(language)
+    text = unicodedata.normalize("NFC", str(value or "").strip().lower())
+    if normalized_language in {"hebrew", "aramaic"}:
+        text = _HEBREW_PUNCTUATION.sub(" ", text)
+    elif normalized_language == "greek":
+        text = _GREEK_OPTIONAL_ENDING.sub("", text)
+        text = text.replace("ς", "σ")
+        text = _GREEK_PUNCTUATION.sub(" ", text)
+    text = unicodedata.normalize("NFC", text)
+    text = _SPACE.sub(" ", text).strip()
+    return text
+
+
 def normalize_transliteration(value: str | None) -> str:
     text = unicodedata.normalize("NFD", str(value or "").strip().lower())
     text = _GREEK_COMBINING_MARKS.sub("", text)
     text = text.replace("ʾ", "").replace("ʿ", "")
     text = re.sub(r"[^0-9a-z\s]+", " ", text)
     return _SPACE.sub(" ", text).strip()
+
+
+_HEBREW_TRANSLITERATION_VARIANT_RULES = (
+    ("ch", ("ch", "h", "kh")),
+    ("kh", ("kh", "ch", "h")),
+    ("ts", ("ts", "z", "s")),
+    ("h", ("h", "ch")),
+    ("s", ("s", "c")),
+    ("c", ("c", "s")),
+    ("q", ("q", "k")),
+    ("k", ("k", "q")),
+    ("w", ("w", "v")),
+    ("v", ("v", "w")),
+)
+
+
+def transliteration_aliases(
+    value: str | None, *, language: str | None = None
+) -> tuple[str, ...]:
+    """Return bounded Hebrew/Aramaic transliteration search variants.
+
+    Variants are search candidates only. They never change lexical identity and
+    exact normalized matches are ordered before aliases by repositories.
+    """
+
+    normalized = normalize_transliteration(value)
+    if not normalized:
+        return ()
+    normalized_language = str(language or "").strip().lower()
+    if normalized_language and normalized_language not in {"hebrew", "aramaic"}:
+        return (normalized,)
+    variants = {normalized}
+    for old, replacements in _HEBREW_TRANSLITERATION_VARIANT_RULES:
+        if old not in normalized:
+            continue
+        for candidate in list(variants):
+            for replacement in replacements:
+                variant = candidate.replace(old, replacement)
+                if variant:
+                    variants.add(variant)
+        if len(variants) >= 96:
+            break
+    return tuple(sorted(variants)[:96])
 
 
 def normalize_strongs_number(value: str | None) -> str | None:

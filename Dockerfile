@@ -4,6 +4,7 @@ ARG BHF_HEBREW_LEXICON_REVISION=21c9add13bc727d3a951361778e97e3ff7afd1ce
 ARG BHF_STRONGS_REVISION=0acd2f251c2d35ff8db2dece4e0593979d3ac223
 ARG BHF_OSHB_REVISION=3d15126fb1ef74867fc1434be1942e837932691f
 ARG BHF_MORPHGNT_REVISION=aaed91e57c8e4a8dc9a2383e129ca5e75fe6393d
+ARG BHF_MACULA_GREEK_REVISION=8423afe47b9e8f24b7772e808af45c7159a6fe7e
 ARG BHF_TYNDALE_ARCHIVE_URL=https://tyndaleopenresources.com/wp-content/themes/tyndale-openresources/files/tyndale_open-studynotes.zip
 ARG BHF_TYNDALE_ARCHIVE_SHA256=7b4d5ae088449d5a6925170c4b89b978acee2f78f73dc6b8a278fa948a7e8498
 
@@ -47,10 +48,20 @@ RUN chmod +x /app/scripts/docker-entrypoint.sh \
     && git -C /tmp/bhf-lexical-sources/morphhb checkout "$BHF_OSHB_REVISION" \
     && git clone https://github.com/morphgnt/sblgnt /tmp/bhf-lexical-sources/morphgnt-sblgnt \
     && git -C /tmp/bhf-lexical-sources/morphgnt-sblgnt checkout "$BHF_MORPHGNT_REVISION" \
+    && git clone https://github.com/Clear-Bible/macula-greek /tmp/bhf-lexical-sources/macula-greek \
+    && git -C /tmp/bhf-lexical-sources/macula-greek checkout "$BHF_MACULA_GREEK_REVISION" \
     && python -m framework.lexical.tools.build_lexicon_database \
         --hebrew /tmp/bhf-lexical-sources/HebrewLexicon/HebrewStrong.xml \
         --greek /tmp/bhf-lexical-sources/strongs/greek/StrongsGreekDictionaryXML_1.4/strongsgreek.xml \
         --output /app/.bhf-seed/lexicon.sqlite \
+        --hebrew-revision "$BHF_HEBREW_LEXICON_REVISION" \
+        --greek-revision "$BHF_STRONGS_REVISION" \
+        --hebrew-license "CC BY 4.0" \
+        --hebrew-license-url https://creativecommons.org/licenses/by/4.0/ \
+        --hebrew-redistribution-status "Redistribution allowed with attribution; underlying BDB/Strong's text public domain" \
+        --greek-license "Public domain Strong's Greek Dictionary (1890) text; Open Scriptures XML edition license not stated at pinned revision (build script GPL 3.0)" \
+        --greek-license-url https://github.com/openscriptures/strongs \
+        --greek-redistribution-status "Retain existing import; XML edition redistribution terms unverified" \
     && python -m framework.lexical.tools.import_verse_tokens \
         --database /app/.bhf-seed/lexicon.sqlite \
         --oshb-osis-dir /tmp/bhf-lexical-sources/morphhb/wlc \
@@ -58,6 +69,8 @@ RUN chmod +x /app/scripts/docker-entrypoint.sh \
         --source-url https://github.com/openscriptures/morphhb \
         --revision "$BHF_OSHB_REVISION" \
         --license "CC BY 4.0" \
+        --license-url https://creativecommons.org/licenses/by/4.0/ \
+        --redistribution-status "CC BY 4.0 attribution required" \
         --attribution "Open Scriptures Hebrew Bible Project" \
         --rebuild-tokens \
     && python -m framework.lexical.tools.import_verse_tokens \
@@ -67,8 +80,28 @@ RUN chmod +x /app/scripts/docker-entrypoint.sh \
         --source-url https://github.com/morphgnt/sblgnt \
         --revision "$BHF_MORPHGNT_REVISION" \
         --license "Morphology CC BY-SA 3.0; SBLGNT text subject to SBLGNT EULA" \
+        --license-url "https://creativecommons.org/licenses/by-sa/3.0/; http://sblgnt.com/license/" \
+        --redistribution-status "Morphology CC BY-SA 3.0 share-alike; SBLGNT text subject to SBLGNT EULA" \
         --attribution "Tauber, J. K., ed. (2017) MorphGNT: SBLGNT Edition" \
-    && python -m framework.lexical.tools.validate_lexicon /app/.bhf-seed/lexicon.sqlite \
+    && python -m framework.lexical.tools.import_greek_strongs \
+        --database /app/.bhf-seed/lexicon.sqlite \
+        --macula-dir /tmp/bhf-lexical-sources/macula-greek/SBLGNT/lowfat \
+        --revision "$BHF_MACULA_GREEK_REVISION" \
+        --license "CC BY 4.0" \
+        --license-url https://creativecommons.org/licenses/by/4.0/ \
+        --attribution "MACULA Greek Linguistic Datasets, available at https://github.com/Clear-Bible/macula-greek/" \
+        --redistribution-status "CC BY 4.0 attribution required; imports lemma-to-Strong's mapping fields only (no SBLGNT text, glosses, senses, or semantic domains)" \
+    && python -m framework.lexical.tools.import_verse_map \
+        --database /app/.bhf-seed/lexicon.sqlite \
+        --verse-map /tmp/bhf-lexical-sources/morphhb/wlc/VerseMap.xml \
+        --revision "$BHF_OSHB_REVISION" \
+        --license "CC BY 4.0" \
+        --license-url https://creativecommons.org/licenses/by/4.0/ \
+        --attribution "Open Scriptures Hebrew Bible Project" \
+        --redistribution-status "CC BY 4.0 attribution required" \
+    && python -m framework.lexical.tools.build_word_forms \
+        --database /app/.bhf-seed/lexicon.sqlite \
+    && python -m framework.lexical.tools.validate_lexicon --strict /app/.bhf-seed/lexicon.sqlite \
     && python -m framework.lexical.tools.smoke_lexicon --database /app/.bhf-seed/lexicon.sqlite \
     && rm -rf /tmp/bhf-lexical-sources /tmp/bhf-commentary \
     && apt-get purge -y --auto-remove git \

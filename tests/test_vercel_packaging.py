@@ -98,7 +98,9 @@ def test_vercel_function_explicitly_includes_built_tyndale_database():
     )
 
     assert "framework/commentary/data/tyndale.sqlite" in patterns
+    assert "framework/lexical/**" in patterns
     assert not _is_explicitly_excluded("framework/commentary/data/tyndale.sqlite")
+    assert not _is_explicitly_excluded("framework/lexical/database/lexicon.sqlite.gz")
 
 
 def test_vercel_uv_sync_does_not_install_project_twice():

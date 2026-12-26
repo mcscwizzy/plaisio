@@ -1,26 +1,33 @@
 """Validate lexical database integrity, provenance, and token coverage.
 
-Strict mode fails unresolved Strong's identifiers and malformed token data.
-Lemma-only source gaps are reported because token sources and Strong's
-dictionaries do not always share the same lemma conventions.
+Strict mode fails unresolved Strong's identifiers, malformed token data,
+missing provenance fields, and missing resolution statuses. Lemma-only source
+gaps are reported and classified; full-corpus strict checks also enforce the
+coverage thresholds documented in the LX1 audit.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import re
 import sqlite3
 from pathlib import Path
 from typing import Any
 
 from framework.canonical_library.lexicon_morphology import decode_morphology
 
+from ..schema import SCHEMA_VERSION
 
 REQUIRED_ENTRY_COLUMNS = {
     "id", "language", "strongs_number", "lemma", "transliteration", "pronunciation",
     "definition", "short_definition", "root", "part_of_speech", "morphology",
     "semantic_domain", "usage_notes", "source", "license", "created_at",
+    "normalized_lemma", "normalized_lemma_exact",
 }
+VALID_LANGUAGES = {"hebrew", "aramaic", "greek"}
+VALID_RESOLUTION_STATUSES = {"resolved", "prefix_or_particle", "source_gap"}
+CORPUS_THRESHOLD_MIN_TOKENS = 10000
 
 
 def validate_database(path: str | Path, *, strict: bool = False) -> dict[str, Any]:
@@ -72,19 +79,24 @@ def validate_database(path: str | Path, *, strict: bool = False) -> dict[str, An
         )
         if orphaned_sources:
             raise ValueError(f"{orphaned_sources} lexical entries have no source metadata")
+        source_report = _source_report(connection)
         token_report = _validate_token_integrity(connection)
-        if strict:
-            problems = _strict_token_problems(token_report)
-            if problems:
-                raise ValueError("lexical token validation failed: " + "; ".join(problems))
-        return {
+        schema_version = int(connection.execute("PRAGMA user_version").fetchone()[0])
+        report = {
             "path": str(database_path),
             "entries": count,
             "sources": int(connection.execute("SELECT COUNT(*) FROM lexical_sources").fetchone()[0]),
             "integrity": integrity,
-            "schema_version": int(connection.execute("PRAGMA user_version").fetchone()[0]),
+            "schema_version": schema_version,
+            "entries_by_language": _entries_by_language(connection),
+            **source_report,
             **token_report,
         }
+        if strict:
+            problems = _strict_problems(report)
+            if problems:
+                raise ValueError("lexical token validation failed: " + "; ".join(problems))
+        return report
     finally:
         connection.close()
 
@@ -98,7 +110,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--strict",
         action="store_true",
-        help="Fail if imported verse tokens/forms have unresolved Strong's numbers, malformed morphology JSON, or invalid positions.",
+        help="Fail if imported verse tokens/forms have unresolved Strong's numbers, malformed morphology JSON, invalid positions, incomplete provenance, missing resolution statuses, or full-corpus coverage below threshold.",
     )
     args = parser.parse_args(argv)
     result = validate_database(args.database, strict=args.strict)
@@ -110,7 +122,85 @@ def main(argv: list[str] | None = None) -> int:
         f"{result['unresolved_token_lemmas']} unresolved lemmas "
         f"({result['unresolved_lemma_only_tokens']} lemma-only source gaps)"
     )
+    print(
+        "Resolution status: "
+        f"{result['resolution_status_counts'].get('resolved', 0)} resolved, "
+        f"{result['resolution_status_counts'].get('prefix_or_particle', 0)} prefix_or_particle, "
+        f"{result['resolution_status_counts'].get('source_gap', 0)} source_gap"
+    )
     return 0
+
+
+def _entries_by_language(connection: sqlite3.Connection) -> dict[str, int]:
+    return {
+        str(row["language"]): int(row["entry_count"])
+        for row in connection.execute(
+            "SELECT language, COUNT(*) AS entry_count FROM lexical_entries GROUP BY language ORDER BY language"
+        )
+    }
+
+
+def _source_report(connection: sqlite3.Connection) -> dict[str, Any]:
+    columns = {
+        str(row[1]) for row in connection.execute("PRAGMA table_info(lexical_sources)")
+    }
+    rows = connection.execute("SELECT * FROM lexical_sources ORDER BY source").fetchall()
+    missing: dict[str, int] = {
+        "sources_missing_license": 0,
+        "sources_missing_attribution": 0,
+        "sources_missing_revision": 0,
+        "sources_missing_license_url": 0,
+        "sources_missing_redistribution_status": 0,
+        "sources_missing_content_hash": 0,
+        "sources_unspecified_revision": 0,
+    }
+    non_pinned_revision = 0
+    source_rows: list[dict[str, Any]] = []
+    for row in rows:
+        data = {key: (row[key] if key in columns else None) for key in row.keys()}
+        if "license_url" not in columns:
+            data["license_url"] = None
+        if "redistribution_status" not in columns:
+            data["redistribution_status"] = None
+        if "content_hash" not in columns:
+            data["content_hash"] = None
+        if not str(data.get("license") or "").strip():
+            missing["sources_missing_license"] += 1
+        if not str(data.get("attribution") or "").strip():
+            missing["sources_missing_attribution"] += 1
+        revision = str(data.get("revision") or "").strip()
+        if not revision:
+            missing["sources_missing_revision"] += 1
+        elif revision == "unspecified":
+            missing["sources_unspecified_revision"] += 1
+        if not re.fullmatch(r"[0-9a-fA-F]{40}", revision):
+            non_pinned_revision += 1
+        if not str(data.get("license_url") or "").strip():
+            missing["sources_missing_license_url"] += 1
+        if not str(data.get("redistribution_status") or "").strip():
+            missing["sources_missing_redistribution_status"] += 1
+        if not str(data.get("content_hash") or "").strip():
+            missing["sources_missing_content_hash"] += 1
+        source_rows.append(
+            {
+                "source": data.get("source"),
+                "license": data.get("license"),
+                "attribution": data.get("attribution"),
+                "source_url": data.get("source_url"),
+                "license_url": data.get("license_url"),
+                "revision": data.get("revision"),
+                "redistribution_status": data.get("redistribution_status"),
+                "content_hash": data.get("content_hash"),
+                "imported_at": data.get("imported_at"),
+                "retrieved_at": data.get("retrieved_at"),
+            }
+        )
+    return {
+        **missing,
+        "sources_non_pinned_revision": non_pinned_revision,
+        "source_provenance_complete": not any(missing.values()),
+        "source_provenance": source_rows,
+    }
 
 
 def _validate_token_integrity(connection: sqlite3.Connection) -> dict[str, Any]:
@@ -132,30 +222,86 @@ def _validate_token_integrity(connection: sqlite3.Connection) -> dict[str, Any]:
     }
     invalid_positions = _invalid_verse_word_positions(connection)
     morphology_report = _morphology_report(connection)
+    resolution_report = _resolution_report(connection)
+    coverage_by_language = _coverage_by_language(connection)
     return {
         **table_counts,
         "unresolved_strongs_by_table": unresolved_strongs,
         "unresolved_lemmas_by_table": unresolved_lemmas,
         "unresolved_lemma_only_by_table": lemma_only_gaps,
-        "unresolved_token_strongs": sum(unresolved_strongs.values()),
-        "unresolved_token_lemmas": sum(unresolved_lemmas.values()),
-        "unresolved_lemma_only_tokens": sum(lemma_only_gaps.values()),
+        "unresolved_token_strongs": unresolved_strongs["verse_words"],
+        "unresolved_token_lemmas": unresolved_lemmas["verse_words"],
+        "unresolved_lemma_only_tokens": lemma_only_gaps["verse_words"],
         "invalid_verse_word_positions": invalid_positions,
         **morphology_report,
+        **resolution_report,
+        "token_coverage_by_language": coverage_by_language,
     }
 
 
-def _strict_token_problems(report: dict[str, Any]) -> list[str]:
+def _strict_problems(report: dict[str, Any]) -> list[str]:
     checks = (
         ("unresolved_token_strongs", "token Strong's numbers do not resolve"),
         ("invalid_verse_word_positions", "verse words have invalid reference positions"),
         ("invalid_morphology_json", "token morphology JSON is malformed"),
+        ("tokens_missing_resolution_status", "tokens are missing a resolution status"),
+        ("tokens_invalid_resolution_status", "tokens have an invalid resolution status"),
     )
     problems = []
     for key, label in checks:
         value = int(report.get(key) or 0)
         if value:
             problems.append(f"{value} {label}")
+    word_form_unresolved_strongs = int(
+        (report.get("unresolved_strongs_by_table") or {}).get("word_forms") or 0
+    )
+    if word_form_unresolved_strongs:
+        problems.append(
+            f"{word_form_unresolved_strongs} derived word forms have unresolved Strong's numbers"
+        )
+    if int(report.get("schema_version") or 0) < SCHEMA_VERSION:
+        problems.append(
+            f"schema version {report.get('schema_version')} is older than required {SCHEMA_VERSION}"
+        )
+    provenance_problems = []
+    for key in (
+        "sources_missing_license",
+        "sources_missing_attribution",
+        "sources_missing_revision",
+        "sources_unspecified_revision",
+        "sources_missing_license_url",
+        "sources_missing_redistribution_status",
+        "sources_missing_content_hash",
+    ):
+        if int(report.get(key) or 0):
+            provenance_problems.append(f"{report[key]} {key}")
+    if provenance_problems:
+        problems.append("incomplete source provenance: " + ", ".join(provenance_problems))
+    total_tokens = int(report.get("verse_words") or 0)
+    if total_tokens >= CORPUS_THRESHOLD_MIN_TOKENS:
+        if int(report.get("sources_non_pinned_revision") or 0):
+            problems.append(
+                f"{report['sources_non_pinned_revision']} sources do not have a pinned 40-character revision"
+            )
+        coverage = report.get("token_coverage_by_language") or {}
+        greek = coverage.get("greek") or {}
+        if int(greek.get("tokens") or 0):
+            stored_pct = float(greek.get("stored_strongs_pct") or 0)
+            if stored_pct < 99.0:
+                problems.append(
+                    f"Greek stored Strong's coverage {stored_pct:.2f}% is below 99.0%"
+                )
+        missing_status = int(report.get("tokens_missing_resolution_status") or 0)
+        if missing_status:
+            problems.append(f"{missing_status} tokens are unclassified")
+        for language, stats in coverage.items():
+            tokens = int(stats.get("tokens") or 0)
+            if tokens and float(stats.get("morphology_decoded_pct") or 100) < 99.0:
+                problems.append(
+                    f"{language} morphology coverage is below 99.0%"
+                )
+        if int(report.get("word_forms") or 0) == 0:
+            problems.append("word_forms table is empty")
     return problems
 
 
@@ -170,8 +316,7 @@ def _unresolved_strongs(connection: sqlite3.Connection, table: str) -> int:
             SELECT COUNT(*)
             FROM {table} AS token
             LEFT JOIN lexical_entries AS entry
-              ON entry.language = token.language
-             AND entry.strongs_number = token.strongs_number
+              ON entry.strongs_number = token.strongs_number
             WHERE TRIM(COALESCE(token.strongs_number, '')) <> ''
               AND entry.id IS NULL
             """
@@ -186,9 +331,15 @@ def _unresolved_lemmas(connection: sqlite3.Connection, table: str) -> int:
             SELECT COUNT(*)
             FROM {table} AS token
             LEFT JOIN lexical_entries AS entry
-              ON entry.language = token.language
-             AND entry.normalized_lemma = token.normalized_lemma
-            WHERE TRIM(COALESCE(token.normalized_lemma, '')) <> ''
+              ON entry.strongs_number = token.strongs_number
+              OR (
+                  entry.language = token.language
+                  AND entry.normalized_lemma_exact = token.normalized_lemma_exact
+              )
+            WHERE (
+                    TRIM(COALESCE(token.strongs_number, '')) <> ''
+                 OR TRIM(COALESCE(token.normalized_lemma_exact, '')) <> ''
+              )
               AND entry.id IS NULL
             """
         ).fetchone()[0]
@@ -203,8 +354,8 @@ def _unresolved_lemma_only_tokens(connection: sqlite3.Connection, table: str) ->
             FROM {table} AS token
             LEFT JOIN lexical_entries AS entry
               ON entry.language = token.language
-             AND entry.normalized_lemma = token.normalized_lemma
-            WHERE TRIM(COALESCE(token.normalized_lemma, '')) <> ''
+             AND entry.normalized_lemma_exact = token.normalized_lemma_exact
+            WHERE TRIM(COALESCE(token.normalized_lemma_exact, '')) <> ''
               AND TRIM(COALESCE(token.strongs_number, '')) = ''
               AND entry.id IS NULL
             """
@@ -227,10 +378,119 @@ def _invalid_verse_word_positions(connection: sqlite3.Connection) -> int:
     )
 
 
-def _morphology_report(connection: sqlite3.Connection) -> dict[str, int]:
+def _resolution_report(connection: sqlite3.Connection) -> dict[str, Any]:
+    status_counts: dict[str, int] = {}
+    missing_status = 0
+    invalid_status = 0
+    reason_counts: dict[str, int] = {}
+    invalid_languages = 0
+    for table in ("verse_words", "word_forms"):
+        for row in connection.execute(
+            f"""
+            SELECT language, resolution_status, resolution_reason, COUNT(*) AS count
+            FROM {table}
+            GROUP BY language, resolution_status, resolution_reason
+            """
+        ):
+            count = int(row["count"])
+            language = str(row["language"] or "")
+            status = str(row["resolution_status"] or "")
+            if language not in VALID_LANGUAGES:
+                invalid_languages += count
+            if not status:
+                missing_status += count
+            elif status not in VALID_RESOLUTION_STATUSES:
+                invalid_status += count
+            else:
+                status_counts[status] = status_counts.get(status, 0) + count
+            reason = str(row["resolution_reason"] or "").strip()
+            if reason and status != "resolved":
+                reason_counts[reason] = reason_counts.get(reason, 0) + count
+    return {
+        "resolution_status_counts": status_counts,
+        "resolution_reason_counts": reason_counts,
+        "tokens_missing_resolution_status": missing_status,
+        "tokens_invalid_resolution_status": invalid_status,
+        "tokens_invalid_language": invalid_languages,
+    }
+
+
+def _coverage_by_language(connection: sqlite3.Connection) -> dict[str, dict[str, Any]]:
+    output: dict[str, dict[str, Any]] = {}
+    for row in connection.execute(
+        """
+        SELECT
+            language,
+            COUNT(*) AS tokens,
+            SUM(CASE WHEN TRIM(COALESCE(strongs_number, '')) <> '' THEN 1 ELSE 0 END) AS stored_strongs,
+            SUM(CASE WHEN resolution_status = 'resolved' THEN 1 ELSE 0 END) AS resolved,
+            SUM(CASE WHEN resolution_status = 'prefix_or_particle' THEN 1 ELSE 0 END) AS prefix_or_particle,
+            SUM(CASE WHEN resolution_status = 'source_gap' THEN 1 ELSE 0 END) AS source_gap
+        FROM verse_words
+        GROUP BY language
+        ORDER BY language
+        """
+    ):
+        tokens = int(row["tokens"] or 0)
+        stored = int(row["stored_strongs"] or 0)
+        resolved = int(row["resolved"] or 0)
+        output[str(row["language"])] = {
+            "tokens": tokens,
+            "stored_strongs": stored,
+            "stored_strongs_pct": round(100.0 * stored / tokens, 4) if tokens else 0.0,
+            "resolved": resolved,
+            "resolved_pct": round(100.0 * resolved / tokens, 4) if tokens else 0.0,
+            "prefix_or_particle": int(row["prefix_or_particle"] or 0),
+            "source_gap": int(row["source_gap"] or 0),
+        }
+    for language, stats in output.items():
+        morphology = _morphology_by_language(connection).get(language)
+        if morphology:
+            stats.update(morphology)
+    return output
+
+
+def _morphology_by_language(connection: sqlite3.Connection) -> dict[str, dict[str, int]]:
+    output: dict[str, dict[str, int]] = {}
+    cache: dict[tuple[str, str], dict[str, Any]] = {}
+    counts: dict[str, list[int]] = {}
+    for row in connection.execute(
+        """
+        SELECT language, morphology_code, COUNT(*) AS count
+        FROM verse_words
+        GROUP BY language, morphology_code
+        """
+    ):
+        language = str(row["language"])
+        code = str(row["morphology_code"] or "").strip()
+        count = int(row["count"])
+        bucket = counts.setdefault(language, [0, 0, 0])
+        bucket[0] += count
+        if not code:
+            continue
+        key = (language, code)
+        if key not in cache:
+            cache[key] = decode_morphology(language, code)
+        decoded = cache[key]
+        if decoded.get("unknown_code"):
+            bucket[2] += count
+        elif decoded:
+            bucket[1] += count
+    for language, (total, parsed, unknown) in counts.items():
+        output[language] = {
+            "morphology_tokens": total,
+            "morphology_decoded": parsed,
+            "morphology_unknown": unknown,
+            "morphology_decoded_pct": round(100.0 * parsed / total, 4) if total else 0.0,
+        }
+    return output
+
+
+def _morphology_report(connection: sqlite3.Connection) -> dict[str, Any]:
     invalid_json = 0
     unknown_codes = 0
     parsed_codes = 0
+    cache: dict[tuple[str, str], dict[str, Any]] = {}
     for table in ("verse_words", "word_forms"):
         rows = connection.execute(
             f"""
@@ -252,7 +512,11 @@ def _morphology_report(connection: sqlite3.Connection) -> dict[str, int]:
                     invalid_json += 1
             code = str(row["morphology_code"] or "").strip()
             if code:
-                decoded = decode_morphology(str(row["language"]), code)
+                language = str(row["language"])
+                key = (language, code)
+                if key not in cache:
+                    cache[key] = decode_morphology(language, code)
+                decoded = cache[key]
                 if decoded.get("unknown_code"):
                     unknown_codes += 1
                 elif decoded:
@@ -261,6 +525,7 @@ def _morphology_report(connection: sqlite3.Connection) -> dict[str, int]:
         "parsed_morphology_codes": parsed_codes,
         "unknown_morphology_codes": unknown_codes,
         "invalid_morphology_json": invalid_json,
+        "morphology_by_language": _morphology_by_language(connection),
     }
 
 
