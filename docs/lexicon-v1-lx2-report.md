@@ -851,16 +851,39 @@ same integrity-verified runtime database). All passed.
   No private records, credentials, source checkouts, or unauthorized source
   material are tracked. The only committed large binary is the licensed
   `framework/lexical/database/lexicon.sqlite.gz` archive.
-- Commit history `9fa3b530`, `0d7443d4`, `974215d7`, `86b27a0e`, plus this
-  remediation commit, contains only those intended files and archives built
+- Commit history `9fa3b530`, `0d7443d4`, `974215d7`, `86b27a0e`,
+  `ea25328b` (remediation), `fd9b8276` (regenerated Scripture Trails
+  `LICENSE-CONTENT` resource after `--check` detected it was stale), plus this
+  documentation update, contains only those intended files and archives built
   from the verified pinned sources; redistribution eligibility is confirmed
   above. The separate research worktree
   `/Users/johnwalker/Documents/github/plaisio-research` has no status changes.
 
-Branch push, draft PR creation against `preview`, and hosted Vercel preview
-validation (lexical database initialization and cold-start) are recorded as a
-follow-up documentation update after the hosted checks run. No merge into
-`preview` or `master` is performed, and LX3 is not started.
+### Branch push, draft PR, CI, and hosted Vercel preview
+
+- Branch `feature/lexicon-v1-readiness` was pushed to origin. A **draft PR
+  targeting `preview`** was opened: https://github.com/mcscwizzy/plaisio/pull/131
+  (not merged; LX3 not started).
+- GitHub checks for commit `fd9b8276`: `Validate` passed, `Scripture Trails`
+  passed after regenerating `plugins/scripture-trails/LICENSE-CONTENT` with the
+  builder, and the Vercel deployment status completed successfully (`Vercel
+  Preview Comments` passed). The `GUI tests` job (GUI plus Playwright Chromium
+  and WebKit/Safari/PWA) was still in progress when this report was updated;
+  its result is reported by GitHub.
+- Hosted Vercel Preview deployment `8867601868` for `fd9b8276` became Ready:
+  https://biblical-hermeneutics-framework-mdpnjwit6-mcscwizzys-projects.vercel.app.
+  The preview is protected by **Vercel Authentication**. Direct HTTP checks
+  returned `302` to `https://vercel.com/sso-api` for `GET /api/health` and
+  `401` (`Protected deployment`, `vercel_auth_enabled: true`) for
+  `POST /api/study/actions`; no Vercel CLI login or protection-bypass secret was
+  available in this environment. Therefore hosted lexical database
+  initialization and cold-start timing could **not** be exercised through the
+  protected URL. Local Vercel-mode coverage
+  (`tests/test_vercel_startup.py::test_vercel_lexicon_route_materializes_packaged_database`)
+  passed and exercises archive extraction plus lexical diagnostics. Hosted
+  runtime validation remains an external check requiring authorized Vercel
+  access (for example `vercel curl` login or a protection bypass token) or a
+  preview protection setting change.
 
 ## Acceptance status after remediation
 
@@ -869,21 +892,28 @@ identity separation, Greek compatibility classification and coverage gaps,
 explicit versification states/full KJV/ASV coverage, rejected-token runtime
 safety, concurrent/recoverable extraction, composite CC BY-SA 4.0
 licensing/attribution, strict validation, the post-remediation Docker build,
-and the applicable regression suites all pass. Hosted PR and Vercel preview
-checks are pending at the time of this update and will be recorded after they
-run.
+and the applicable regression suites all pass. The feature branch is pushed and
+has a draft PR targeting `preview`; the Vercel preview deployed successfully
+but its protected runtime could not be probed without Vercel authentication.
+No merge into `preview` or `master` occurred and LX3 was not started.
 
 ## Remaining limitations and external checks
 
-1. **Hosted Vercel verification**: local archive extraction, memory, `/tmp`
-   headroom, and function bundle size are measured; hosted preview deployment
-   and cold-start results are recorded in the final acceptance section above.
-2. **Docker reproducibility**: the post-remediation image build result is
-   recorded above; byte-for-byte reproducibility still needs a pinned base image
-   and dependency lock, and a post-build logical-hash comparison.
+1. **Hosted Vercel runtime verification**: the preview deployment is Ready, but
+   Vercel Authentication blocks anonymous requests (`302`/`401`). Hosted
+   lexical database initialization and cold-start timings remain unverified
+   until an authorized Vercel session, bypass token, or unprotected preview is
+   available. Local archive extraction, memory, `/tmp` headroom, function
+   bundle size, and Vercel-mode tests are verified.
+2. **Docker reproducibility**: the post-remediation image build and strict
+   validation passed; its logical hash differs from the packaged archive only
+   in `lexical_sources` because MorphGNT directory `content_hash` includes
+   clone-specific `.git` metadata. Byte-for-byte reproducibility also needs a
+   pinned base image and dependency lock; excluding `.git` from source-directory
+   hashing is a recommended follow-up.
 3. **Browser/CI coverage**: browser, Playwright, and WebKit suites were not run
-   locally; targeted Python and frontend tests pass. Hosted PR checks are
-   reported by GitHub.
+   locally (the UI was not visually inspected). GitHub `GUI tests` was still in
+   progress at report update; local targeted Python and frontend tests pass.
 4. **Existing documented gaps**: the 12 John 7:53–8:11 coverage-gap rows
    (187 MACULA tokens absent from pinned MorphGNT), the seven pre-existing
    compound/zero Greek source gaps, and the 109 rejected mapping tokens remain
