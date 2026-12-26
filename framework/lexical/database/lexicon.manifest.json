@@ -1,0 +1,74 @@
+{
+  "schema_version": 4,
+  "database": {
+    "expanded_filename": "lexicon.sqlite",
+    "archive": "framework/lexical/database/lexicon.sqlite.gz",
+    "archive_bytes": 62666885,
+    "archive_sha256": "13d7418b85bb0b84dfe46773032828518e8110ce45ede82a6360307b179f0856",
+    "expanded_bytes": 315949056,
+    "expanded_sha256": "6cde62194cb5808bf0199cc42badc2b7a39cb0fddf862bde8264202b54c15f11",
+    "compression_ratio": 0.1983,
+    "gzip_mtime": 0
+  },
+  "logical_sha256": "285d800d87b4a4e1c2f10061f0ae6b9b31caa0e8a17f4cc94852011ac4824226",
+  "excluded_volatile_columns": [
+    "built_at",
+    "created_at",
+    "id",
+    "imported_at",
+    "retrieved_at",
+    "source_file"
+  ],
+  "tables": {
+    "lexical_entries": {
+      "rows": 14197,
+      "sha256": "297058c77deff83e3381f7a4778bc8afd98524498e8beacc28bebca11a5726b2"
+    },
+    "lexical_sources": {
+      "rows": 11,
+      "sha256": "cbcf0db0257c9f18f45afb6de3faf2affd39e55f92f8dc01d0629c5bf8de1324"
+    },
+    "lexical_metadata": {
+      "rows": 5,
+      "sha256": "af0c6447db6db301269b4c882b46e7bafec188e880e1e7cb986e85862ecf08b2"
+    },
+    "verse_words": {
+      "rows": 444339,
+      "sha256": "549d4d6c0696ba9b0a8507d8d8a34ccc180249af0ccbda7e7f37a6c0c8bb33c3"
+    },
+    "word_forms": {
+      "rows": 136361,
+      "sha256": "4da70655c2bc9fc0b5efa738b08ea01b683d23d081621e907435bd1420dc1aeb"
+    },
+    "verse_map": {
+      "rows": 31178,
+      "sha256": "bc2104259f51fb118f6e762a6fee87d7297606315bc1c8cbca4b6bfd00d5f1f6"
+    },
+    "lexical_mapping_classifications": {
+      "rows": 742,
+      "sha256": "87b258f56933021c2e0ed54b17fc52023efcd4dd99358705cc127b72d61a81eb"
+    },
+    "lexical_coverage_gaps": {
+      "rows": 12,
+      "sha256": "b9ce5e7a2ad8b7977236f68ec932a94faf4742729df06cb1b4bb7db18995ac9d"
+    }
+  },
+  "counts": {
+    "lexical_entries": 14197,
+    "lexical_sources": 11,
+    "verse_words": 444339,
+    "word_forms": 136361,
+    "verse_map": 31178,
+    "lexical_mapping_classifications": 742,
+    "lexical_coverage_gaps": 12,
+    "lexical_metadata": 5
+  },
+  "license": "CC BY-SA 4.0 (combined adapted dataset; see DATA-LICENSE.md)",
+  "pinned_sources": {
+    "Open Scriptures Hebrew Lexicon": "21c9add13bc727d3a951361778e97e3ff7afd1ce",
+    "Strong's Greek Dictionary XML": "0acd2f251c2d35ff8db2dece4e0593979d3ac223",
+    "Open Scriptures Hebrew Bible (morphhb + VerseMap.xml)": "3d15126fb1ef74867fc1434be1942e837932691f",
+    "MorphGNT SBLGNT": "aaed91e57c8e4a8dc9a2383e129ca5e75fe6393d",
+    "MACULA Greek SBLGNT Strongs Mapping": "8423afe47b9e8f24b7772e808af45c7159a6fe7e"
+  }
+}

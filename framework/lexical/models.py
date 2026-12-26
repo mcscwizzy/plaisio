@@ -73,6 +73,9 @@ class WordOccurrence:
     strongs_source: str | None = None
     resolution_status: str | None = None
     resolution_reason: str | None = None
+    source_lemma: str | None = None
+    dictionary_lemma: str | None = None
+    lemma_compatibility: str | None = None
 
     @property
     def reference(self) -> str:
@@ -96,5 +99,8 @@ class WordOccurrence:
             "strongs_source": self.strongs_source,
             "resolution_status": self.resolution_status,
             "resolution_reason": self.resolution_reason,
+            "source_lemma": self.source_lemma,
+            "dictionary_lemma": self.dictionary_lemma,
+            "lemma_compatibility": self.lemma_compatibility,
             "reference": self.reference,
         }

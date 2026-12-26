@@ -152,20 +152,32 @@ class LexicalRepository:
         aliases = transliteration_aliases(form, language=language)
         if not normalized_form and not aliases:
             return []
-        transliteration_placeholders = ",".join("?" for _ in aliases)
-        rows = self._connection.execute(
-            f"""
-            SELECT * FROM word_forms
-            WHERE language = ?
-              AND (
-                  normalized_form = ?
-                  OR normalized_transliteration IN ({transliteration_placeholders})
-              )
-            ORDER BY surface_form, normalized_lemma, strongs_number, source_word_id
-            LIMIT 100
-            """,
-            (language, normalized_form, *aliases),
-        ).fetchall()
+        order = "surface_form, normalized_lemma, strongs_number, source_word_id"
+        if aliases:
+            transliteration_placeholders = ",".join("?" for _ in aliases)
+            rows = self._connection.execute(
+                f"""
+                SELECT * FROM word_forms
+                WHERE language = ? AND normalized_form = ?
+                UNION
+                SELECT * FROM word_forms
+                WHERE language = ?
+                  AND normalized_transliteration IN ({transliteration_placeholders})
+                ORDER BY {order}
+                LIMIT 100
+                """,
+                (language, normalized_form, language, *aliases),
+            ).fetchall()
+        else:
+            rows = self._connection.execute(
+                f"""
+                SELECT * FROM word_forms
+                WHERE language = ? AND normalized_form = ?
+                ORDER BY {order}
+                LIMIT 100
+                """,
+                (language, normalized_form),
+            ).fetchall()
         return [_occurrence_from_word_form_row(row) for row in rows]
 
     # Alias that matches the older architecture note name.
@@ -177,7 +189,16 @@ class LexicalRepository:
     def count_table(self, table: str) -> int:
         """Return a row count for a known lexical table, or 0 when absent."""
 
-        if table not in {"lexical_entries", "lexical_sources", "word_forms", "verse_words"}:
+        if table not in {
+            "lexical_entries",
+            "lexical_sources",
+            "word_forms",
+            "verse_words",
+            "verse_map",
+            "lexical_metadata",
+            "lexical_mapping_classifications",
+            "lexical_coverage_gaps",
+        }:
             raise ValueError(f"unsupported lexical table for diagnostics: {table}")
         if not self._has_table(table):
             return 0
@@ -331,22 +352,174 @@ class LexicalRepository:
         chapter: int,
         verse: int,
     ) -> list[dict[str, Any]]:
-        """Resolve an English (KJV-style) reference to token verse rows."""
+        """Resolve an English (KJV-style) reference to token verse rows.
+
+        Verified edition mappings always sort before derived identity rows and
+        explicit no-equivalent rows.  Partial segment columns are returned so
+        callers can represent split/merged relationships explicitly.
+        """
 
         if not self._has_table("verse_map"):
             return []
         rows = self._connection.execute(
             """
-            SELECT book, token_chapter, token_verse, english_chapter,
-                   english_verse, mapping_type, source
+            SELECT book, token_chapter, token_verse, token_part,
+                   english_chapter, english_verse, english_part,
+                   mapping_type, relationship, mapping_origin, source,
+                   source_word_id, reason
             FROM verse_map
             WHERE book = ? AND english_chapter = ? AND english_verse = ?
-            ORDER BY CASE mapping_type WHEN 'full' THEN 0 ELSE 1 END,
-                     token_chapter, token_verse, source
+            ORDER BY CASE mapping_origin
+                         WHEN 'verified_map' THEN 0
+                         WHEN 'edition_versification' THEN 1
+                         WHEN 'derived_identity' THEN 2
+                         WHEN 'explicit_no_equivalent' THEN 3
+                         WHEN 'token_only' THEN 4
+                         ELSE 5
+                     END,
+                     CASE relationship
+                         WHEN 'full' THEN 0
+                         WHEN 'identity' THEN 0
+                         WHEN 'split' THEN 1
+                         WHEN 'merged' THEN 2
+                         WHEN 'partial' THEN 3
+                         WHEN 'ambiguous' THEN 4
+                         WHEN 'no_equivalent' THEN 5
+                         ELSE 6
+                     END,
+                     token_chapter, token_verse, token_part, english_part, source
             """,
             (str(book).strip(), int(chapter), int(verse)),
         ).fetchall()
         return [dict(row) for row in rows]
+
+    def has_verse_map_rows(self) -> bool:
+        if not self._has_table("verse_map"):
+            return False
+        return (
+            self._connection.execute("SELECT 1 FROM verse_map LIMIT 1").fetchone()
+            is not None
+        )
+
+    def resolve_token_verse(
+        self,
+        book: str,
+        token_chapter: int,
+        token_verse: int,
+    ) -> list[dict[str, Any]]:
+        """Return English mapping rows that point at a token verse."""
+
+        if not self._has_table("verse_map"):
+            return []
+        rows = self._connection.execute(
+            """
+            SELECT book, token_chapter, token_verse, token_part,
+                   english_chapter, english_verse, english_part,
+                   mapping_type, relationship, mapping_origin, source,
+                   source_word_id, reason
+            FROM verse_map
+            WHERE book = ? AND token_chapter = ? AND token_verse = ?
+            ORDER BY english_chapter, english_verse, english_part, source
+            """,
+            (str(book).strip(), int(token_chapter), int(token_verse)),
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+    def lookup_coverage_gaps(
+        self,
+        book: str | None = None,
+        chapter: int | None = None,
+        verse: int | None = None,
+        language: str | None = None,
+    ) -> list[dict[str, Any]]:
+        if not self._has_table("lexical_coverage_gaps"):
+            return []
+        clauses: list[str] = []
+        parameters: list[Any] = []
+        if book is not None:
+            clauses.append("book = ?")
+            parameters.append(str(book).strip())
+        if chapter is not None:
+            clauses.append("chapter = ?")
+            parameters.append(int(chapter))
+        if verse is not None:
+            clauses.append("verse = ?")
+            parameters.append(int(verse))
+        if language is not None:
+            clauses.append("language = ?")
+            parameters.append(str(language).strip().lower())
+        predicate = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        rows = self._connection.execute(
+            f"""
+            SELECT book, chapter, verse, language, source, present_in,
+                   absent_from, token_count, reason
+            FROM lexical_coverage_gaps
+            {predicate}
+            ORDER BY book, chapter, verse, language, source
+            """,
+            tuple(parameters),
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+    def lookup_mapping_classifications(
+        self,
+        language: str | None = None,
+    ) -> list[dict[str, Any]]:
+        if not self._has_table("lexical_mapping_classifications"):
+            return []
+        if language is None:
+            rows = self._connection.execute(
+                """
+                SELECT language, source_lemma, strongs_number, entry_lemma,
+                       macula_lemma, classification, compatibility,
+                       token_count, evidence
+                FROM lexical_mapping_classifications
+                ORDER BY language, source_lemma, strongs_number, entry_lemma, macula_lemma
+                """
+            ).fetchall()
+        else:
+            rows = self._connection.execute(
+                """
+                SELECT language, source_lemma, strongs_number, entry_lemma,
+                       macula_lemma, classification, compatibility,
+                       token_count, evidence
+                FROM lexical_mapping_classifications
+                WHERE language = ?
+                ORDER BY source_lemma, strongs_number, entry_lemma, macula_lemma
+                """,
+                (str(language).strip().lower(),),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def lookup_mapping_classification_summary(
+        self,
+        language: str = "greek",
+    ) -> dict[str, int]:
+        if not self._has_table("lexical_mapping_classifications"):
+            return {}
+        rows = self._connection.execute(
+            """
+            SELECT classification, compatibility, COUNT(*) AS count,
+                   COALESCE(SUM(token_count), 0) AS tokens
+            FROM lexical_mapping_classifications
+            WHERE language = ?
+            GROUP BY classification, compatibility
+            ORDER BY classification, compatibility
+            """,
+            (str(language).strip().lower(),),
+        ).fetchall()
+        return {
+            f"{row['classification']}:{row['compatibility']}": int(row["count"])
+            for row in rows
+        }
+
+    def lookup_lexical_metadata(self) -> dict[str, str]:
+        if not self._has_table("lexical_metadata"):
+            return {}
+        rows = self._connection.execute(
+            "SELECT key, value FROM lexical_metadata ORDER BY key"
+        ).fetchall()
+        return {str(row["key"]): str(row["value"]) for row in rows}
 
     @property
     def _connection(self) -> sqlite3.Connection:
@@ -423,6 +596,15 @@ def _occurrence_from_row(row: sqlite3.Row) -> WordOccurrence:
         resolution_reason=(
             _optional(row["resolution_reason"]) if "resolution_reason" in keys else None
         ),
+        source_lemma=_optional(row["source_lemma"]) if "source_lemma" in keys else None,
+        dictionary_lemma=(
+            _optional(row["dictionary_lemma"]) if "dictionary_lemma" in keys else None
+        ),
+        lemma_compatibility=(
+            _optional(row["lemma_compatibility"])
+            if "lemma_compatibility" in keys
+            else None
+        ),
     )
 
 
@@ -448,6 +630,15 @@ def _occurrence_from_word_form_row(row: sqlite3.Row) -> WordOccurrence:
         ),
         resolution_reason=(
             _optional(row["resolution_reason"]) if "resolution_reason" in keys else None
+        ),
+        source_lemma=_optional(row["source_lemma"]) if "source_lemma" in keys else None,
+        dictionary_lemma=(
+            _optional(row["dictionary_lemma"]) if "dictionary_lemma" in keys else None
+        ),
+        lemma_compatibility=(
+            _optional(row["lemma_compatibility"])
+            if "lemma_compatibility" in keys
+            else None
         ),
     )
 

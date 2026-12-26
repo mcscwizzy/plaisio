@@ -152,6 +152,10 @@ class LexiconRepository:
             "lexicon_sources",
             "word_forms",
             "verse_words",
+            "verse_map",
+            "lexical_metadata",
+            "lexical_mapping_classifications",
+            "lexical_coverage_gaps",
         }
         if table not in allowed_tables:
             raise ValueError(f"unsupported lexical table for diagnostics: {table}")
@@ -298,6 +302,59 @@ class LexiconRepository:
         if self._legacy:
             return []
         return list(self._backend.resolve_english_verse(book, chapter, verse))
+
+    def has_verse_map_rows(self) -> bool:
+        if self._legacy:
+            return False
+        return bool(self._backend.has_verse_map_rows())
+
+    def resolve_token_verse(
+        self,
+        book: str,
+        token_chapter: int,
+        token_verse: int,
+    ) -> list[dict[str, Any]]:
+        if self._legacy:
+            return []
+        return list(self._backend.resolve_token_verse(book, token_chapter, token_verse))
+
+    def lookup_coverage_gaps(
+        self,
+        book: str | None = None,
+        chapter: int | None = None,
+        verse: int | None = None,
+        language: str | None = None,
+    ) -> list[dict[str, Any]]:
+        if self._legacy:
+            return []
+        return list(
+            self._backend.lookup_coverage_gaps(
+                book=book, chapter=chapter, verse=verse, language=language
+            )
+        )
+
+    def lookup_mapping_classifications(
+        self,
+        language: str | None = None,
+    ) -> list[dict[str, Any]]:
+        if self._legacy:
+            return []
+        return list(self._backend.lookup_mapping_classifications(language=language))
+
+    def lookup_mapping_classification_summary(
+        self,
+        language: str = "greek",
+    ) -> dict[str, int]:
+        if self._legacy:
+            return {}
+        return dict(
+            self._backend.lookup_mapping_classification_summary(language=language)
+        )
+
+    def lookup_lexical_metadata(self) -> dict[str, str]:
+        if self._legacy:
+            return {}
+        return dict(self._backend.lookup_lexical_metadata())
 
     def sources(self) -> list[dict[str, Any]]:
         if not self._legacy:
@@ -475,6 +532,9 @@ def _occurrence_from_standalone(entry: StandaloneWordOccurrence) -> WordOccurren
         strongs_source=entry.strongs_source,
         resolution_status=entry.resolution_status,
         resolution_reason=entry.resolution_reason,
+        source_lemma=entry.source_lemma,
+        dictionary_lemma=entry.dictionary_lemma,
+        lemma_compatibility=entry.lemma_compatibility,
     )
 
 
@@ -497,6 +557,11 @@ def _occurrence_from_legacy_row(row: sqlite3.Row, *, table: str) -> WordOccurren
         strongs_source=row["strongs_source"] if "strongs_source" in keys else None,
         resolution_status=row["resolution_status"] if "resolution_status" in keys else None,
         resolution_reason=row["resolution_reason"] if "resolution_reason" in keys else None,
+        source_lemma=row["source_lemma"] if "source_lemma" in keys else None,
+        dictionary_lemma=row["dictionary_lemma"] if "dictionary_lemma" in keys else None,
+        lemma_compatibility=(
+            row["lemma_compatibility"] if "lemma_compatibility" in keys else None
+        ),
     )
 
 

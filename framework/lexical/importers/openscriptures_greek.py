@@ -15,15 +15,18 @@ from ._xml_common import import_xml
 
 DEFAULT_SOURCE = "Open Scriptures Greek Lexicon"
 DEFAULT_LICENSE = (
-    "Public domain Strong's Greek Dictionary (1890) text; Open Scriptures XML "
-    "edition license not stated at pinned revision (build script GPL 3.0)"
+    "Public Domain -- Copy Freely (strongsgreek.xml prologue at pinned revision); "
+    "underlying Strong's Greek Dictionary (1890) public domain; repository has no "
+    "separate LICENSE file and build.pl is GPL 3.0 (not imported)"
 )
 DEFAULT_LICENSE_URL = "https://github.com/openscriptures/strongs"
 DEFAULT_ATTRIBUTION = (
-    "Open Scriptures Project; Strong's Greek Dictionary XML edition by Ulrik Petersen"
+    "Strong's Exhaustive Concordance (1890) by James Strong; XML e-text prepared "
+    "by Ulrik Petersen (Open Scriptures strongs)"
 )
 DEFAULT_REDISTRIBUTION = (
-    "Retain existing import; XML edition redistribution terms unverified"
+    "Redistributable as public domain per XML prologue 'Public Domain -- Copy "
+    "Freely'; retain XML e-text attribution; build.pl GPL 3.0 is not imported"
 )
 
 

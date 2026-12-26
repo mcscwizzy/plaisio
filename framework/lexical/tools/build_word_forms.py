@@ -9,6 +9,13 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
+from ..licensing import (
+    DATASET_ATTRIBUTION,
+    DATASET_CHANGES,
+    DATASET_LICENSE,
+    DATASET_LICENSE_URL,
+    DATASET_REDISTRIBUTION_STATUS,
+)
 from ..schema import SCHEMA_VERSION, ensure_lexical_schema
 
 
@@ -37,15 +44,17 @@ def build_word_forms(database_path: str | Path) -> dict[str, Any]:
                 SELECT
                     language, surface_form, normalized_form, lemma,
                     normalized_lemma, normalized_lemma_exact, strongs_number,
-                    morphology_code, MIN(id) AS representative_id
+                    morphology_code, source_lemma, dictionary_lemma,
+                    lemma_compatibility, MIN(id) AS representative_id
                 FROM verse_words
                 GROUP BY
                     language, surface_form, normalized_form, lemma,
                     normalized_lemma, normalized_lemma_exact, strongs_number,
-                    morphology_code
+                    morphology_code, source_lemma, dictionary_lemma,
+                    lemma_compatibility
                 ORDER BY
                     language, normalized_form, lemma, strongs_number,
-                    morphology_code, surface_form
+                    morphology_code, surface_form, source_lemma
                 """
             ).fetchall()
             rows: list[tuple[Any, ...]] = []
@@ -63,7 +72,12 @@ def build_word_forms(database_path: str | Path) -> dict[str, Any]:
                 identity = (
                     f"{group['language']}|{group['surface_form']}|"
                     f"{group['normalized_form']}|{group['lemma']}|"
-                    f"{group['strongs_number'] or ''}|{group['morphology_code'] or ''}"
+                    f"{group['normalized_lemma']}|"
+                    f"{group['normalized_lemma_exact']}|"
+                    f"{group['strongs_number'] or ''}|{group['morphology_code'] or ''}|"
+                    f"{group['source_lemma'] or ''}|"
+                    f"{group['dictionary_lemma'] or ''}|"
+                    f"{group['lemma_compatibility'] or ''}"
                 )
                 source_word_id = "form-" + hashlib.sha1(identity.encode("utf-8")).hexdigest()[:20]
                 rows.append(
@@ -85,6 +99,9 @@ def build_word_forms(database_path: str | Path) -> dict[str, Any]:
                         representative["strongs_source"],
                         representative["resolution_status"],
                         representative["resolution_reason"],
+                        group["source_lemma"],
+                        group["dictionary_lemma"],
+                        group["lemma_compatibility"],
                     )
                 )
             connection.executemany(
@@ -94,11 +111,26 @@ def build_word_forms(database_path: str | Path) -> dict[str, Any]:
                     normalized_lemma, normalized_lemma_exact, transliteration,
                     normalized_transliteration, strongs_number, morphology_code,
                     morphology_json, lexicon_entry_id, source, source_word_id,
-                    strongs_source, resolution_status, resolution_reason
+                    strongs_source, resolution_status, resolution_reason,
+                    source_lemma, dictionary_lemma, lemma_compatibility
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 rows,
+            )
+            connection.executemany(
+                """
+                INSERT INTO lexical_metadata (key, value)
+                VALUES (?, ?)
+                ON CONFLICT(key) DO UPDATE SET value = excluded.value
+                """,
+                [
+                    ("dataset_license", DATASET_LICENSE),
+                    ("dataset_license_url", DATASET_LICENSE_URL),
+                    ("dataset_attribution", DATASET_ATTRIBUTION),
+                    ("dataset_changes", DATASET_CHANGES),
+                    ("dataset_redistribution_status", DATASET_REDISTRIBUTION_STATUS),
+                ],
             )
             connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
             for row in connection.execute(

@@ -25,6 +25,13 @@ REQUIRED_ENTRY_COLUMNS = {
     "semantic_domain", "usage_notes", "source", "license", "created_at",
     "normalized_lemma", "normalized_lemma_exact",
 }
+REQUIRED_TOKEN_COLUMNS = {
+    "source_lemma", "dictionary_lemma", "lemma_compatibility",
+    "resolution_status", "resolution_reason",
+}
+REQUIRED_VERSE_MAP_COLUMNS = {
+    "token_part", "english_part", "relationship", "mapping_origin", "reason",
+}
 VALID_LANGUAGES = {"hebrew", "aramaic", "greek"}
 VALID_RESOLUTION_STATUSES = {"resolved", "prefix_or_particle", "source_gap"}
 CORPUS_THRESHOLD_MIN_TOKENS = 10000
@@ -44,7 +51,16 @@ def validate_database(path: str | Path, *, strict: bool = False) -> dict[str, An
             str(row["name"])
             for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")
         }
-        required_tables = {"lexical_entries", "lexical_sources", "word_forms", "verse_words"}
+        required_tables = {
+            "lexical_entries",
+            "lexical_sources",
+            "word_forms",
+            "verse_words",
+            "verse_map",
+            "lexical_metadata",
+            "lexical_mapping_classifications",
+            "lexical_coverage_gaps",
+        }
         missing_tables = required_tables - tables
         if missing_tables:
             raise ValueError("missing lexical tables: " + ", ".join(sorted(missing_tables)))
@@ -55,6 +71,26 @@ def validate_database(path: str | Path, *, strict: bool = False) -> dict[str, An
         missing_columns = REQUIRED_ENTRY_COLUMNS - columns
         if missing_columns:
             raise ValueError("missing lexical columns: " + ", ".join(sorted(missing_columns)))
+        for token_table in ("verse_words", "word_forms"):
+            token_columns = {
+                str(row["name"])
+                for row in connection.execute(f"PRAGMA table_info({token_table})")
+            }
+            token_missing = REQUIRED_TOKEN_COLUMNS - token_columns
+            if token_missing:
+                raise ValueError(
+                    f"missing {token_table} identity columns: "
+                    + ", ".join(sorted(token_missing))
+                )
+        map_columns = {
+            str(row["name"])
+            for row in connection.execute("PRAGMA table_info(verse_map)")
+        }
+        map_missing = REQUIRED_VERSE_MAP_COLUMNS - map_columns
+        if map_missing:
+            raise ValueError(
+                "missing verse_map columns: " + ", ".join(sorted(map_missing))
+            )
         count = int(connection.execute("SELECT COUNT(*) FROM lexical_entries").fetchone()[0])
         missing_provenance = int(
             connection.execute(
@@ -81,6 +117,11 @@ def validate_database(path: str | Path, *, strict: bool = False) -> dict[str, An
             raise ValueError(f"{orphaned_sources} lexical entries have no source metadata")
         source_report = _source_report(connection)
         token_report = _validate_token_integrity(connection)
+        identity_report = _validate_token_identity(connection)
+        verse_map_report = _validate_verse_map(connection)
+        coverage_gap_report = _coverage_gap_report(connection)
+        classification_report = _classification_report(connection)
+        metadata_report = _lexical_metadata_report(connection)
         schema_version = int(connection.execute("PRAGMA user_version").fetchone()[0])
         report = {
             "path": str(database_path),
@@ -91,6 +132,11 @@ def validate_database(path: str | Path, *, strict: bool = False) -> dict[str, An
             "entries_by_language": _entries_by_language(connection),
             **source_report,
             **token_report,
+            **identity_report,
+            **verse_map_report,
+            **coverage_gap_report,
+            **classification_report,
+            "lexical_metadata": metadata_report,
         }
         if strict:
             problems = _strict_problems(report)
@@ -239,6 +285,257 @@ def _validate_token_integrity(connection: sqlite3.Connection) -> dict[str, Any]:
     }
 
 
+def _validate_token_identity(connection: sqlite3.Connection) -> dict[str, Any]:
+    output: dict[str, Any] = {}
+    for table in ("verse_words", "word_forms"):
+        prefix = "token" if table == "verse_words" else "word_form"
+        source_lemma_missing = int(
+            connection.execute(
+                f"SELECT COUNT(*) FROM {table} "
+                "WHERE TRIM(COALESCE(source_lemma, '')) = ''"
+            ).fetchone()[0]
+        )
+        greek_overwritten = int(
+            connection.execute(
+                f"SELECT COUNT(*) FROM {table} "
+                "WHERE language = 'greek' "
+                "AND TRIM(COALESCE(source_lemma, '')) <> '' "
+                "AND source_lemma <> lemma"
+            ).fetchone()[0]
+        )
+        resolved_missing_dictionary = int(
+            connection.execute(
+                f"SELECT COUNT(*) FROM {table} "
+                "WHERE resolution_status = 'resolved' "
+                "AND TRIM(COALESCE(dictionary_lemma, '')) = ''"
+            ).fetchone()[0]
+        )
+        resolved_missing_compatibility = int(
+            connection.execute(
+                f"SELECT COUNT(*) FROM {table} "
+                "WHERE resolution_status = 'resolved' "
+                "AND TRIM(COALESCE(lemma_compatibility, '')) = ''"
+            ).fetchone()[0]
+        )
+        resolved_incompatible = int(
+            connection.execute(
+                f"SELECT COUNT(*) FROM {table} "
+                "WHERE resolution_status = 'resolved' "
+                "AND (LOWER(COALESCE(lemma_compatibility, '')) LIKE 'rejected%' "
+                "OR LOWER(COALESCE(lemma_compatibility, '')) IN "
+                "('incompatible_lexical_assignment', 'unclassified_lemma_mismatch'))"
+            ).fetchone()[0]
+        )
+        rejected_mapping_tokens = int(
+            connection.execute(
+                f"SELECT COUNT(*) FROM {table} "
+                "WHERE resolution_reason LIKE 'incompatible_strongs_mapping:%'"
+            ).fetchone()[0]
+        )
+        rejected_with_identity = int(
+            connection.execute(
+                f"SELECT COUNT(*) FROM {table} "
+                "WHERE resolution_reason LIKE 'incompatible_strongs_mapping:%' "
+                "AND (TRIM(COALESCE(strongs_number, '')) <> '' "
+                "OR lexicon_entry_id IS NOT NULL "
+                "OR TRIM(COALESCE(dictionary_lemma, '')) <> '')"
+            ).fetchone()[0]
+        )
+        resolved_greek = int(
+            connection.execute(
+                f"SELECT COUNT(*) FROM {table} "
+                "WHERE language = 'greek' AND resolution_status = 'resolved'"
+            ).fetchone()[0]
+        )
+        output["source_lemma_missing_" + prefix] = source_lemma_missing
+        output["greek_lemma_overwritten_" + prefix] = greek_overwritten
+        output["resolved_missing_dictionary_lemma_" + prefix] = resolved_missing_dictionary
+        output["resolved_missing_compatibility_" + prefix] = resolved_missing_compatibility
+        output["resolved_incompatible_" + prefix] = resolved_incompatible
+        output["rejected_mapping_" + prefix] = rejected_mapping_tokens
+        output["rejected_mapping_with_identity_" + prefix] = rejected_with_identity
+        output["resolved_greek_" + prefix] = resolved_greek
+    output["source_lemma_missing_tokens"] = output["source_lemma_missing_token"]
+    output["greek_lemma_overwritten_tokens"] = output["greek_lemma_overwritten_token"]
+    output["resolved_tokens_missing_dictionary_lemma"] = output[
+        "resolved_missing_dictionary_lemma_token"
+    ]
+    output["resolved_tokens_missing_compatibility"] = output[
+        "resolved_missing_compatibility_token"
+    ]
+    output["resolved_tokens_incompatible"] = output["resolved_incompatible_token"]
+    output["rejected_mapping_tokens"] = output["rejected_mapping_token"]
+    output["rejected_mapping_tokens_with_lexical_identity"] = output[
+        "rejected_mapping_with_identity_token"
+    ]
+    return output
+
+
+def _validate_verse_map(connection: sqlite3.Connection) -> dict[str, Any]:
+    rows = connection.execute(
+        """
+        SELECT mapping_origin, relationship, COUNT(*) AS count,
+               SUM(CASE WHEN TRIM(COALESCE(token_part, '')) <> ''
+                         OR TRIM(COALESCE(english_part, '')) <> ''
+                         OR mapping_type = 'partial' THEN 1 ELSE 0 END) AS partial
+        FROM verse_map GROUP BY mapping_origin, relationship
+        """
+    ).fetchall()
+    by_origin: dict[str, int] = {}
+    by_relationship: dict[str, int] = {}
+    partial_rows = 0
+    total_rows = 0
+    for row in rows:
+        count = int(row["count"] or 0)
+        total_rows += count
+        partial_rows += int(row["partial"] or 0)
+        by_origin[str(row["mapping_origin"] or "")] = (
+            by_origin.get(str(row["mapping_origin"] or ""), 0) + count
+        )
+        by_relationship[str(row["relationship"] or "")] = (
+            by_relationship.get(str(row["relationship"] or ""), 0) + count
+        )
+    invalid_rows = int(
+        connection.execute(
+            """
+            SELECT COUNT(*) FROM verse_map
+            WHERE TRIM(COALESCE(mapping_origin, '')) = ''
+               OR TRIM(COALESCE(relationship, '')) = ''
+               OR TRIM(COALESCE(source, '')) = ''
+               OR relationship NOT IN (
+                   'full','identity','split','merged','partial',
+                   'ambiguous','unverified','no_equivalent','token_only'
+               )
+            """
+        ).fetchone()[0]
+    )
+    partial_full_rows = int(
+        connection.execute(
+            """
+            SELECT COUNT(*) FROM verse_map
+            WHERE relationship IN ('full', 'identity')
+              AND (
+                  TRIM(COALESCE(token_part, '')) <> ''
+                  OR TRIM(COALESCE(english_part, '')) <> ''
+                  OR mapping_type = 'partial'
+              )
+            """
+        ).fetchone()[0]
+    )
+    multi_row_full_groups = int(
+        connection.execute(
+            """
+            SELECT COUNT(*) FROM (
+                SELECT book, english_chapter, english_verse
+                FROM verse_map
+                GROUP BY book, english_chapter, english_verse
+                HAVING COUNT(*) > 1
+                   AND SUM(CASE WHEN relationship IN ('full', 'identity') THEN 1 ELSE 0 END) > 0
+            )
+            """
+        ).fetchone()[0]
+    )
+    derived_mismatch = int(
+        connection.execute(
+            """
+            SELECT COUNT(*) FROM verse_map
+            WHERE mapping_origin = 'derived_identity'
+              AND (
+                  mapping_type <> 'identity'
+                  OR relationship <> 'identity'
+                  OR token_chapter <> english_chapter
+                  OR token_verse <> english_verse
+              )
+            """
+        ).fetchone()[0]
+    )
+    no_equivalent_with_tokens = int(
+        connection.execute(
+            """
+            SELECT COUNT(*) FROM verse_map AS vm
+            WHERE vm.relationship = 'no_equivalent'
+              AND EXISTS (
+                  SELECT 1 FROM verse_words AS vw
+                  WHERE vw.book = vm.book
+                    AND vw.chapter = vm.token_chapter
+                    AND vw.verse = vm.token_verse
+              )
+            """
+        ).fetchone()[0]
+    )
+    return {
+        "verse_map_rows": total_rows,
+        "verse_map_by_origin": by_origin,
+        "verse_map_by_relationship": by_relationship,
+        "verse_map_partial_rows": partial_rows,
+        "verse_map_edition_rows": int(by_origin.get("edition_versification", 0)),
+        "verse_map_derived_identity_rows": int(by_origin.get("derived_identity", 0)),
+        "verse_map_no_equivalent_rows": int(by_origin.get("explicit_no_equivalent", 0)),
+        "verse_map_invalid_rows": invalid_rows,
+        "verse_map_full_rows_with_partial_segments": partial_full_rows,
+        "verse_map_multi_row_full_groups": multi_row_full_groups,
+        "verse_map_derived_identity_mismatch": derived_mismatch,
+        "verse_map_no_equivalent_with_tokens": no_equivalent_with_tokens,
+    }
+
+
+def _coverage_gap_report(connection: sqlite3.Connection) -> dict[str, Any]:
+    row = connection.execute(
+        """
+        SELECT COUNT(*) AS rows, COALESCE(SUM(token_count), 0) AS tokens,
+               COUNT(DISTINCT book || '|' || chapter || '|' || verse) AS verses
+        FROM lexical_coverage_gaps
+        """
+    ).fetchone()
+    by_language = {
+        str(item["language"]): int(item["count"])
+        for item in connection.execute(
+            "SELECT language, COUNT(*) AS count FROM lexical_coverage_gaps "
+            "GROUP BY language ORDER BY language"
+        ).fetchall()
+    }
+    return {
+        "coverage_gap_rows": int(row["rows"] or 0),
+        "coverage_gap_verses": int(row["verses"] or 0),
+        "coverage_gap_tokens": int(row["tokens"] or 0),
+        "coverage_gaps_by_language": by_language,
+    }
+
+
+def _classification_report(connection: sqlite3.Connection) -> dict[str, Any]:
+    row = connection.execute(
+        """
+        SELECT COUNT(*) AS pairs,
+               SUM(CASE WHEN compatibility = 'accepted' THEN 1 ELSE 0 END) AS accepted,
+               SUM(CASE WHEN compatibility = 'rejected' THEN 1 ELSE 0 END) AS rejected,
+               SUM(CASE WHEN compatibility NOT IN ('accepted', 'rejected') THEN 1 ELSE 0 END) AS invalid
+        FROM lexical_mapping_classifications
+        """
+    ).fetchone()
+    rejected_tokens = int(
+        connection.execute(
+            "SELECT COALESCE(SUM(token_count), 0) FROM lexical_mapping_classifications "
+            "WHERE compatibility = 'rejected'"
+        ).fetchone()[0]
+    )
+    return {
+        "mapping_classification_pairs": int(row["pairs"] or 0),
+        "mapping_classification_accepted_pairs": int(row["accepted"] or 0),
+        "mapping_classification_rejected_pairs": int(row["rejected"] or 0),
+        "mapping_classification_invalid_pairs": int(row["invalid"] or 0),
+        "mapping_classification_rejected_tokens": rejected_tokens,
+    }
+
+
+def _lexical_metadata_report(connection: sqlite3.Connection) -> dict[str, str]:
+    return {
+        str(row["key"]): str(row["value"])
+        for row in connection.execute(
+            "SELECT key, value FROM lexical_metadata ORDER BY key"
+        ).fetchall()
+    }
+
+
 def _strict_problems(report: dict[str, Any]) -> list[str]:
     checks = (
         ("unresolved_token_strongs", "token Strong's numbers do not resolve"),
@@ -259,6 +556,30 @@ def _strict_problems(report: dict[str, Any]) -> list[str]:
         problems.append(
             f"{word_form_unresolved_strongs} derived word forms have unresolved Strong's numbers"
         )
+    identity_checks = (
+        ("source_lemma_missing_tokens", "tokens are missing preserved source lemmas"),
+        ("source_lemma_missing_word_form", "word forms are missing preserved source lemmas"),
+        ("greek_lemma_overwritten_tokens", "Greek tokens overwrite source lemmas with dictionary lemmas"),
+        ("greek_lemma_overwritten_word_form", "Greek word forms overwrite source lemmas with dictionary lemmas"),
+        ("resolved_tokens_missing_dictionary_lemma", "resolved tokens are missing dictionary entry lemmas"),
+        ("resolved_missing_dictionary_lemma_word_form", "resolved word forms are missing dictionary entry lemmas"),
+        ("resolved_tokens_missing_compatibility", "resolved tokens are missing lemma compatibility classifications"),
+        ("resolved_missing_compatibility_word_form", "resolved word forms are missing lemma compatibility classifications"),
+        ("resolved_tokens_incompatible", "resolved tokens use incompatible lemma mappings"),
+        ("resolved_incompatible_word_form", "resolved word forms use incompatible lemma mappings"),
+        ("rejected_mapping_tokens_with_lexical_identity", "rejected Strong's mappings still carry a Strong's or dictionary identity"),
+        ("rejected_mapping_with_identity_word_form", "rejected word-form mappings still carry a Strong's or dictionary identity"),
+        ("verse_map_invalid_rows", "verse_map rows are malformed"),
+        ("verse_map_full_rows_with_partial_segments", "full verse_map rows carry partial segment markers"),
+        ("verse_map_multi_row_full_groups", "English references have multiple rows marked full/identity"),
+        ("verse_map_derived_identity_mismatch", "derived identity verse_map rows do not match direct references"),
+        ("verse_map_no_equivalent_with_tokens", "explicit no-equivalent rows point at existing token rows"),
+        ("mapping_classification_invalid_pairs", "mapping classification rows have invalid compatibility"),
+    )
+    for key, label in identity_checks:
+        value = int(report.get(key) or 0)
+        if value:
+            problems.append(f"{value} {label}")
     if int(report.get("schema_version") or 0) < SCHEMA_VERSION:
         problems.append(
             f"schema version {report.get('schema_version')} is older than required {SCHEMA_VERSION}"
@@ -302,6 +623,18 @@ def _strict_problems(report: dict[str, Any]) -> list[str]:
                 )
         if int(report.get("word_forms") or 0) == 0:
             problems.append("word_forms table is empty")
+        if int(report.get("verse_map_rows") or 0) == 0:
+            problems.append("verse_map table is empty")
+        metadata = report.get("lexical_metadata") or {}
+        for key in (
+            "dataset_license",
+            "dataset_attribution",
+            "dataset_changes",
+            "dataset_license_url",
+            "dataset_redistribution_status",
+        ):
+            if not str(metadata.get(key) or "").strip():
+                problems.append(f"lexical_metadata is missing {key}")
     return problems
 
 

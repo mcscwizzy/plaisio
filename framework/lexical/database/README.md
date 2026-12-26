@@ -1,5 +1,10 @@
 # Lexical database
 
+Licensing and attribution for the generated database and archive are documented
+in [DATA-LICENSE.md](DATA-LICENSE.md). The combined database/archive is an
+adapted dataset distributed under CC BY-SA 4.0 with upstream attributions and a
+change notice.
+
 This directory holds the committed packaged runtime database:
 
 ```text
@@ -7,11 +12,17 @@ framework/lexical/database/lexicon.sqlite.gz
 ```
 
 The compressed archive is tracked in Git and included by package data
-(`database/*.sqlite.gz`). It contains a schema version 3 SQLite database built
-from pinned, inspected Open Scriptures, MorphGNT, and MACULA Greek sources as
-described in [`docs/compile-lexicon.md`](../../../docs/compile-lexicon.md).
+(`database/*.sqlite.gz`). It contains a schema version 4 SQLite database built
+from pinned, inspected Open Scriptures, MorphGNT, MACULA Greek, and KJV
+inventory sources as described in [`docs/compile-lexicon.md`](../../../docs/compile-lexicon.md).
 It includes Hebrew, Aramaic, and Greek dictionary entries, verse tokens, word
-forms, and the OSHB exception verse map, with source provenance rows.
+forms, full KJV/English verse mapping coverage, Greek lemma-compatibility
+classifications, explicit coverage gaps, and source provenance rows.
+
+Reproducible archive metadata is recorded in [lexicon.manifest.json](lexicon.manifest.json),
+including archive and expanded SHA-256 values, byte sizes, row counts,
+pinned revisions, and the logical data SHA-256 (computed independently of
+surrogate IDs, timestamps, and local source paths).
 
 A locally materialized `lexicon.sqlite` in this directory is ignored by Git. If
 it is absent, `framework.lexical.service.bundled_lexical_database_path()`
@@ -30,12 +41,22 @@ substituting LLM guesses.
 
 ## Rebuilding
 
-Rebuild from pinned source checkouts and replace the packaged archive with:
+Rebuild from pinned source checkouts using the flow and commands in
+[`docs/compile-lexicon.md`](../../../docs/compile-lexicon.md), including
+`import_greek_strongs --greek-dictionary`, exhaustive verse mapping, and
+`build_word_forms`. Validate strictly, run the smoke test, then replace the
+packaged archive with a deterministic archive:
 
 ```bash
 gzip -n -9 -c framework/lexical/database/lexicon.sqlite \
   > framework/lexical/database/lexicon.sqlite.gz
 ```
+
+After replacing the archive, regenerate SHA-256 values, row counts, and the
+logical hash in `lexicon.manifest.json` using
+`python -m framework.lexical.tools.logical_hash --database <expanded-db>`
+plus archive and expanded hashes. Commit `DATA-LICENSE.md` and the license,
+attribution, and change notices with the archive.
 
 Validate the materialized database strictly and run the smoke test before
 committing a replacement archive.

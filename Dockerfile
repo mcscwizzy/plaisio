@@ -59,9 +59,10 @@ RUN chmod +x /app/scripts/docker-entrypoint.sh \
         --hebrew-license "CC BY 4.0" \
         --hebrew-license-url https://creativecommons.org/licenses/by/4.0/ \
         --hebrew-redistribution-status "Redistribution allowed with attribution; underlying BDB/Strong's text public domain" \
-        --greek-license "Public domain Strong's Greek Dictionary (1890) text; Open Scriptures XML edition license not stated at pinned revision (build script GPL 3.0)" \
-        --greek-license-url https://github.com/openscriptures/strongs \
-        --greek-redistribution-status "Retain existing import; XML edition redistribution terms unverified" \
+        --greek-license "Public Domain -- Copy Freely (strongsgreek.xml XML prologue); XML e-text prepared by Ulrik Petersen" \
+        --greek-license-url "https://github.com/openscriptures/strongs/blob/0acd2f251c2d35ff8db2dece4e0593979d3ac223/greek/StrongsGreekDictionaryXML_1.4/strongsgreek.xml" \
+        --greek-attribution "Strong's Exhaustive Concordance (1890) by James Strong; XML e-text prepared by Ulrik Petersen (Open Scriptures strongs)" \
+        --greek-redistribution-status "Public domain XML text per prologue; upstream repository build script GPL 3.0 is not imported" \
     && python -m framework.lexical.tools.import_verse_tokens \
         --database /app/.bhf-seed/lexicon.sqlite \
         --oshb-osis-dir /tmp/bhf-lexical-sources/morphhb/wlc \
@@ -71,7 +72,7 @@ RUN chmod +x /app/scripts/docker-entrypoint.sh \
         --license "CC BY 4.0" \
         --license-url https://creativecommons.org/licenses/by/4.0/ \
         --redistribution-status "CC BY 4.0 attribution required" \
-        --attribution "Open Scriptures Hebrew Bible Project" \
+        --attribution "Original work of the Open Scriptures Hebrew Bible available at https://github.com/openscriptures/morphhb" \
         --rebuild-tokens \
     && python -m framework.lexical.tools.import_verse_tokens \
         --database /app/.bhf-seed/lexicon.sqlite \
@@ -79,26 +80,27 @@ RUN chmod +x /app/scripts/docker-entrypoint.sh \
         --source-name "MorphGNT SBLGNT" \
         --source-url https://github.com/morphgnt/sblgnt \
         --revision "$BHF_MORPHGNT_REVISION" \
-        --license "Morphology CC BY-SA 3.0; SBLGNT text subject to SBLGNT EULA" \
-        --license-url "https://creativecommons.org/licenses/by-sa/3.0/; http://sblgnt.com/license/" \
-        --redistribution-status "Morphology CC BY-SA 3.0 share-alike; SBLGNT text subject to SBLGNT EULA" \
-        --attribution "Tauber, J. K., ed. (2017) MorphGNT: SBLGNT Edition" \
+        --license "Morphology/lemmatization CC BY-SA 3.0; SBLGNT text CC BY 4.0 (official license endpoint); pinned README references SBLGNT EULA endpoint" \
+        --license-url "https://creativecommons.org/licenses/by-sa/3.0/; https://creativecommons.org/licenses/by/4.0/; http://sblgnt.com/license/" \
+        --redistribution-status "Morphology CC BY-SA 3.0 share-alike; SBLGNT text CC BY 4.0 attribution; combined DB/archive distributed under CC BY-SA 4.0 with composite attribution and changes notice (see framework/lexical/database/DATA-LICENSE.md)" \
+        --attribution "Tauber, J. K., ed. (2017) MorphGNT: SBLGNT Edition, Version 6.12, DOI 10.5281/zenodo.376200; SBLGNT copyright 2010 Society of Biblical Literature and Logos Bible Software" \
     && python -m framework.lexical.tools.import_greek_strongs \
         --database /app/.bhf-seed/lexicon.sqlite \
         --macula-dir /tmp/bhf-lexical-sources/macula-greek/SBLGNT/lowfat \
+        --greek-dictionary /tmp/bhf-lexical-sources/strongs/greek/StrongsGreekDictionaryXML_1.4/strongsgreek.xml \
         --revision "$BHF_MACULA_GREEK_REVISION" \
         --license "CC BY 4.0" \
         --license-url https://creativecommons.org/licenses/by/4.0/ \
         --attribution "MACULA Greek Linguistic Datasets, available at https://github.com/Clear-Bible/macula-greek/" \
-        --redistribution-status "CC BY 4.0 attribution required; imports lemma-to-Strong's mapping fields only (no SBLGNT text, glosses, senses, or semantic domains)" \
+        --redistribution-status "CC BY 4.0 attribution required; imports MACULA lemma-to-Strong's mapping fields only (no MACULA glosses, senses, or semantic domains; SBLGNT surface text is imported separately from MorphGNT)" \
     && python -m framework.lexical.tools.import_verse_map \
         --database /app/.bhf-seed/lexicon.sqlite \
         --verse-map /tmp/bhf-lexical-sources/morphhb/wlc/VerseMap.xml \
         --revision "$BHF_OSHB_REVISION" \
         --license "CC BY 4.0" \
         --license-url https://creativecommons.org/licenses/by/4.0/ \
-        --attribution "Open Scriptures Hebrew Bible Project" \
-        --redistribution-status "CC BY 4.0 attribution required" \
+        --attribution "Original work of the Open Scriptures Hebrew Bible available at https://github.com/openscriptures/morphhb" \
+        --redistribution-status "CC BY 4.0 attribution required; combined dataset under CC BY-SA 4.0 with composite attribution and changes notice (see framework/lexical/database/DATA-LICENSE.md)" \
     && python -m framework.lexical.tools.build_word_forms \
         --database /app/.bhf-seed/lexicon.sqlite \
     && python -m framework.lexical.tools.validate_lexicon --strict /app/.bhf-seed/lexicon.sqlite \

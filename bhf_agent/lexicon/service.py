@@ -30,6 +30,25 @@ class _UnavailableResolution:
     message: str
 
 
+@dataclass(frozen=True)
+class _SingleResolution:
+    token_book: str
+    token_chapter: int
+    token_verse: int
+
+
+@dataclass(frozen=True)
+class _AmbiguousMappingResolution:
+    candidates: tuple[tuple[str, int, int], ...]
+    message: str
+
+
+@dataclass(frozen=True)
+class _AmbiguousOccurrenceResolution:
+    occurrences: tuple[WordOccurrence, ...]
+    message: str
+
+
 class WordStudyService:
     """Build deterministic word-study results from the generated lexical database."""
 
@@ -84,6 +103,14 @@ class WordStudyService:
                     occurrence.message,
                     translation_id=translation_id,
                     translation_text=translation_text,
+                )
+            if isinstance(occurrence, _AmbiguousOccurrenceResolution):
+                return self._ambiguous_result(
+                    reference,
+                    list(occurrence.occurrences),
+                    translation_id=translation_id,
+                    translation_text=translation_text,
+                    message=occurrence.message,
                 )
             if isinstance(occurrence, list):
                 return self._ambiguous_result(
@@ -202,10 +229,21 @@ class WordStudyService:
         passage: Mapping[str, Any],
         *,
         query: str | None,
-    ) -> WordOccurrence | list[WordOccurrence] | None:
-        token_book, token_chapter, token_verse = self._token_reference(
-            book, chapter, verse
-        )
+    ) -> (
+        WordOccurrence
+        | list[WordOccurrence]
+        | _UnavailableResolution
+        | _AmbiguousOccurrenceResolution
+        | None
+    ):
+        resolution = self._resolve_reference_mapping(book, chapter, verse)
+        if isinstance(resolution, _UnavailableResolution):
+            return resolution
+        if isinstance(resolution, _AmbiguousMappingResolution):
+            return self._resolve_ambiguous_mapping(resolution, passage, query=query)
+        token_book = resolution.token_book
+        token_chapter = resolution.token_chapter
+        token_verse = resolution.token_verse
         position = _int_or_none(
             _first(
                 passage,
@@ -276,43 +314,312 @@ class WordStudyService:
         # words and prevented readers from selecting later tokens.
         return verse_words
 
-    def _token_reference(self, book: str, chapter: int, verse: int) -> tuple[str, int, int]:
-        """Resolve a passage reference to its token verse.
+    def _resolve_ambiguous_mapping(
+        self,
+        resolution: _AmbiguousMappingResolution,
+        passage: Mapping[str, Any],
+        *,
+        query: str | None,
+    ) -> _AmbiguousOccurrenceResolution | WordOccurrence | list[WordOccurrence] | _UnavailableResolution:
+        verse_words: list[WordOccurrence] = []
+        seen: set[tuple[str, int, int, int, str]] = set()
+        for token_book, token_chapter, token_verse in resolution.candidates:
+            for word in self.repository.lookup_verse_words(
+                token_book, token_chapter, token_verse
+            ):
+                key = (
+                    word.book,
+                    word.chapter,
+                    word.verse,
+                    word.position,
+                    word.language,
+                )
+                if key in seen:
+                    continue
+                seen.add(key)
+                verse_words.append(word)
+        if not verse_words:
+            return _UnavailableResolution(
+                resolution.message
+                + " No original-language token rows exist for the mapped token verse(s)."
+            )
+        strongs_number = _strongs_from_context(passage, query)
+        if strongs_number:
+            entries = self.repository.lookup_by_strongs(strongs_number)
+            strongs = {entry.strongs_number for entry in entries if entry.strongs_number}
+            lemmas = {
+                (entry.language, _normalize_lemma(entry.language, entry.lemma))
+                for entry in entries
+            }
+            matched = [
+                word
+                for word in verse_words
+                if (word.strongs_number and word.strongs_number in strongs)
+                or (word.language, _normalize_lemma(word.language, word.lemma)) in lemmas
+            ]
+            if len(matched) == 1:
+                return matched[0]
+            if matched:
+                return matched
+        language = str(_first(passage, "language", "source_language") or "").strip().lower()
+        lemma = str(_first(passage, "lemma", "selected_lemma") or "").strip()
+        if language and lemma:
+            entries = self.repository.lookup_by_lemma(language, lemma)
+            strongs = {entry.strongs_number for entry in entries if entry.strongs_number}
+            lemmas = {
+                (entry.language, _normalize_lemma(entry.language, entry.lemma))
+                for entry in entries
+            }
+            matched = [
+                word
+                for word in verse_words
+                if (word.strongs_number and word.strongs_number in strongs)
+                or (word.language, _normalize_lemma(word.language, word.lemma)) in lemmas
+            ]
+            if len(matched) == 1:
+                return matched[0]
+            if matched:
+                return matched
+        selected = str(
+            _first(passage, "surface_form", "selected_surface_form", "selected_text")
+            or query
+            or ""
+        ).strip()
+        if selected:
+            exact = self._exact_token_matches(verse_words, selected)
+            if len(exact) == 1:
+                return exact[0]
+            if len(exact) > 1:
+                return exact
+        return _AmbiguousOccurrenceResolution(
+            occurrences=tuple(verse_words),
+            message=resolution.message,
+        )
 
-        Missing direct token verses use the verse map (Joel 2:28, Malachi 4:1).
-        A multi-mapped English reference also uses the map (Psalm 51:1 -> token
-        Psalm 51:3, not the superscription at token 51:1). A direct token verse
-        with at most one map row is kept as-is so existing token-oriented
-        callers (for example Psalm 51:3) remain stable until an explicit
-        reference scheme is added.
+    def _resolve_reference_mapping(
+        self,
+        book: str,
+        chapter: int,
+        verse: int,
+    ) -> _SingleResolution | _UnavailableResolution | _AmbiguousMappingResolution:
+        """Resolve an English reference using explicit versification mappings.
+
+        Verified edition mappings take precedence over direct reference matching.
+        Derived identity rows are used only when no verified/edition mapping
+        exists, and never when a chapter has an explicit edition relationship.
+        Partial, split, merged, no-equivalent, and missing mappings return an
+        explicit ambiguous or unavailable result rather than a false equivalence.
         """
 
-        count_method = getattr(self.repository, "count_verse_words", None)
         resolve_method = getattr(self.repository, "resolve_english_verse", None)
-        if count_method is None or resolve_method is None:
-            return book, chapter, verse
+        count_method = getattr(self.repository, "count_verse_words", None)
+        if resolve_method is None or count_method is None:
+            return _SingleResolution(book, chapter, verse)
         try:
-            direct_count = int(count_method(book, chapter, verse) or 0)
-            mapped = resolve_method(book, chapter, verse) or []
+            rows = resolve_method(book, chapter, verse) or []
         except (sqlite3.Error, ValueError, TypeError):
-            return book, chapter, verse
-        candidates: list[tuple[str, int, int]] = []
-        for row in mapped:
+            return _SingleResolution(book, chapter, verse)
+        if not rows:
+            has_map_method = getattr(self.repository, "has_verse_map_rows", None)
+            populated = bool(has_map_method()) if has_map_method is not None else False
+            if populated:
+                gaps = self._coverage_gaps(book, chapter, verse)
+                if gaps:
+                    return _UnavailableResolution(
+                        _no_equivalent_message(book, chapter, verse, gaps)
+                    )
+                direct_count = int(count_method(book, chapter, verse) or 0)
+                if direct_count > 0:
+                    return _UnavailableResolution(
+                        f"No verified English-to-token versification mapping exists for "
+                        f"{book} {chapter}:{verse}. Token rows are present for this "
+                        "reference number, but direct reference matching is not used "
+                        "when versification mappings are populated."
+                    )
+                return _UnavailableResolution(
+                    _no_verse_tokens_message(book, chapter, verse)
+                    + " No verified versification mapping exists for this English reference."
+                )
+            # Legacy fixture or pre-verse-map database: fall back to direct
+            # reference matching only when the verse_map table is empty.
+            gaps = self._coverage_gaps(book, chapter, verse)
+            if gaps:
+                return _UnavailableResolution(
+                    _no_equivalent_message(book, chapter, verse, gaps)
+                )
+            # Let the legacy path attempt selected Strong's/lemma resolution or
+            # return its normal no-verse-token unavailable message when no
+            # token exists.
+            return _SingleResolution(book, chapter, verse)
+
+        def _origin_rank(row: Mapping[str, Any]) -> int:
+            origin = str(row.get("mapping_origin") or "").strip()
+            return {
+                "verified_map": 0,
+                "edition_versification": 1,
+                "derived_identity": 2,
+                "explicit_no_equivalent": 3,
+                "token_only": 4,
+            }.get(origin, 5)
+
+        best_rank = min(_origin_rank(row) for row in rows)
+        active = [row for row in rows if _origin_rank(row) == best_rank]
+        relations = {
+            str(row.get("relationship") or "").strip() for row in active
+        }
+        mapping_types = {
+            str(row.get("mapping_type") or "").strip() for row in active
+        }
+        if "token_only" in relations:
+            reasons = sorted(
+                {
+                    str(row.get("reason") or "").strip()
+                    for row in active
+                    if str(row.get("reason") or "").strip()
+                }
+            )
+            detail = "; ".join(reasons) or "Token verse is absent from the English reference inventory."
+            return _UnavailableResolution(
+                f"Token-only versification record for {book} {chapter}:{verse}: {detail}."
+            )
+        if not any(
+            str(row.get("token_chapter") or "").strip()
+            and str(row.get("token_verse") or "").strip()
+            for row in active
+        ) and (
+            "no_equivalent" in relations
+            or "none" in mapping_types
+            or best_rank in {3, 4}
+        ):
+            reasons = sorted(
+                {
+                    str(row.get("reason") or "").strip()
+                    for row in active
+                    if str(row.get("reason") or "").strip()
+                }
+            )
+            detail = "; ".join(reasons) or "No equivalent source token exists."
+            gaps = self._coverage_gaps(book, chapter, verse)
+            suffix = _coverage_gap_suffix(gaps)
+            return _UnavailableResolution(
+                f"No verified equivalent original-language token mapping exists for "
+                f"{book} {chapter}:{verse}: {detail}.{suffix}"
+            )
+        if "no_equivalent" in relations or "none" in mapping_types or best_rank in {3, 4}:
+            reasons = sorted(
+                {
+                    str(row.get("reason") or "").strip()
+                    for row in active
+                    if str(row.get("reason") or "").strip()
+                }
+            )
+            detail = "; ".join(reasons) or "Explicit no-equivalent mapping."
+            gaps = self._coverage_gaps(book, chapter, verse)
+            return _UnavailableResolution(
+                f"Explicit no-equivalent versification mapping for {book} {chapter}:{verse}: "
+                f"{detail}.{_coverage_gap_suffix(gaps)}"
+            )
+        if relations & {"ambiguous", "unverified"}:
+            reasons = sorted(
+                {
+                    str(row.get("reason") or "").strip()
+                    for row in active
+                    if str(row.get("reason") or "").strip()
+                }
+            )
+            detail = "; ".join(reasons) or "Explicit ambiguous mapping."
+            return _UnavailableResolution(
+                f"Explicit ambiguous/unverified versification mapping for "
+                f"{book} {chapter}:{verse}: {detail}."
+            )
+        targets: list[tuple[str, int, int]] = []
+        for row in active:
             token_chapter = _int_or_none(row.get("token_chapter"))
             token_verse = _int_or_none(row.get("token_verse"))
-            mapped_book = str(row.get("book") or book).strip() or book
+            token_book = str(row.get("book") or book).strip() or book
             if token_chapter is None or token_verse is None:
                 continue
+            target = (token_book, token_chapter, token_verse)
+            if target not in targets:
+                targets.append(target)
+        available_targets: list[tuple[str, int, int]] = []
+        for target in targets:
             try:
-                if int(count_method(mapped_book, token_chapter, token_verse) or 0) > 0:
-                    candidates.append((mapped_book, token_chapter, token_verse))
+                if int(count_method(*target) or 0) > 0:
+                    available_targets.append(target)
             except (sqlite3.Error, ValueError, TypeError):
                 continue
-        if direct_count > 0 and len(mapped) <= 1:
-            return book, chapter, verse
-        if candidates:
-            return candidates[-1]
+        if not available_targets:
+            return _UnavailableResolution(
+                f"Versification mapping for {book} {chapter}:{verse} points to "
+                f"{_format_targets(targets)}, but no original-language token rows exist "
+                "for the mapped token verse(s)."
+            )
+        has_partial_parts = any(
+            str(row.get("token_part") or "").strip()
+            or str(row.get("english_part") or "").strip()
+            for row in active
+        )
+        relationship_values = {
+            value for value in relations if value
+        }
+        single_full = (
+            len(active) == 1
+            and len(available_targets) == 1
+            and not has_partial_parts
+            and relationship_values <= {"full", "identity"}
+            and mapping_types <= {"full", "identity"}
+        )
+        if single_full:
+            token_book, token_chapter, token_verse = available_targets[0]
+            return _SingleResolution(token_book, token_chapter, token_verse)
+        origin = str(active[0].get("mapping_origin") or "versification").strip()
+        source = str(active[0].get("source") or "").strip()
+        reasons = sorted(
+            {
+                str(row.get("reason") or "").strip()
+                for row in active
+                if str(row.get("reason") or "").strip()
+            }
+        )
+        labels = ", ".join(sorted(relationship_values)) or "partial"
+        detail = f" ({'; '.join(reasons)})" if reasons else ""
+        return _AmbiguousMappingResolution(
+            candidates=tuple(available_targets),
+            message=(
+                f"English reference {book} {chapter}:{verse} has an explicit {labels} "
+                f"versification mapping ({origin}; {source}) to token verse(s) "
+                f"{_format_targets(available_targets)}{detail}. Select a specific "
+                "original-language token or token reference; this English reference "
+                "cannot be treated as a one-to-one word match."
+            ),
+        )
+
+    def _token_reference(self, book: str, chapter: int, verse: int) -> tuple[str, int, int]:
+        resolution = self._resolve_reference_mapping(book, chapter, verse)
+        if isinstance(resolution, _SingleResolution):
+            return (
+                resolution.token_book,
+                resolution.token_chapter,
+                resolution.token_verse,
+            )
+        if isinstance(resolution, _AmbiguousMappingResolution) and resolution.candidates:
+            return resolution.candidates[0]
         return book, chapter, verse
+
+    def _coverage_gaps(
+        self,
+        book: str,
+        chapter: int,
+        verse: int,
+    ) -> list[dict[str, Any]]:
+        lookup = getattr(self.repository, "lookup_coverage_gaps", None)
+        if lookup is None:
+            return []
+        try:
+            return list(lookup(book=book, chapter=chapter, verse=verse) or [])
+        except (sqlite3.Error, ValueError, TypeError):
+            return []
 
     def _occurrence_for_entries(
         self,
@@ -355,6 +662,10 @@ class WordStudyService:
                 _normalize_lemma(word.language, word.surface_form),
                 _normalize_lemma(word.language, word.lemma),
             }
+            if word.dictionary_lemma:
+                candidates.add(_normalize_lemma(word.language, word.dictionary_lemma))
+            if word.source_lemma:
+                candidates.add(_normalize_lemma(word.language, word.source_lemma))
             if word.transliteration:
                 candidates.add(normalize_transliteration(word.transliteration))
             if selected_transliteration and selected_transliteration in candidates:
@@ -373,6 +684,18 @@ class WordStudyService:
         translation_text: str | None,
     ) -> WordStudyResult:
         entries = self._entries_for_occurrence(occurrence)
+        if occurrence.resolution_status == "source_gap":
+            reason = occurrence.resolution_reason or "source_gap"
+            identifier = occurrence.strongs_number or occurrence.lemma or occurrence.surface_form
+            return _unavailable(
+                reference,
+                "Original-language token was found, but no lexicon entry resolved for "
+                f"{identifier} at {occurrence.reference}: explicit source_gap ({reason}); "
+                "no verified lexical mapping is asserted for "
+                f"{occurrence.surface_form}.",
+                translation_id=translation_id,
+                translation_text=translation_text,
+            )
         if not entries:
             identifier = occurrence.strongs_number or occurrence.lemma or occurrence.surface_form
             status_detail = ""
@@ -419,6 +742,9 @@ class WordStudyService:
             transliteration=occurrence.transliteration or _first_entry_attr(entries, "transliteration"),
             morphology=occurrence.morphology,
             morphology_code=occurrence.morphology_code,
+            source_lemma=occurrence.source_lemma or occurrence.lemma,
+            dictionary_lemma=occurrence.dictionary_lemma,
+            lemma_compatibility=occurrence.lemma_compatibility,
             lexical_range=lexical_range,
             lexical_entries=entries,
             homograph_entries=homographs,
@@ -498,6 +824,7 @@ class WordStudyService:
         *,
         translation_id: str | None,
         translation_text: str | None,
+        message: str | None = None,
     ) -> WordStudyResult:
         enriched = [self._with_gloss(occurrence) for occurrence in occurrences]
         return WordStudyResult(
@@ -506,7 +833,8 @@ class WordStudyService:
             translation_id=translation_id,
             translation_text=translation_text,
             ambiguities=enriched,
-            message="Multiple possible original-language words found. Please select a specific original-language token.",
+            message=message
+            or "Multiple possible original-language words found. Please select a specific original-language token.",
             confidence=0.35,
         )
 
@@ -565,6 +893,41 @@ def _no_verse_tokens_message(book: str, chapter: int, verse: int) -> str:
     return (
         f"No deterministic original-language verse-token rows were found for {book} {chapter}:{verse}. "
         "Check BHF_LEXICAL_DATABASE_PATH and rebuild or refresh the lexical SQLite database with verse-token imports."
+    )
+
+
+def _format_targets(targets: list[tuple[str, int, int]]) -> str:
+    if not targets:
+        return "none"
+    return ", ".join(f"{book} {chapter}:{verse}" for book, chapter, verse in targets)
+
+
+def _coverage_gap_suffix(gaps: list[dict[str, Any]]) -> str:
+    if not gaps:
+        return ""
+    parts: list[str] = []
+    for gap in gaps[:4]:
+        source = str(gap.get("source") or "source")
+        absent = str(gap.get("absent_from") or "pinned source")
+        present = str(gap.get("present_in") or "other witness")
+        count = int(gap.get("token_count") or 0)
+        reason = str(gap.get("reason") or "").strip()
+        detail = f"{source} absent from {absent}, present in {present} ({count} tokens)"
+        if reason:
+            detail += f": {reason}"
+        parts.append(detail)
+    return " Coverage difference: " + "; ".join(parts) + "."
+
+
+def _no_equivalent_message(
+    book: str,
+    chapter: int,
+    verse: int,
+    gaps: list[dict[str, Any]],
+) -> str:
+    return (
+        f"No verified equivalent original-language token mapping exists for "
+        f"{book} {chapter}:{verse}." + _coverage_gap_suffix(gaps)
     )
 
 

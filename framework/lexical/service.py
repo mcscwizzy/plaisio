@@ -56,8 +56,14 @@ def bundled_lexical_database_path() -> Path:
             version = 0
         if version >= SCHEMA_VERSION:
             return runtime_path
-        # Rematerialize stale files (for example a v2 database left in a
+        # Rematerialize stale files (for example a v2/v3 database left in a
         # reused serverless /tmp directory) by replacing them atomically.
+        # Remove the stale file first so the temporary extraction never
+        # overlaps the old and new databases in a 500 MB /tmp budget.
+        try:
+            runtime_path.unlink()
+        except FileNotFoundError:
+            pass
 
     temporary_path: str | None = None
     try:

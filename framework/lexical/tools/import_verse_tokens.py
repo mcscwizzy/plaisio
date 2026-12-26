@@ -23,6 +23,7 @@ from framework.canonical_library.lexicon_morphology import decode_morphology
 from ..provenance import hash_source_paths
 from ..schema import SCHEMA_VERSION, ensure_lexical_schema
 from ..service import DEFAULT_LEXICAL_DATABASE_PATH
+from .greek_lemma_compat import GreekLemmaClassifier
 
 OSIS_BOOKS = {
     "Gen": "Genesis",
@@ -263,9 +264,19 @@ def _insert_word_form(
 ) -> None:
     language = _language(row)
     strongs = _normalize_strongs(row.get("strongs_number"), language)
-    lemma, transliteration, entry_id, entry_language = _entry_metadata(
-        connection, language, strongs, row.get("lemma")
-    )
+    source_lemma = _optional_text(row.get("lemma")) or ""
+    (
+        lemma,
+        effective_source_lemma,
+        dictionary_lemma,
+        transliteration,
+        entry_id,
+        entry_language,
+        compatibility,
+        rejected_reason,
+    ) = _identity_metadata(connection, language, strongs, source_lemma)
+    if rejected_reason:
+        strongs = None
     surface = _required_text(row, "surface_form")
     morphology_code = _optional_text(row.get("morphology_code"))
     morphology = _morphology(row, language, morphology_code)
@@ -274,9 +285,11 @@ def _insert_word_form(
         strongs,
         entry_id,
         entry_language,
-        row.get("lemma"),
+        source_lemma,
         morphology_code,
     )
+    if rejected_reason:
+        status, reason = "source_gap", rejected_reason
     connection.execute(
         """
         INSERT INTO word_forms (
@@ -284,9 +297,9 @@ def _insert_word_form(
             normalized_lemma_exact, transliteration, normalized_transliteration,
             strongs_number, morphology_code, morphology_json, lexicon_entry_id,
             source, source_word_id, strongs_source, resolution_status,
-            resolution_reason
+            resolution_reason, source_lemma, dictionary_lemma, lemma_compatibility
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(source, source_word_id) DO UPDATE SET
             language = excluded.language,
             surface_form = excluded.surface_form,
@@ -302,7 +315,10 @@ def _insert_word_form(
             lexicon_entry_id = excluded.lexicon_entry_id,
             strongs_source = excluded.strongs_source,
             resolution_status = excluded.resolution_status,
-            resolution_reason = excluded.resolution_reason
+            resolution_reason = excluded.resolution_reason,
+            source_lemma = excluded.source_lemma,
+            dictionary_lemma = excluded.dictionary_lemma,
+            lemma_compatibility = excluded.lemma_compatibility
         """,
         (
             language,
@@ -315,13 +331,16 @@ def _insert_word_form(
             _normalize_transliteration(row.get("transliteration") or transliteration),
             strongs,
             morphology_code,
-            json.dumps(morphology, sort_keys=True, ensure_ascii=False),
+            json.dumps(morphology, sort_keys=True, ensure_ascii=False, separators=(",", ":")),
             entry_id,
             source_name,
             _optional_text(row.get("source_word_id")),
             source_name if strongs else None,
             status,
             reason,
+            effective_source_lemma,
+            dictionary_lemma,
+            compatibility,
         ),
     )
 
@@ -334,9 +353,19 @@ def _insert_verse_word(
 ) -> None:
     language = _language(row)
     strongs = _normalize_strongs(row.get("strongs_number"), language)
-    lemma, transliteration, entry_id, entry_language = _entry_metadata(
-        connection, language, strongs, row.get("lemma")
-    )
+    source_lemma = _optional_text(row.get("lemma")) or ""
+    (
+        lemma,
+        effective_source_lemma,
+        dictionary_lemma,
+        transliteration,
+        entry_id,
+        entry_language,
+        compatibility,
+        rejected_reason,
+    ) = _identity_metadata(connection, language, strongs, source_lemma)
+    if rejected_reason:
+        strongs = None
     surface = _required_text(row, "surface_form")
     morphology_code = _optional_text(row.get("morphology_code"))
     morphology = _morphology(row, language, morphology_code)
@@ -345,9 +374,11 @@ def _insert_verse_word(
         strongs,
         entry_id,
         entry_language,
-        row.get("lemma"),
+        source_lemma,
         morphology_code,
     )
+    if rejected_reason:
+        status, reason = "source_gap", rejected_reason
     connection.execute(
         """
         INSERT INTO verse_words (
@@ -355,9 +386,10 @@ def _insert_verse_word(
             surface_form, normalized_form, lemma, normalized_lemma,
             normalized_lemma_exact, transliteration, normalized_transliteration,
             strongs_number, morphology_code, morphology_json, lexicon_entry_id,
-            source, strongs_source, resolution_status, resolution_reason
+            source, strongs_source, resolution_status, resolution_reason,
+            source_lemma, dictionary_lemma, lemma_compatibility
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(book, chapter, verse, word_position, language) DO UPDATE SET
             source_word_id = excluded.source_word_id,
             surface_form = excluded.surface_form,
@@ -374,7 +406,10 @@ def _insert_verse_word(
             source = excluded.source,
             strongs_source = excluded.strongs_source,
             resolution_status = excluded.resolution_status,
-            resolution_reason = excluded.resolution_reason
+            resolution_reason = excluded.resolution_reason,
+            source_lemma = excluded.source_lemma,
+            dictionary_lemma = excluded.dictionary_lemma,
+            lemma_compatibility = excluded.lemma_compatibility
         """,
         (
             _required_text(row, "book"),
@@ -392,12 +427,15 @@ def _insert_verse_word(
             _normalize_transliteration(row.get("transliteration") or transliteration),
             strongs,
             morphology_code,
-            json.dumps(morphology, sort_keys=True, ensure_ascii=False),
+            json.dumps(morphology, sort_keys=True, ensure_ascii=False, separators=(",", ":")),
             entry_id,
             source_name,
             source_name if strongs else None,
             status,
             reason,
+            effective_source_lemma,
+            dictionary_lemma,
+            compatibility,
         ),
     )
 
@@ -455,12 +493,12 @@ def _upsert_source(connection: sqlite3.Connection, source: Mapping[str, str]) ->
     )
 
 
-def _entry_metadata(
+def _lookup_entry(
     connection: sqlite3.Connection,
     language: str,
     strongs: str | None,
-    fallback_lemma: object,
-) -> tuple[str, str | None, int | None, str | None]:
+    source_lemma: str,
+) -> sqlite3.Row | None:
     row = None
     if strongs:
         row = connection.execute(
@@ -486,8 +524,8 @@ def _entry_metadata(
                 """,
                 (strongs,),
             ).fetchone()
-    if row is None and fallback_lemma:
-        identity = _normalize_identity(str(fallback_lemma), language=language)
+    if row is None and source_lemma:
+        identity = _normalize_identity(source_lemma, language=language)
         if identity:
             matches = connection.execute(
                 """
@@ -501,17 +539,71 @@ def _entry_metadata(
             ).fetchall()
             if len(matches) == 1:
                 row = matches[0]
-    if row:
-        return (
-            str(row["lemma"]),
-            _optional_text(row["transliteration"]),
-            int(row["id"]),
-            str(row["language"]),
-        )
-    lemma = _optional_text(fallback_lemma) or strongs
-    if not lemma:
+    return row
+
+
+def _identity_metadata(
+    connection: sqlite3.Connection,
+    language: str,
+    strongs: str | None,
+    source_lemma: str,
+) -> tuple[str, str, str | None, str | None, int | None, str | None, str, str | None]:
+    """Return display/search identity, source lemma, and dictionary entry identity."""
+
+    row = _lookup_entry(connection, language, strongs, source_lemma)
+    entry_id = int(row["id"]) if row else None
+    entry_lemma = str(row["lemma"]) if row else None
+    transliteration = _optional_text(row["transliteration"]) if row else None
+    entry_language = str(row["language"]) if row else None
+    compatibility = ""
+    rejected_reason: str | None = None
+    if row and language == "greek":
+        classifier = GreekLemmaClassifier()
+        result = classifier.classify_mapping(source_lemma, strongs or "", entry_lemma or "")
+        compatibility = result.classification
+        if not result.accepted:
+            rejected_reason = (
+                f"incompatible_strongs_mapping:{strongs}:{source_lemma}->{entry_lemma}:"
+                f"{result.classification}"
+            )
+            entry_id = None
+            entry_lemma = None
+            transliteration = None
+            entry_language = None
+    elif row:
+        if _normalize_identity(source_lemma, language=language) == _normalize_identity(
+            entry_lemma or "", language=language
+        ):
+            compatibility = "exact"
+        elif _normalize_form(source_lemma, language=language) == _normalize_form(
+            entry_lemma or "", language=language
+        ):
+            compatibility = "normalized_script"
+        elif strongs and any(character.isdigit() for character in source_lemma):
+            compatibility = "strongs_coded_source_lemma"
+        else:
+            compatibility = "source_strongs_entry"
+
+    if language == "greek":
+        display_lemma = source_lemma or entry_lemma or strongs or ""
+    else:
+        display_lemma = entry_lemma or source_lemma or strongs or ""
+    if not display_lemma:
         raise ValueError("token row must include lemma or Strong's number")
-    return lemma, None, None, None
+    # Keep the raw source lemma even when it is a Strong's-coded OSHB value or
+    # an inflection. It is never replaced by the dictionary headword.
+    effective_source_lemma = source_lemma or display_lemma
+    dictionary_lemma = entry_lemma if entry_id is not None else None
+    return (
+        display_lemma,
+        effective_source_lemma,
+        dictionary_lemma,
+        transliteration,
+        entry_id,
+        entry_language,
+        compatibility,
+        rejected_reason,
+    )
 
 
 _PREFIX_LEMMA_TOKENS = {

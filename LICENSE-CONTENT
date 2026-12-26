@@ -1,11 +1,16 @@
 Creative Commons Attribution 4.0 International (CC BY 4.0)
 
 This license applies to the framework CONTENT in this repository —
-everything under framework/, docs/, profiles/, and examples/. The
-software/tooling under tools/ and the CI configuration are licensed
-separately under the MIT License (see LICENSE).
+everything under framework/, docs/, profiles/, and examples/ — except where a
+more specific notice applies. In particular, the generated combined lexical
+database and archive in framework/lexical/database/ include CC BY-SA 3.0
+MorphGNT material and are distributed as an adapted dataset under CC BY-SA 4.0
+with the upstream attributions and change notice in
+framework/lexical/database/DATA-LICENSE.md. The software/tooling under tools/
+and the CI configuration are licensed separately under the MIT License (see
+LICENSE).
 
-SPDX-License-Identifier: CC-BY-4.0
+SPDX-License-Identifier: CC-BY-4.0 (framework content); CC-BY-SA-4.0 (bundled lexical database/archive)
 
 Suggested attribution:
   Based on the Biblical Hermeneutics Framework (BHF), licensed under

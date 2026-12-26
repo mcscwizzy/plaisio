@@ -4,9 +4,31 @@ from __future__ import annotations
 
 import sqlite3
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
-SCHEMA_SQL = """
+_VERSE_MAP_TABLE_SQL = """
+CREATE TABLE IF NOT EXISTS verse_map (
+    book TEXT NOT NULL,
+    token_chapter INTEGER NOT NULL,
+    token_verse INTEGER NOT NULL,
+    token_part TEXT NOT NULL DEFAULT '',
+    english_chapter INTEGER NOT NULL,
+    english_verse INTEGER NOT NULL,
+    english_part TEXT NOT NULL DEFAULT '',
+    mapping_type TEXT NOT NULL DEFAULT 'full',
+    relationship TEXT NOT NULL DEFAULT 'full',
+    mapping_origin TEXT NOT NULL DEFAULT 'verified_map',
+    source TEXT NOT NULL,
+    source_word_id TEXT,
+    reason TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (
+        book, token_chapter, token_verse, token_part,
+        english_chapter, english_verse, english_part, source
+    )
+);
+"""
+
+SCHEMA_SQL = f"""
 PRAGMA foreign_keys = ON;
 
 CREATE TABLE IF NOT EXISTS lexical_sources (
@@ -21,6 +43,11 @@ CREATE TABLE IF NOT EXISTS lexical_sources (
     redistribution_status TEXT NOT NULL DEFAULT '',
     content_hash TEXT NOT NULL DEFAULT '',
     retrieved_at TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS lexical_metadata (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS lexical_entries (
@@ -68,7 +95,7 @@ CREATE TABLE IF NOT EXISTS word_forms (
     normalized_transliteration TEXT,
     strongs_number TEXT,
     morphology_code TEXT,
-    morphology_json TEXT NOT NULL DEFAULT '{}',
+    morphology_json TEXT NOT NULL DEFAULT '{{}}',
     lexicon_entry_id INTEGER,
     source TEXT,
     source_word_id TEXT,
@@ -76,6 +103,9 @@ CREATE TABLE IF NOT EXISTS word_forms (
     strongs_source TEXT,
     resolution_status TEXT NOT NULL DEFAULT '',
     resolution_reason TEXT,
+    source_lemma TEXT NOT NULL DEFAULT '',
+    dictionary_lemma TEXT,
+    lemma_compatibility TEXT NOT NULL DEFAULT '',
     FOREIGN KEY (lexicon_entry_id) REFERENCES lexical_entries(id) ON DELETE SET NULL,
     UNIQUE (source, source_word_id)
 );
@@ -96,28 +126,21 @@ CREATE TABLE IF NOT EXISTS verse_words (
     normalized_transliteration TEXT,
     strongs_number TEXT,
     morphology_code TEXT,
-    morphology_json TEXT NOT NULL DEFAULT '{}',
+    morphology_json TEXT NOT NULL DEFAULT '{{}}',
     lexicon_entry_id INTEGER,
     source TEXT,
     normalized_lemma_exact TEXT NOT NULL DEFAULT '',
     strongs_source TEXT,
     resolution_status TEXT NOT NULL DEFAULT '',
     resolution_reason TEXT,
+    source_lemma TEXT NOT NULL DEFAULT '',
+    dictionary_lemma TEXT,
+    lemma_compatibility TEXT NOT NULL DEFAULT '',
     FOREIGN KEY (lexicon_entry_id) REFERENCES lexical_entries(id) ON DELETE SET NULL,
     UNIQUE (book, chapter, verse, word_position, language)
 );
 
-CREATE TABLE IF NOT EXISTS verse_map (
-    book TEXT NOT NULL,
-    token_chapter INTEGER NOT NULL,
-    token_verse INTEGER NOT NULL,
-    english_chapter INTEGER NOT NULL,
-    english_verse INTEGER NOT NULL,
-    mapping_type TEXT NOT NULL DEFAULT 'full',
-    source TEXT NOT NULL,
-    source_word_id TEXT,
-    PRIMARY KEY (book, token_chapter, token_verse, english_chapter, english_verse, source)
-);
+{_VERSE_MAP_TABLE_SQL}
 
 CREATE TABLE IF NOT EXISTS lexical_builds (
     id INTEGER PRIMARY KEY,
@@ -125,6 +148,34 @@ CREATE TABLE IF NOT EXISTS lexical_builds (
     built_at TEXT NOT NULL,
     build_digest TEXT NOT NULL,
     source_digests TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS lexical_mapping_classifications (
+    language TEXT NOT NULL,
+    source_lemma TEXT NOT NULL,
+    strongs_number TEXT NOT NULL,
+    entry_lemma TEXT NOT NULL DEFAULT '',
+    macula_lemma TEXT NOT NULL DEFAULT '',
+    classification TEXT NOT NULL,
+    compatibility TEXT NOT NULL CHECK (compatibility IN ('accepted', 'rejected')),
+    token_count INTEGER NOT NULL DEFAULT 0,
+    evidence TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (
+        language, source_lemma, strongs_number, entry_lemma, macula_lemma
+    )
+);
+
+CREATE TABLE IF NOT EXISTS lexical_coverage_gaps (
+    book TEXT NOT NULL,
+    chapter INTEGER NOT NULL,
+    verse INTEGER NOT NULL,
+    language TEXT NOT NULL,
+    source TEXT NOT NULL,
+    present_in TEXT NOT NULL,
+    absent_from TEXT NOT NULL,
+    token_count INTEGER NOT NULL DEFAULT 0,
+    reason TEXT NOT NULL,
+    PRIMARY KEY (book, chapter, verse, language, source)
 );
 
 CREATE INDEX IF NOT EXISTS idx_word_forms_language_lemma
@@ -137,10 +188,6 @@ CREATE INDEX IF NOT EXISTS idx_word_forms_language_transliteration
     ON word_forms(language, normalized_transliteration);
 CREATE INDEX IF NOT EXISTS idx_word_forms_strongs
     ON word_forms(strongs_number);
-CREATE INDEX IF NOT EXISTS idx_word_forms_source_word
-    ON word_forms(source_word_id);
-CREATE INDEX IF NOT EXISTS idx_verse_words_reference
-    ON verse_words(book, chapter, verse);
 CREATE INDEX IF NOT EXISTS idx_verse_words_reference_position
     ON verse_words(book, chapter, verse, word_position);
 CREATE INDEX IF NOT EXISTS idx_verse_words_strongs
@@ -149,16 +196,12 @@ CREATE INDEX IF NOT EXISTS idx_verse_words_language_lemma
     ON verse_words(language, normalized_lemma);
 CREATE INDEX IF NOT EXISTS idx_verse_words_language_exact_lemma
     ON verse_words(language, normalized_lemma_exact);
-CREATE INDEX IF NOT EXISTS idx_verse_words_language_status
-    ON verse_words(language, resolution_status);
-CREATE INDEX IF NOT EXISTS idx_verse_words_source_word
-    ON verse_words(source_word_id);
 CREATE INDEX IF NOT EXISTS idx_verse_map_english
     ON verse_map(book, english_chapter, english_verse);
 """
 
-# Columns added after schema version 2. ``ensure_lexical_schema`` adds them to
-# older local databases in place so imports remain idempotent.
+# Columns added after earlier schema versions. ``ensure_lexical_schema`` adds
+# them to older local databases in place so imports remain idempotent.
 _ADDED_COLUMNS: dict[str, list[tuple[str, str]]] = {
     "lexical_sources": [
         ("license_url", "TEXT NOT NULL DEFAULT ''"),
@@ -174,25 +217,90 @@ _ADDED_COLUMNS: dict[str, list[tuple[str, str]]] = {
         ("strongs_source", "TEXT"),
         ("resolution_status", "TEXT NOT NULL DEFAULT ''"),
         ("resolution_reason", "TEXT"),
+        ("source_lemma", "TEXT NOT NULL DEFAULT ''"),
+        ("dictionary_lemma", "TEXT"),
+        ("lemma_compatibility", "TEXT NOT NULL DEFAULT ''"),
     ],
     "verse_words": [
         ("normalized_lemma_exact", "TEXT NOT NULL DEFAULT ''"),
         ("strongs_source", "TEXT"),
         ("resolution_status", "TEXT NOT NULL DEFAULT ''"),
         ("resolution_reason", "TEXT"),
+        ("source_lemma", "TEXT NOT NULL DEFAULT ''"),
+        ("dictionary_lemma", "TEXT"),
+        ("lemma_compatibility", "TEXT NOT NULL DEFAULT ''"),
+    ],
+    "verse_map": [
+        ("token_part", "TEXT NOT NULL DEFAULT ''"),
+        ("english_part", "TEXT NOT NULL DEFAULT ''"),
+        ("relationship", "TEXT NOT NULL DEFAULT 'full'"),
+        ("mapping_origin", "TEXT NOT NULL DEFAULT 'verified_map'"),
+        ("reason", "TEXT NOT NULL DEFAULT ''"),
     ],
 }
+
+
+def _column_names(connection: sqlite3.Connection, table: str) -> set[str]:
+    return {
+        str(row[1])
+        for row in connection.execute(f"PRAGMA table_info({table})").fetchall()
+    }
 
 
 def ensure_lexical_schema(connection: sqlite3.Connection) -> None:
     """Create missing lexical tables/columns and update the schema version."""
 
+    # Older verse_map tables had no partial-verse segment columns and a primary
+    # key that cannot hold both ``!a`` and ``!b`` rows for the same verse.
+    # Rebuild that derived table before creating v4 indexes on it.
+    tables = {
+        str(row[0])
+        for row in connection.execute(
+            "SELECT name FROM sqlite_master WHERE type='table'"
+        ).fetchall()
+    }
+    migrate_verse_map = False
+    if "verse_map" in tables:
+        existing_map_columns = _column_names(connection, "verse_map")
+        migrate_verse_map = "token_part" not in existing_map_columns
+
     connection.executescript(SCHEMA_SQL)
+
+    if migrate_verse_map:
+        legacy_rows = connection.execute(
+            """
+            SELECT book, token_chapter, token_verse, english_chapter,
+                   english_verse, mapping_type, source, source_word_id
+            FROM verse_map
+            """
+        ).fetchall()
+        connection.execute("ALTER TABLE verse_map RENAME TO verse_map_legacy_v3")
+        connection.execute(_VERSE_MAP_TABLE_SQL)
+        connection.executemany(
+            """
+            INSERT OR REPLACE INTO verse_map (
+                book, token_chapter, token_verse, token_part,
+                english_chapter, english_verse, english_part,
+                mapping_type, relationship, mapping_origin, source,
+                source_word_id, reason
+            )
+            VALUES (?, ?, ?, '', ?, ?, '', ?, 'full', 'verified_map', ?, ?, '')
+            """,
+            [
+                (
+                    row[0], row[1], row[2], row[3], row[4], row[5], row[6], row[7]
+                )
+                for row in legacy_rows
+            ],
+        )
+        connection.execute("DROP TABLE verse_map_legacy_v3")
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS idx_verse_map_english "
+            "ON verse_map(book, english_chapter, english_verse)"
+        )
+
     for table, columns in _ADDED_COLUMNS.items():
-        existing = {
-            str(row[1])
-            for row in connection.execute(f"PRAGMA table_info({table})").fetchall()
-        }
+        existing = _column_names(connection, table)
         for name, definition in columns:
             if name not in existing:
                 connection.execute(

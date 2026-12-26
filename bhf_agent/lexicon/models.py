@@ -52,6 +52,9 @@ class WordOccurrence(Serializable):
     strongs_source: str | None = None
     resolution_status: str | None = None
     resolution_reason: str | None = None
+    source_lemma: str | None = None
+    dictionary_lemma: str | None = None
+    lemma_compatibility: str | None = None
 
     @property
     def reference(self) -> str:
@@ -71,6 +74,9 @@ class WordStudyResult(Serializable):
     transliteration: str | None = None
     morphology: dict[str, Any] = field(default_factory=dict)
     morphology_code: str | None = None
+    source_lemma: str | None = None
+    dictionary_lemma: str | None = None
+    lemma_compatibility: str | None = None
     lexical_range: list[str] = field(default_factory=list)
     lexical_entries: list[LexicalEntry] = field(default_factory=list)
     homograph_entries: list[LexicalEntry] = field(default_factory=list)

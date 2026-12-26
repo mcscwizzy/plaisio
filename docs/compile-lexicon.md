@@ -20,16 +20,22 @@ download pinned sources
 build dictionary entries (Hebrew + Aramaic + Greek)
         |
         v
-import OSHB tokens, MorphGNT tokens, MACULA Greek Strong's, OSHB verse map
+import OSHB tokens, MorphGNT tokens, MACULA Greek Strong's (compatibility-guarded)
+        |
+        v
+import OSHB verse map + exhaustive KJV coverage rows
         |
         v
 build word_forms
         |
         v
-validate --strict + smoke + coverage report
+validate --strict + smoke + coverage report + logical hash
         |
         v
 gzip -n -9 -> framework/lexical/database/lexicon.sqlite.gz
+        |
+        v
+update lexicon.manifest.json (sizes, SHA-256, row counts, logical hash)
 ```
 
 ## Pinned sources
@@ -40,10 +46,11 @@ Keep raw source checkouts outside committed paths. The repository ignores
 | Source | Repository / path | Revision | License / terms |
 | --- | --- | --- | --- |
 | Hebrew lexicon | `openscriptures/HebrewLexicon/HebrewStrong.xml` | `21c9add13bc727d3a951361778e97e3ff7afd1ce` | CC BY 4.0; underlying BDB/Strong's text public domain; attribution `Open Scriptures Hebrew Bible Project` |
-| Greek lexicon | `openscriptures/strongs/greek/StrongsGreekDictionaryXML_1.4/strongsgreek.xml` | `0acd2f251c2d35ff8db2dece4e0593979d3ac223` | Public-domain Strong's Greek Dictionary (1890) text; XML edition license not stated at the pin (build script GPL 3.0); retain existing import, do not expand until cleared |
+| Greek lexicon | `openscriptures/strongs/greek/StrongsGreekDictionaryXML_1.4/strongsgreek.xml` | `0acd2f251c2d35ff8db2dece4e0593979d3ac223` | XML prologue: `Public Domain -- Copy Freely`; XML e-text prepared by Ulrik Petersen. Repository has no LICENSE file; its `build.pl` GPL 3.0 script is not imported. |
 | OSHB tokens + verse map | `openscriptures/morphhb/wlc/*.xml` and `wlc/VerseMap.xml` | `3d15126fb1ef74867fc1434be1942e837932691f` | CC BY 4.0; attribution `Original work of the Open Scriptures Hebrew Bible available at https://github.com/openscriptures/morphhb` |
-| MorphGNT SBLGNT | `morphgnt/sblgnt/*-morphgnt.txt` | `aaed91e57c8e4a8dc9a2383e129ca5e75fe6393d` | Morphology CC BY-SA 3.0; SBLGNT text subject to the SBLGNT EULA |
-| MACULA Greek | `Clear-Bible/macula-greek/SBLGNT/lowfat/*.xml` | `8423afe47b9e8f24b7772e808af45c7159a6fe7e` | CC BY 4.0; attribution `MACULA Greek Linguistic Datasets, available at https://github.com/Clear-Bible/macula-greek/`; imports only `strong` attribute and reference/position |
+| MorphGNT SBLGNT | `morphgnt/sblgnt/*-morphgnt.txt` | `aaed91e57c8e4a8dc9a2383e129ca5e75fe6393d` | Morphology/lemmatization CC BY-SA 3.0; SBLGNT text CC BY 4.0 at official SBLGNT license endpoint (pinned README points to http://sblgnt.com/license/) |
+| MACULA Greek | `Clear-Bible/macula-greek/SBLGNT/lowfat/*.xml` | `8423afe47b9e8f24b7772e808af45c7159a6fe7e` | CC BY 4.0; attribution `MACULA Greek Linguistic Datasets, available at https://github.com/Clear-Bible/macula-greek/`; imports mapping fields only (no SBLGNT text, glosses, senses, or semantic domains) |
+| KJV reference inventory | `bhf_agent/data/kjv_bible.json` | Repository data file | King James Version public domain; used to enumerate English references for explicit no-equivalent rows |
 
 ```bash
 mkdir -p sources/openscriptures data_sources/lexicons
@@ -91,8 +98,8 @@ python3 -m framework.lexical.tools.import_verse_tokens \
   --revision 3d15126fb1ef74867fc1434be1942e837932691f \
   --license "CC BY 4.0" \
   --license-url https://creativecommons.org/licenses/by/4.0/ \
-  --redistribution-status "CC BY 4.0 attribution required" \
-  --attribution "Open Scriptures Hebrew Bible Project" \
+  --redistribution-status "CC BY 4.0 attribution required; combined dataset under CC BY-SA 4.0 with composite attribution and changes notice (see framework/lexical/database/DATA-LICENSE.md)" \
+  --attribution "Original work of the Open Scriptures Hebrew Bible available at https://github.com/openscriptures/morphhb" \
   --rebuild-tokens
 ```
 
@@ -113,36 +120,48 @@ python3 -m framework.lexical.tools.import_verse_tokens \
   --source-name "MorphGNT SBLGNT" \
   --source-url https://github.com/morphgnt/sblgnt \
   --revision aaed91e57c8e4a8dc9a2383e129ca5e75fe6393d \
-  --license "Morphology CC BY-SA 3.0; SBLGNT text subject to SBLGNT EULA" \
-  --license-url "https://creativecommons.org/licenses/by-sa/3.0/; http://sblgnt.com/license/" \
-  --redistribution-status "Morphology CC BY-SA 3.0 share-alike; SBLGNT text subject to SBLGNT EULA" \
-  --attribution "Tauber, J. K., ed. (2017) MorphGNT: SBLGNT Edition"
+  --license "Morphology/lemmatization CC BY-SA 3.0; SBLGNT text CC BY 4.0 (official license endpoint); pinned README references SBLGNT EULA endpoint" \
+  --license-url "https://creativecommons.org/licenses/by-sa/3.0/; https://creativecommons.org/licenses/by/4.0/; http://sblgnt.com/license/" \
+  --redistribution-status "Morphology CC BY-SA 3.0 share-alike; SBLGNT text CC BY 4.0 attribution; combined DB/archive distributed under CC BY-SA 4.0 with composite attribution and changes notice (see framework/lexical/database/DATA-LICENSE.md)" \
+  --attribution "Tauber, J. K., ed. (2017) MorphGNT: SBLGNT Edition, Version 6.12, DOI 10.5281/zenodo.376200; SBLGNT copyright 2010 Society of Biblical Literature and Logos Bible Software"
 ```
 
-MorphGNT tokens carry surface form, lemma, morphology, and references but no
-Strong's numbers. They are populated from a separately attributed mapping
-source below.
+MorphGNT tokens carry surface form, source lemma, morphology, and references
+but no Strong's numbers. They are populated from a separately attributed
+mapping source below.
 
 ## Import MACULA Greek Strong's mappings
 
-Only the `strong` attribute and the token reference/position are read. No
-SBLGNT text, gloss, sense, or semantic-domain field is imported.
+Only the `strong` and `lemma` mapping fields and the token reference/position
+are read. No SBLGNT text, gloss, sense, or semantic-domain field is imported.
+The pinned Greek XML dictionary is required for surface-form and lemma
+compatibility checks.
 
 ```bash
 python3 -m framework.lexical.tools.import_greek_strongs \
   --database framework/lexical/database/lexicon.sqlite \
   --macula-dir data_sources/lexicons/macula-greek/SBLGNT/lowfat \
+  --greek-dictionary sources/openscriptures/strongs/greek/StrongsGreekDictionaryXML_1.4/strongsgreek.xml \
   --revision 8423afe47b9e8f24b7772e808af45c7159a6fe7e \
   --license "CC BY 4.0" \
   --license-url https://creativecommons.org/licenses/by/4.0/ \
   --attribution "MACULA Greek Linguistic Datasets, available at https://github.com/Clear-Bible/macula-greek/" \
-  --redistribution-status "CC BY 4.0 attribution required; imports lemma-to-Strong's mapping fields only (no SBLGNT text, glosses, senses, or semantic domains)"
+  --redistribution-status "CC BY 4.0 attribution required; imports MACULA lemma-to-Strong's mapping fields only (no MACULA glosses, senses, or semantic domains; SBLGNT surface text is imported separately from MorphGNT)"
 ```
 
-At the pinned revision, 137,547 of 137,554 Greek tokens resolve to dictionary
-entries. Five compound values (`1537+4053`, `5228+1537+4053`, `1417+3461`) and
-two source values of `0` are recorded as explicit `source_gap` rows with
-reasons; they are not guessed or assigned English positions.
+Every token keeps its MorphGNT source lemma in `source_lemma` and `lemma`; a
+verified entry stores the dictionary lemma separately in `dictionary_lemma`.
+The importer checks surface-form alignment and lemma compatibility before
+assigning a Strong's entry. Compatible mismatches are recorded as accepted
+conventions in `lexical_mapping_classifications` with an explicit
+`lemma_convention:<category>` resolution reason. Incompatible mappings are
+rejected as `source_gap` rows with no Strong's number or lexicon entry, and
+classified/documented with reasons. At the pinned revision there are 742
+classification rows, including 90 rejected pairs representing 109 tokens; 12
+coverage-gap rows (187 tokens) document the John 7:53–8:11 edition difference
+between MACULA and MorphGNT. Existing compound (`1537+4053`,
+`5228+1537+4053`, `1417+3461`) and zero Strong's values remain explicit
+`source_gap` rows; none are guessed or assigned English positions.
 
 ## Import the OSHB exception verse map
 
@@ -150,16 +169,28 @@ reasons; they are not guessed or assigned English positions.
 python3 -m framework.lexical.tools.import_verse_map \
   --database framework/lexical/database/lexicon.sqlite \
   --verse-map sources/openscriptures/morphhb/wlc/VerseMap.xml \
+  --kjv-inventory bhf_agent/data/kjv_bible.json \
   --revision 3d15126fb1ef74867fc1434be1942e837932691f \
   --license "CC BY 4.0" \
   --license-url https://creativecommons.org/licenses/by/4.0/ \
-  --attribution "Open Scriptures Hebrew Bible Project" \
-  --redistribution-status "CC BY 4.0 attribution required"
+  --attribution "Original work of the Open Scriptures Hebrew Bible available at https://github.com/openscriptures/morphhb" \
+  --redistribution-status "CC BY 4.0 attribution required; combined dataset under CC BY-SA 4.0 with composite attribution and changes notice (see framework/lexical/database/DATA-LICENSE.md)"
 ```
 
-This stores 1,971 WLC/KJV exception rows. Runtime uses those rows first and
-identity when no row exists, so Joel 2:28 resolves to Joel 3:1, Malachi 4:1 to
-Malachi 3:19, and English Psalm 51:1 to token Psalm 51:3.
+The importer preserves all 1,978 OSHB `<verse>` rows, including the seven
+partial `!a`/`!b` relationships (split/merged/partial), adds edition-specific
+New Testament versification rows for 2 Corinthians 13:12–14, Acts 19:40–41,
+and Revelation 12:18–13:1, derives identity only for direct token references,
+marks direct-token partial references as explicit `ambiguous`, records 30
+English references without tokens as explicit `no_equivalent`, and records 70
+token-only coverage rows. Production rows total 31,178 (1,978 verified map,
+7 edition, 29,088 derived identity, 5 explicit ambiguous, 30 explicit
+no-equivalent, 70 token-only). Runtime always prefers verified/edition rows
+over direct token identity and never silently equates partial, split, merged,
+ambiguous, token-only, or no-equivalent references. So Joel 2:28 resolves
+ambiguously to the mapped token set (Joel 3:1), Malachi 4:1 to Malachi 3:19,
+and English Psalm 51:1 reports explicit ambiguity rather than choosing a
+false equivalence.
 
 ## Build word forms
 
@@ -168,10 +199,10 @@ python3 -m framework.lexical.tools.build_word_forms \
   --database framework/lexical/database/lexicon.sqlite
 ```
 
-This deterministically rebuilds `word_forms`: 136,141 unique tuples (Hebrew
-112,153; Aramaic 3,326; Greek 20,662). Each row has a stable
-`form-<sha1[:20]>` source word ID and preserves representative token status and
-provenance.
+This deterministically rebuilds `word_forms`: 136,361 unique tuples (Hebrew
+112,370; Aramaic 3,328; Greek 20,663). Each row has a stable
+`form-<sha1[:20]>` source word ID and preserves representative token status,
+source/dictionary lemma identity, compatibility, and provenance.
 
 ## Validate, smoke test, and report
 
@@ -182,25 +213,36 @@ python3 -m framework.lexical.tools.smoke_lexicon \
   --database framework/lexical/database/lexicon.sqlite
 python3 -m framework.lexical.tools.coverage_report \
   --database framework/lexical/database/lexicon.sqlite
+python3 -m framework.lexical.tools.logical_hash \
+  --database framework/lexical/database/lexicon.sqlite
 ```
 
-Expected full-database shape:
+Expected full-database shape (schema version 4):
 
 ```text
 Entries: 14,197 (Hebrew 8,021, Aramaic 653, Greek 5,523)
 Verse words: 444,339
-Word forms: 136,141
-Resolution: resolved 438,355; prefix_or_particle 5,977; source_gap 7
+Word forms: 136,361
+Token resolution: resolved 438,246; prefix_or_particle 5,977; source_gap 116
+Aggregate (verse_words + word_forms): resolved 573,853; prefix 6,629; source_gap 218
+Greek: 137,554 tokens; 137,438 resolved; 116 source_gap (109 rejected mapping tokens,
+       7 pre-existing compound/zero source gaps)
 Morphology: 100% decoded for Hebrew, Aramaic, and Greek
-Sources: 6 with pinned revisions, license, license URL, attribution,
+Sources: 11 with pinned revisions, license, license URL, attribution,
          redistribution status, and content hash
+Verse map: 31,178 rows covering all 31,103 KJV references and all token references
+Classifications: 742 rows; 90 rejected pairs / 109 rejected tokens
+Coverage gaps: 12 rows (John 7:53–8:11), 187 tokens
 ```
 
 Strict validation fails unresolved Strong's numbers, malformed morphology
 JSON, invalid positions, missing resolution statuses, incomplete source
 provenance, non-pinned revisions on full-corpus databases, low Greek Strong's
-or morphology coverage, and an empty `word_forms` table. It reports explicit
-`prefix_or_particle` and `source_gap` counts rather than hiding them.
+or morphology coverage, empty `word_forms`, mapping/identity contradictions,
+and missing required schema v4 tables or columns. It reports explicit
+`prefix_or_particle` and `source_gap` counts rather than hiding them. The
+logical hash excludes surrogate IDs, import/build timestamps, and local source
+paths so rebuilt data with identical content hashes identically.
 
 ## Package the database
 
@@ -217,6 +259,16 @@ creating or replacing the archive. Tests also decompress the packaged archive
 into a temporary directory and verify counters, provenance, morphology, word
 forms, and gold fixtures.
 
+## Composite license and attribution
+
+The generated SQLite database and archive are an adapted dataset distributed
+under CC BY-SA 4.0, with all upstream attributions and a statement of changes
+in [`framework/lexical/database/DATA-LICENSE.md`](../framework/lexical/database/DATA-LICENSE.md).
+The app code remains under the repository code license; `LICENSE-CONTENT`
+remains CC BY 4.0 for repository content. Do not redistribute the generated
+archive without shipping the attribution/change notice and preserving the
+pinned source provenance and license metadata in the database.
+
 ## Docker
 
 For Docker, the image build clones the pinned source revisions, imports the
@@ -228,10 +280,13 @@ strict validation and the smoke test, then stores the seed at
 docker compose up -d --build bhf-web
 ```
 
-On container startup the seed is copied to `/app/.bhf-data/lexicon.sqlite`
-according to `BHF_LEXICAL_SEED_POLICY`. With the default Compose volume this
-appears on the host as `.bhf/lexicon.sqlite`. Docker build arguments pin each
-source revision, including `BHF_MACULA_GREEK_REVISION`.
+The Docker build passes `--greek-dictionary` to the Greek mapping importer
+and uses the same pinned source revisions and composite CC BY-SA 4.0 notices
+as the packaged archive. On container startup the seed is copied to
+`/app/.bhf-data/lexicon.sqlite` according to `BHF_LEXICAL_SEED_POLICY`. With
+the default Compose volume this appears on the host as `.bhf/lexicon.sqlite`.
+Docker build arguments pin each source revision, including
+`BHF_MACULA_GREEK_REVISION`.
 
 ## Troubleshooting
 

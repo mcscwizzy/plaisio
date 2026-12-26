@@ -20,8 +20,13 @@ from framework.lexical.tools.build_lexicon_database import (
 from framework.lexical.tools.build_word_forms import build_word_forms
 from framework.lexical.tools.coverage_report import coverage_report
 from framework.lexical.tools.import_greek_strongs import import_greek_strongs
-from framework.lexical.tools.import_verse_map import import_verse_map, read_verse_map
+from framework.lexical.tools.import_verse_map import (
+    import_verse_map,
+    read_kjv_inventory,
+    read_verse_map,
+)
 from framework.lexical.tools.import_verse_tokens import import_verse_tokens
+from framework.lexical.tools.logical_hash import compute_logical_hash
 from framework.lexical.tools.validate_lexicon import validate_database
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -482,8 +487,87 @@ def test_verse_map_resolves_english_references_and_marks_superscription(tmp_path
     )
     rows = read_verse_map(verse_map)
     assert len(rows) == 3
-    result = import_verse_map(database, verse_map_path=verse_map, revision="c" * 40)
-    assert result["verse_map"] == 3
+    inventory = tmp_path / "kjv_inventory.json"
+    import json
+
+    inventory.write_text(
+        json.dumps(
+            {
+                "books": [
+                    {
+                        "name": "Psalms",
+                        "chapters": [
+                            {
+                                "chapter": 51,
+                                "verses": [
+                                    {"verse": 1},
+                                    {"verse": 2},
+                                    {"verse": 3},
+                                ],
+                            }
+                        ],
+                    },
+                    {
+                        "name": "Joel",
+                        "chapters": [
+                            {"chapter": 2, "verses": [{"verse": 28}]},
+                            {"chapter": 3, "verses": [{"verse": 1}]},
+                        ],
+                    },
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert ("Psalms", 51, 1) in read_kjv_inventory(inventory)
+    result = import_verse_map(
+        database,
+        verse_map_path=verse_map,
+        kjv_inventory_path=inventory,
+        revision="c" * 40,
+    )
+    assert result["verified_verse_map"] == 3
+    assert result["derived_identity"] == 0
+    assert result["explicit_ambiguous"] == 2
+    assert result["explicit_no_equivalent"] == 1
+    assert result["token_only"] == 1
+    assert result["verse_map"] == 7
+
+    connection = sqlite3.connect(database)
+    connection.row_factory = sqlite3.Row
+    try:
+        verified = connection.execute(
+            "SELECT token_chapter, token_verse, relationship, mapping_origin "
+            "FROM verse_map WHERE book = 'Psalms' AND english_chapter = 51 "
+            "AND english_verse = 1 ORDER BY token_verse"
+        ).fetchall()
+        assert [(row["token_chapter"], row["token_verse"]) for row in verified] == [
+            (51, 2),
+            (51, 3),
+        ]
+        assert {row["relationship"] for row in verified} == {"merged"}
+        assert {row["mapping_origin"] for row in verified} == {"verified_map"}
+        explicit_ambiguous = connection.execute(
+            "SELECT relationship, mapping_origin, reason FROM verse_map "
+            "WHERE book = 'Psalms' AND english_chapter = 51 AND english_verse = 3"
+        ).fetchall()
+        assert len(explicit_ambiguous) == 1
+        assert explicit_ambiguous[0]["relationship"] == "ambiguous"
+        assert explicit_ambiguous[0]["mapping_origin"] == "explicit_ambiguous"
+        no_equivalent = connection.execute(
+            "SELECT relationship, mapping_type, token_chapter, token_verse FROM verse_map "
+            "WHERE book = 'Psalms' AND english_chapter = 51 AND english_verse = 2"
+        ).fetchall()
+        assert len(no_equivalent) == 1
+        assert no_equivalent[0]["relationship"] == "no_equivalent"
+        assert no_equivalent[0]["mapping_type"] == "none"
+        token_only = connection.execute(
+            "SELECT token_chapter, token_verse, english_chapter FROM verse_map "
+            "WHERE book = 'Psalms' AND relationship = 'token_only'"
+        ).fetchall()
+        assert [(row[0], row[1], row[2]) for row in token_only] == [(51, 1, 0)]
+    finally:
+        connection.close()
 
     service = WordStudyService(database_path=database)
     psalm = service.build_word_study(
@@ -494,11 +578,27 @@ def test_verse_map_resolves_english_references_and_marks_superscription(tmp_path
             "word_position": 1,
         }
     )
-    assert psalm.status == "complete"
-    assert psalm.strongs_number == "H2603"
-    assert psalm.morphology["conjugation"] == "imperative"
-    assert psalm.morphology["person"] == "second"
-    assert psalm.morphology["suffixes"][0]["person"] == "first"
+    assert psalm.status == "ambiguous"
+    assert len(psalm.ambiguities) == 1
+    assert psalm.ambiguities[0].strongs_number == "H2603"
+    assert "merged versification mapping" in (psalm.message or "")
+
+    psalm_direct_mapping = service.build_word_study(
+        {
+            "book": "Psalms",
+            "chapter": 51,
+            "start_verse": 3,
+            "word_position": 1,
+        }
+    )
+    assert psalm_direct_mapping.status == "unavailable"
+    assert "ambiguous" in (psalm_direct_mapping.message or "")
+
+    psalm_no_equivalent = service.build_word_study(
+        {"book": "Psalms", "chapter": 51, "start_verse": 2}
+    )
+    assert psalm_no_equivalent.status == "unavailable"
+    assert "no-equivalent" in (psalm_no_equivalent.message or "")
 
     joel = service.build_word_study(
         {"book": "Joel", "chapter": 2, "start_verse": 28, "word_position": 1}
@@ -568,17 +668,58 @@ def test_packaged_corpus_counts_coverage_and_provenance(packaged_database: Path)
         "greek": 5_523,
         "hebrew": 8_021,
     }
+    assert report["schema_version"] == 4
     assert report["verse_words"] == 444_339
-    assert report["word_forms"] == 136_141
+    assert report["word_forms"] == 136_361
     assert report["unresolved_token_strongs"] == 0
-    assert report["unresolved_token_lemmas"] == 7
-    assert report["unresolved_lemma_only_tokens"] == 7
-    assert report["unresolved_lemma_only_by_table"]["verse_words"] == 7
-    assert report["unresolved_lemma_only_by_table"]["word_forms"] == 5
+    assert report["unresolved_token_lemmas"] == 89
+    assert report["unresolved_lemma_only_tokens"] == 89
+    assert report["unresolved_lemma_only_by_table"]["verse_words"] == 89
+    assert report["unresolved_lemma_only_by_table"]["word_forms"] == 81
     assert report["tokens_missing_resolution_status"] == 0
     assert report["tokens_invalid_language"] == 0
     assert report["sources_non_pinned_revision"] == 0
     assert report["source_provenance_complete"] is True
+    assert report["source_lemma_missing_tokens"] == 0
+    assert report["source_lemma_missing_word_form"] == 0
+    assert report["greek_lemma_overwritten_tokens"] == 0
+    assert report["greek_lemma_overwritten_word_form"] == 0
+    assert report["resolved_tokens_missing_dictionary_lemma"] == 0
+    assert report["resolved_tokens_missing_compatibility"] == 0
+    assert report["resolved_tokens_incompatible"] == 0
+    assert report["rejected_mapping_tokens"] == 109
+    assert report["rejected_mapping_tokens_with_lexical_identity"] == 0
+    assert report["resolution_status_counts"] == {
+        "prefix_or_particle": 6_629,
+        "resolved": 573_853,
+        "source_gap": 218,
+    }
+    assert report["verse_map_rows"] == 31_178
+    assert report["verse_map_by_origin"] == {
+        "derived_identity": 29_088,
+        "edition_versification": 7,
+        "explicit_ambiguous": 5,
+        "explicit_no_equivalent": 30,
+        "token_only": 70,
+        "verified_map": 1_978,
+    }
+    assert report["verse_map_partial_rows"] == 18
+    assert report["verse_map_full_rows_with_partial_segments"] == 0
+    assert report["verse_map_multi_row_full_groups"] == 0
+    assert report["verse_map_derived_identity_mismatch"] == 0
+    assert report["verse_map_no_equivalent_with_tokens"] == 0
+    assert report["coverage_gap_rows"] == 12
+    assert report["coverage_gap_verses"] == 12
+    assert report["coverage_gap_tokens"] == 187
+    assert report["mapping_classification_rejected_pairs"] == 90
+    assert report["mapping_classification_rejected_tokens"] == 109
+    metadata = report["lexical_metadata"]
+    assert metadata["dataset_license"] == "CC BY-SA 4.0"
+    assert metadata["dataset_license_url"] == "https://creativecommons.org/licenses/by-sa/4.0/"
+    assert "Open Scriptures Hebrew Bible" in metadata["dataset_attribution"]
+    assert "MorphGNT" in metadata["dataset_attribution"]
+    assert "MACULA" in metadata["dataset_attribution"]
+    assert "Changes:" in metadata["dataset_changes"]
 
     coverage = report["token_coverage_by_language"]
     assert coverage["hebrew"]["tokens"] == 301_837
@@ -588,9 +729,10 @@ def test_packaged_corpus_counts_coverage_and_provenance(packaged_database: Path)
     assert coverage["aramaic"]["resolved"] == 4_851
     assert coverage["aramaic"]["prefix_or_particle"] == 97
     assert coverage["greek"]["tokens"] == 137_554
-    assert coverage["greek"]["stored_strongs"] == 137_547
-    assert coverage["greek"]["resolved"] == 137_547
-    assert coverage["greek"]["source_gap"] == 7
+    assert coverage["greek"]["stored_strongs"] == 137_438
+    assert coverage["greek"]["stored_strongs_pct"] == 99.9157
+    assert coverage["greek"]["resolved"] == 137_438
+    assert coverage["greek"]["source_gap"] == 116
     for stats in coverage.values():
         assert stats["morphology_decoded_pct"] == 100.0
     assert report["morphology_by_language"]["aramaic"]["morphology_unknown"] == 0
@@ -677,25 +819,43 @@ def test_packaged_corpus_hebrew_and_greek_gold_fixtures(packaged_database: Path)
         {"book": "Psalms", "chapter": 51, "start_verse": 3, "word_position": 1}
     )
     assert psalm51.status == "complete"
-    assert psalm51.strongs_number == "H2603"
-    assert [entry.strongs_number for entry in psalm51.lexical_entries] == ["H2603"]
+    assert psalm51.strongs_number == "H3588"
+    assert psalm51.surface_form == "כִּֽי"
+
+    psalm51_hebrew_content = service.build_word_study(
+        {
+            "book": "Psalms",
+            "chapter": 51,
+            "start_verse": 1,
+            "strongs_number": "H2603",
+        }
+    )
+    assert psalm51_hebrew_content.status == "complete"
+    assert psalm51_hebrew_content.strongs_number == "H2603"
+    assert [
+        entry.strongs_number for entry in psalm51_hebrew_content.lexical_entries
+    ] == ["H2603"]
     assert "H2603" not in [
-        entry.strongs_number for entry in psalm51.homograph_entries
+        entry.strongs_number
+        for entry in psalm51_hebrew_content.homograph_entries
     ]
-    assert psalm51.morphology["part_of_speech"] == "verb"
-    assert psalm51.morphology["conjugation"] == "imperative"
-    assert psalm51.morphology["person"] == "second"
-    assert psalm51.morphology["gender"] == "masculine"
-    assert psalm51.morphology["number"] == "singular"
-    assert psalm51.morphology["suffixes"][0]["person"] == "first"
-    assert psalm51.morphology["suffixes"][0]["number"] == "singular"
+    assert psalm51_hebrew_content.morphology["part_of_speech"] == "verb"
+    assert psalm51_hebrew_content.morphology["conjugation"] == "imperative"
+    assert psalm51_hebrew_content.morphology["person"] == "second"
+    assert psalm51_hebrew_content.morphology["gender"] == "masculine"
+    assert psalm51_hebrew_content.morphology["number"] == "singular"
+    assert psalm51_hebrew_content.morphology["suffixes"][0]["person"] == "first"
+    assert psalm51_hebrew_content.morphology["suffixes"][0]["number"] == "singular"
 
     english_psalm51 = service.build_word_study(
         {"book": "Psalms", "chapter": 51, "start_verse": 1, "word_position": 1}
     )
-    assert english_psalm51.status == "complete"
-    assert english_psalm51.strongs_number == "H2603"
-    assert english_psalm51.surface_form == "חָנֵּ֣/נִי"
+    assert english_psalm51.status == "ambiguous"
+    assert len(english_psalm51.ambiguities) == 16
+    assert "merged versification mapping" in (english_psalm51.message or "")
+    assert "H2603" in {
+        word.strongs_number for word in english_psalm51.ambiguities
+    }
 
     prefix = service.build_word_study(
         {"book": "1 Chronicles", "chapter": 2, "start_verse": 3, "word_position": 8}
@@ -789,3 +949,329 @@ def test_packaged_corpus_hebrew_and_greek_gold_fixtures(packaged_database: Path)
     )
     assert malachi_result.status == "ambiguous"
     assert len(malachi_result.ambiguities) == 26
+
+
+def test_packaged_corpus_mapping_and_identity_integrity(packaged_database: Path):
+    import json
+
+    report = validate_database(packaged_database, strict=True)
+    assert report["verse_map_rows"] == 31_178
+    assert report["verse_map_by_origin"] == {
+        "derived_identity": 29_088,
+        "edition_versification": 7,
+        "explicit_ambiguous": 5,
+        "explicit_no_equivalent": 30,
+        "token_only": 70,
+        "verified_map": 1_978,
+    }
+    assert report["verse_map_partial_rows"] == 18
+    assert report["verse_map_full_rows_with_partial_segments"] == 0
+    assert report["verse_map_multi_row_full_groups"] == 0
+    assert report["verse_map_derived_identity_mismatch"] == 0
+    assert report["verse_map_no_equivalent_with_tokens"] == 0
+    assert report["coverage_gap_rows"] == 12
+    assert report["coverage_gap_verses"] == 12
+    assert report["coverage_gap_tokens"] == 187
+    assert report["mapping_classification_rejected_pairs"] == 90
+    assert report["mapping_classification_rejected_tokens"] == 109
+
+    connection = sqlite3.connect(packaged_database)
+    connection.row_factory = sqlite3.Row
+    try:
+        inventory = read_kjv_inventory(ROOT / "bhf_agent" / "data" / "kjv_bible.json")
+        mapped_english = {
+            (row["book"], row["english_chapter"], row["english_verse"])
+            for row in connection.execute(
+                "SELECT DISTINCT book, english_chapter, english_verse FROM verse_map"
+            ).fetchall()
+        }
+        assert inventory <= mapped_english
+        token_rows = {
+            (row["book"], row["chapter"], row["verse"])
+            for row in connection.execute(
+                "SELECT DISTINCT book, chapter, verse FROM verse_words"
+            ).fetchall()
+        }
+        unmapped_tokens = connection.execute(
+            """
+            SELECT COUNT(*) FROM (
+                SELECT DISTINCT book, chapter, verse FROM verse_words
+            ) AS token
+            WHERE NOT EXISTS (
+                SELECT 1 FROM verse_map AS mapping
+                WHERE mapping.book = token.book
+                  AND mapping.token_chapter = token.chapter
+                  AND mapping.token_verse = token.verse
+            )
+            """
+        ).fetchone()[0]
+        assert unmapped_tokens == 0
+        mapped_tokens = {
+            (row["book"], row["token_chapter"], row["token_verse"])
+            for row in connection.execute(
+                "SELECT book, token_chapter, token_verse FROM verse_map "
+                "WHERE relationship NOT IN ('no_equivalent', 'token_only')"
+            ).fetchall()
+        }
+        assert token_rows - mapped_tokens == {
+            (row["book"], row["token_chapter"], row["token_verse"])
+            for row in connection.execute(
+                "SELECT book, token_chapter, token_verse FROM verse_map "
+                "WHERE relationship = 'token_only'"
+            ).fetchall()
+        }
+        partial_rows = connection.execute(
+            "SELECT token_part, english_part, relationship FROM verse_map "
+            "WHERE book = 'Psalms' AND token_chapter = 13 AND token_verse = 6 "
+            "AND source = 'OSHB VerseMap' ORDER BY token_part"
+        ).fetchall()
+        assert [(row["token_part"], row["english_part"], row["relationship"]) for row in partial_rows] == [
+            ("a", "", "split"),
+            ("b", "", "split"),
+        ]
+        merged_rows = connection.execute(
+            "SELECT token_verse, relationship FROM verse_map "
+            "WHERE book = 'Psalms' AND english_chapter = 51 AND english_verse = 1 "
+            "AND source = 'OSHB VerseMap' ORDER BY token_verse"
+        ).fetchall()
+        assert [(row[0], row[1]) for row in merged_rows] == [(2, "merged"), (3, "merged")]
+        assert connection.execute(
+            "SELECT COUNT(*) FROM verse_words WHERE book = 'John' AND language = 'greek' "
+            "AND ((chapter = 7 AND verse = 53) OR (chapter = 8 AND verse BETWEEN 1 AND 11))"
+        ).fetchone()[0] == 0
+        rejected = connection.execute(
+            "SELECT strongs_number, lexicon_entry_id, dictionary_lemma, "
+            "lemma_compatibility, resolution_status, resolution_reason "
+            "FROM verse_words WHERE book = 'Luke' AND chapter = 23 AND verse = 42 "
+            "AND word_position = 8 AND language = 'greek'"
+        ).fetchone()
+        assert rejected["strongs_number"] is None
+        assert rejected["lexicon_entry_id"] is None
+        assert rejected["dictionary_lemma"] is None
+        assert rejected["lemma_compatibility"].startswith("rejected:")
+        assert rejected["resolution_status"] == "source_gap"
+        assert "incompatible_strongs_mapping:G1519" in rejected["resolution_reason"]
+        autos = connection.execute(
+            "SELECT source_lemma, lemma, dictionary_lemma, strongs_number, "
+            "lemma_compatibility, resolution_status "
+            "FROM verse_words WHERE book = 'Matthew' AND chapter = 1 AND verse = 18 "
+            "AND word_position = 19 AND language = 'greek'"
+        ).fetchone()
+        assert tuple(autos) == (
+            "αὐτός",
+            "αὐτός",
+            "αὑτοῦ",
+            "G848",
+            "cross_source_reflexive_autos",
+            "resolved",
+        )
+        assert connection.execute(
+            "SELECT COUNT(*) FROM verse_words WHERE language = 'greek' "
+            "AND TRIM(COALESCE(source_lemma, '')) <> '' AND source_lemma <> lemma"
+        ).fetchone()[0] == 0
+        categories = {
+            row[0]
+            for row in connection.execute(
+                "SELECT DISTINCT classification FROM lexical_mapping_classifications"
+            ).fetchall()
+        }
+        assert {
+            "pronoun_paradigm",
+            "inflection_paradigm",
+            "dictionary_headword_variant",
+            "cross_source_reflexive_autos",
+            "incompatible_lexical_assignment",
+            "unclassified_lemma_mismatch",
+        } <= categories
+    finally:
+        connection.close()
+
+    service = WordStudyService(repository=LexiconRepository(packaged_database))
+    psalm_51_1 = service.build_word_study(
+        {"book": "Psalms", "chapter": 51, "start_verse": 1}
+    )
+    assert psalm_51_1.status == "ambiguous"
+    assert len(psalm_51_1.ambiguities) == 16
+    assert "merged versification mapping" in (psalm_51_1.message or "")
+    psalm_51_3 = service.build_word_study(
+        {"book": "Psalms", "chapter": 51, "start_verse": 3, "word_position": 1}
+    )
+    assert psalm_51_3.status == "complete"
+    assert psalm_51_3.strongs_number == "H3588"
+    psalm_13_5 = service.build_word_study(
+        {"book": "Psalms", "chapter": 13, "start_verse": 5}
+    )
+    assert psalm_13_5.status == "ambiguous"
+    assert "split versification mapping" in (psalm_13_5.message or "")
+    psalm_3_1 = service.build_word_study(
+        {"book": "Psalms", "chapter": 3, "start_verse": 1, "word_position": 1}
+    )
+    assert psalm_3_1.status == "complete"
+    assert psalm_3_1.strongs_number == "H3068"
+
+    joel = service.build_word_study(
+        {"book": "Joel", "chapter": 2, "start_verse": 28, "word_position": 1}
+    )
+    assert joel.status == "complete"
+    assert joel.strongs_number == "H1961"
+
+    malachi = service.build_word_study(
+        {"book": "Malachi", "chapter": 4, "start_verse": 1, "word_position": 1}
+    )
+    assert malachi.status == "complete"
+    assert malachi.strongs_number == "H3588"
+
+    revelation_grace = service.build_word_study(
+        {"book": "Revelation", "chapter": 22, "start_verse": 21, "word_position": 2}
+    )
+    assert revelation_grace.status == "complete"
+    assert revelation_grace.strongs_number == "G5485"
+    revelation_13_1 = service.build_word_study(
+        {"book": "Revelation", "chapter": 13, "start_verse": 1}
+    )
+    assert revelation_13_1.status == "ambiguous"
+    assert "merged versification mapping" in (revelation_13_1.message or "")
+    assert {
+        (word.chapter, word.verse) for word in revelation_13_1.ambiguities
+    } == {(12, 18), (13, 1)}
+    revelation_12_18 = service.build_word_study(
+        {"book": "Revelation", "chapter": 12, "start_verse": 18}
+    )
+    assert revelation_12_18.status == "unavailable"
+    assert "No verified English-to-token versification mapping" in (
+        revelation_12_18.message or ""
+    )
+
+    corinthians_split = service.build_word_study(
+        {"book": "2 Corinthians", "chapter": 13, "start_verse": 12}
+    )
+    assert corinthians_split.status == "ambiguous"
+    assert "split versification mapping" in (corinthians_split.message or "")
+    acts_split = service.build_word_study(
+        {"book": "Acts", "chapter": 19, "start_verse": 41}
+    )
+    assert acts_split.status == "ambiguous"
+    assert "split versification mapping" in (acts_split.message or "")
+    kings_ambiguous = service.build_word_study(
+        {"book": "1 Kings", "chapter": 20, "start_verse": 3}
+    )
+    assert kings_ambiguous.status == "unavailable"
+    assert "ambiguous/unverified" in (kings_ambiguous.message or "")
+
+    john_gap = service.build_word_study(
+        {"book": "John", "chapter": 7, "start_verse": 53}
+    )
+    assert john_gap.status == "unavailable"
+    assert "edition_gap:present_in_macula_absent_from_morphgnt" in (
+        john_gap.message or ""
+    )
+    assert "Coverage difference" in (john_gap.message or "")
+
+    rejected_study = service.build_word_study(
+        {"book": "Luke", "chapter": 23, "start_verse": 42, "word_position": 8}
+    )
+    assert rejected_study.status == "unavailable"
+    assert rejected_study.strongs_number is None
+    assert "incompatible_strongs_mapping:G1519" in (rejected_study.message or "")
+
+    autos_study = service.build_word_study(
+        {"book": "Matthew", "chapter": 1, "start_verse": 18, "word_position": 19}
+    )
+    assert autos_study.status == "complete"
+    assert autos_study.strongs_number == "G848"
+    assert autos_study.source_lemma == "αὐτός"
+    assert autos_study.dictionary_lemma == "αὑτοῦ"
+    assert autos_study.lemma_compatibility == "cross_source_reflexive_autos"
+
+
+def test_redistribution_notice_matches_pinned_sources_and_dockerfile():
+    data_license = (ROOT / "framework/lexical/database/DATA-LICENSE.md").read_text(
+        encoding="utf-8"
+    )
+    assert "CC BY-SA 4.0" in data_license
+    assert "3d15126fb1ef74867fc1434be1942e837932691f" in data_license
+    assert "21c9add13bc727d3a951361778e97e3ff7afd1ce" in data_license
+    assert "0acd2f251c2d35ff8db2dece4e0593979d3ac223" in data_license
+    assert "aaed91e57c8e4a8dc9a2383e129ca5e75fe6393d" in data_license
+    assert "8423afe47b9e8f24b7772e808af45c7159a6fe7e" in data_license
+    assert "Original work of the Open Scriptures Hebrew Bible available at https://github.com/openscriptures/morphhb" in data_license
+    assert "Public Domain -- Copy Freely" in data_license
+    assert "Tauber, J. K." in data_license
+    assert "MACULA Greek Linguistic Datasets" in data_license
+    assert "Statement of changes" in data_license
+    assert "CC-BY-SA-4.0" in (ROOT / "LICENSE-CONTENT").read_text(encoding="utf-8")
+
+    dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+    assert "--greek-dictionary /tmp/bhf-lexical-sources/strongs/greek/StrongsGreekDictionaryXML_1.4/strongsgreek.xml" in dockerfile
+    assert "--greek-license \"Public Domain -- Copy Freely" in dockerfile
+    assert "Original work of the Open Scriptures Hebrew Bible available at https://github.com/openscriptures/morphhb" in dockerfile
+    assert "MorphGNT: SBLGNT Edition, Version 6.12" in dockerfile
+    assert "Open Scriptures Hebrew Bible Project" not in dockerfile
+    assert '--attribution "Open Scriptures Hebrew Bible Project"' not in dockerfile
+    for revision in (
+        "3d15126fb1ef74867fc1434be1942e837932691f",
+        "21c9add13bc727d3a951361778e97e3ff7afd1ce",
+        "0acd2f251c2d35ff8db2dece4e0593979d3ac223",
+        "aaed91e57c8e4a8dc9a2383e129ca5e75fe6393d",
+        "8423afe47b9e8f24b7772e808af45c7159a6fe7e",
+    ):
+        assert revision in dockerfile
+        assert revision in data_license
+
+    vercelignore = (ROOT / ".vercelignore").read_text(encoding="utf-8").splitlines()
+    assert "framework/lexical/database/lexicon.sqlite" in vercelignore
+    assert "framework/lexical/database/lexicon.sqlite.gz" not in vercelignore
+
+
+def test_logical_hash_is_independent_of_volatile_build_timestamps(tmp_path: Path):
+    hebrew, _ = _hebrew_fixture(tmp_path)
+    database = tmp_path / "lexicon.sqlite"
+    build_lexicon_database(
+        hebrew=hebrew,
+        output=database,
+        hebrew_revision="a" * 40,
+    )
+    import_verse_tokens(
+        database,
+        source=_source("Hebrew fixture"),
+        verse_words=[
+            {
+                "book": "Psalms",
+                "chapter": 23,
+                "verse": 6,
+                "word_position": 3,
+                "language": "hebrew",
+                "surface_form": "וָ/חֶסֶד",
+                "lemma": "חֶסֶד",
+                "strongs_number": "H2617",
+                "morphology_code": "HC/Ncmsa",
+            }
+        ],
+    )
+    build_word_forms(database)
+    first = compute_logical_hash(database)
+    connection = sqlite3.connect(database)
+    try:
+        connection.execute(
+            "UPDATE lexical_sources SET imported_at = '2099-01-01T00:00:00+00:00', "
+            "retrieved_at = '2099-01-01T00:00:00+00:00', source_file = '/different/path.xml'"
+        )
+        connection.execute(
+            "UPDATE lexical_entries SET created_at = '2099-01-01T00:00:00+00:00'"
+        )
+        connection.commit()
+    finally:
+        connection.close()
+    second = compute_logical_hash(database)
+    assert second["logical_sha256"] == first["logical_sha256"]
+
+    connection = sqlite3.connect(database)
+    try:
+        connection.execute(
+            "UPDATE verse_words SET surface_form = 'שָׁלוֹם' WHERE book = 'Psalms'"
+        )
+        connection.commit()
+    finally:
+        connection.close()
+    third = compute_logical_hash(database)
+    assert third["logical_sha256"] != first["logical_sha256"]
