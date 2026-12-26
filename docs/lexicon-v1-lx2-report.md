@@ -14,9 +14,12 @@ discovery, or private translation storage.
   and `lexical_builds`; includes in-place migration from v2 local databases.
 - **Aramaic support**: Open Scriptures Hebrew Lexicon `xml:lang="arc"` entries
   are imported as `aramaic` (653 entries); OSHB tokens with `A` morphology are
-  imported as `aramaic` (4,948 tokens). Original surface forms, lemma,
-  morphology code/JSON, source IDs, and references are preserved. Shared H
-  numbers resolve to the source-recorded entry language without changing token
+  imported as `aramaic` (4,948 tokens). Original surface forms, morphology
+  code/JSON, source IDs, and references are preserved. The OSHB `lemma`
+  attribute is a Strong's/prefix code; the database stores the resolved entry
+  lemma plus the token Strong's number. Acceptance review clarified this because
+  it is not a verbatim copy of the OSHB lemma attribute. Shared H numbers
+  resolve to the source-recorded entry language without changing token
   language.
 - **Greek Strong's mapping**: new
   `framework/lexical/tools/import_greek_strongs.py` imports only MACULA Greek's
@@ -133,15 +136,18 @@ content hash, and import/retrieval timestamps:
 | Source | Pin | License / recorded terms |
 | --- | --- | --- |
 | Open Scriptures Hebrew Lexicon | `21c9add13bc727d3a951361778e97e3ff7afd1ce` | CC BY 4.0; underlying BDB/Strong's text public domain; attribution `Open Scriptures Hebrew Bible Project` |
-| Open Scriptures Greek Lexicon | `0acd2f251c2d35ff8db2dece4e0593979d3ac223` | Public-domain Strong's Greek Dictionary (1890) text; XML edition license not stated at pin (build script GPL 3.0); retained, not expanded |
+| Open Scriptures Greek Lexicon | `0acd2f251c2d35ff8db2dece4e0593979d3ac223` | Public-domain Strong's Greek Dictionary (1890) text; XML prologue at pin states `Public Domain -- Copy Freely`; repository has no LICENSE file (build script GPL 3.0); retained, not expanded |
 | OSHB | `3d15126fb1ef74867fc1434be1942e837932691f` | CC BY 4.0; attribution required |
 | MorphGNT SBLGNT | `aaed91e57c8e4a8dc9a2383e129ca5e75fe6393d` | Morphology CC BY-SA 3.0; SBLGNT text subject to SBLGNT EULA |
 | MACULA Greek SBLGNT Strongs Mapping | `8423afe47b9e8f24b7772e808af45c7159a6fe7e` | CC BY 4.0; attribution `MACULA Greek Linguistic Datasets, available at https://github.com/Clear-Bible/macula-greek/`; mapping field only |
 | OSHB VerseMap | `3d15126fb1ef74867fc1434be1942e837932691f` | CC BY 4.0; attribution required |
 
-STEPBible was evaluated locally but not imported or expanded. The Open
-Scriptures Greek XML edition uncertainty is preserved in the source row rather
-than replaced with an inferred license claim.
+STEPBible was evaluated locally but not imported or expanded. The acceptance
+review corrected the earlier statement that the Greek XML edition has no
+license statement: the file prologue at the pinned revision states `Public
+Domain -- Copy Freely`. The repository still has no LICENSE file, and the XML
+edition wrapper terms remain unconfirmed beyond that prologue; the source row
+keeps the earlier conservative wording.
 
 ## Verified regression fixtures
 
@@ -173,20 +179,269 @@ packaged corpus. Verified gold cases include:
 - **Integrity**: validator strict fails missing provenance; coverage report
   emits per-language counts; source-gap/prefix reasons remain visible.
 
+## LX2 acceptance review (2026-12-26)
+
+This review covered commits `9fa3b530` (LX1 audit documentation) and `0d7443d4`
+(LX2 implementation) on `feature/lexicon-v1-readiness` in the dedicated
+lexicon worktree. The research-category worktree was not touched.
+
+**Verdict: not accepted for LX3. The feature branch was not pushed.** Several
+acceptance checks failed, and redistribution eligibility for the generated
+SQLite archive is not established. Commit `0d7443d4` already contains a newly
+generated 69,190,286-byte `framework/lexical/database/lexicon.sqlite.gz`; that
+new generated data must not be pushed to the public repository until the
+license and acceptance blockers below are resolved.
+
+### 1. MACULA Greek mapping validation
+
+Independent parsing of the pinned MACULA Greek lowfat XML at
+`8423afe47b9e8f24b7772e808af45c7159a6fe7e` and the pinned MorphGNT SBLGNT
+texts at `aaed91e57c8e4a8dc9a2383e129ca5e75fe6393d` produced these results:
+
+- **Extracted Strong's values match MACULA:** all 137,547 stored Greek Strong's
+  values equal MACULA's `strong` attribute at the same reference and position;
+  there are 0 value mismatches. The 7 non-simple values are the explicit
+  `source_gap` rows listed in section 3 below.
+- **Tokenisation and surface identity:** all 137,554 database Greek tokens match
+  MorphGNT source surface forms and morphology codes exactly (0 mismatches),
+  and all 137,554 match MACULA references and positions. Surface forms differ
+  from MACULA `normalized` on 1,238 tokens before normalisation (elision
+  apostrophes/punctuation only) and on 0 tokens after the existing script
+  normalisation.
+- **Edition/tokenisation difference:** MACULA at the pin contains 137,741 `w`
+  tokens; MorphGNT at the pin contains 137,554. The extra 187 MACULA tokens are
+  John 7:53–8:11 (the pericope adulterae), which is absent from the pinned
+  MorphGNT texts and therefore from the database. Word Study returns no Greek
+  tokens for those verses. MACULA also sources SBLGNT from a different upstream
+  commit; this edition difference must be documented or reconciled before using
+  the database as a complete Greek token set.
+- **Lemma compatibility:** 317 of the 137,554 Greek tokens differ from the
+  MorphGNT source lemma because the importer stored the dictionary entry lemma
+  instead (for example `οὕτω(ς)` → `οὕτω`, `βαπτιστής` → `Βαπτιστής`). Of the
+  137,547 mapped tokens, 124,036 match the
+  assigned Greek entry lemma exactly, 1,338 match after script/accent
+  normalisation, and **12,173 tokens (597 distinct token-lemma/Strong's pairs)**
+  have an entry lemma that differs from the token lemma. Most are expected
+  Strong's inflection-specific numbers (for example `λέγω` → G2036 `ἔπω`,
+  `εἰμί` → G2076 `ἐστί`), but notable pairs need source review, including 490
+  `αὐτός` tokens mapped to G848 `αὑτοῦ` (for example Matthew 1:18!19, where
+  MACULA itself records lemma `ἑαυτοῦ` and strong `848` for surface `αὐτούς`)
+  and rare name/variant pairs. MACULA's own lemma/strong pair was preserved, but
+  the import did not verify lemma compatibility.
+- **Identity guard gap:** `import_greek_strongs.py` matches tokens only by
+  reference and `(book, chapter, verse, position)`. It never checks MACULA's
+  token surface form or lemma agreement with the token. The independent check
+  found 0 surface misalignments at the current pins, but **reference and
+  position alone do not establish lexical identity**. An automated surface-form
+  and lemma-compatibility guard is required before this mapping can be
+  accepted as identity-verified.
+
+**Result: mapping extraction and tokenisation pass independent checks; lemma
+compatibility and the missing identity guard do not pass acceptance as
+written.**
+
+### 2. Prefix/particle classification (5,977 tokens)
+
+Independent parsing of the pinned OSHB `wlc` XML read 306,785 tokens and found
+exactly 5,977 tokens with no numeric lemma part. All 5,977 match the database
+`prefix_or_particle` rows one-for-one (5,880 Hebrew, 97 Aramaic), and 0
+non-prefix tokens are hidden as unresolved. Every token's lemma parts are in
+the bounded prefix/particle set (`l`, `b`, `m`, `c/l`, `c/b`, `c/m`, `k`,
+`s/l`, `i`, `i/l`, `m/l`); none has a Strong's number or lexicon entry. Two
+prefix tokens have no slash in their surface form (`לך`, `הֲ`), and both are
+legitimate bound preposition/interrogative particles rather than unresolved
+lexical entries.
+
+**Result: pass.** The 5,977 tokens are legitimate non-dictionary prefix or
+particle tokens, not undiscovered lexical entries. The 5 derived `word_forms`
+`source_gap` rows correspond to the 5 distinct Greek gap tuples; the 7 token
+gaps are correctly 7 token rows.
+
+### 3. Seven Greek source gaps
+
+Independent MACULA parsing found exactly 7 tokens with compound, zero, or
+empty `strong` values. The database rows and reasons match the source exactly:
+
+| Reference | Surface | MACULA `strong` | Database reason |
+| --- | --- | --- | --- |
+| Mark 14:31 word 3 | `ἐκπερισσῶς` | `1537+4053` | `compound_form:1537+4053` |
+| Luke 3:33 word 6 | `Ἀρνὶ` | `0` | `mapping_missing:source_value=0` |
+| Ephesians 3:20 word 7 | `ὑπερεκπερισσοῦ` | `5228+1537+4053` | `compound_form:5228+1537+4053` |
+| 1 Thessalonians 3:10 word 4 | `ὑπερεκπερισσοῦ` | `5228+1537+4053` | `compound_form:5228+1537+4053` |
+| 1 Thessalonians 5:13 word 4 | `ὑπερεκπερισσοῦ` | `5228+1537+4053` | `compound_form:5228+1537+4053` |
+| Revelation 9:16 word 8 | `δισμυριάδες` | `1417+3461` | `compound_form:1417+3461` |
+| Revelation 18:13 word 4 | `ἄμωμον` | `0` | `mapping_missing:source_value=0` |
+
+No other compound or zero mappings occur at the pin, and no lexicon entry or
+Strong's number was invented for these rows.
+
+**Result: pass.**
+
+### 4. Licenses and redistribution eligibility at exact pins
+
+Licenses were checked against the local clean source checkouts at the pins used
+by `Dockerfile` and by the built database:
+
+| Source | Pin | Evidence at pin | Redistribution finding |
+| --- | --- | --- | --- |
+| Open Scriptures Hebrew Lexicon | `21c9add13bc727d3a951361778e97e3ff7afd1ce` | `readme.md`: CC BY 4.0, credit `Open Scriptures Hebrew Bible Project`; no LICENSE file in tree | Attribution matches the database; acceptable with attribution |
+| Open Scriptures Greek Lexicon | `0acd2f251c2d35ff8db2dece4e0593979d3ac223` | no repository LICENSE/README; `strongsgreek.xml` prologue states `Public Domain -- Copy Freely`; `build.pl` header GPL 3.0 | File-level public-domain statement exists; repository-level XML edition wrapper and GPL script boundary remain to be documented; do not expand |
+| OSHB (morphhb) and OSHB VerseMap | `3d15126fb1ef74867fc1434be1942e837932691f` | `LICENSE.md`: CC BY 4.0, exact attribution phrase `Original work of the Open Scriptures Hebrew Bible available at https://github.com/openscriptures/morphhb` | Committed archive records the exact phrase; `Dockerfile` overrides it with `Open Scriptures Hebrew Bible Project`, so a Docker-built database would not carry the required wording |
+| MorphGNT SBLGNT | `aaed91e57c8e4a8dc9a2383e129ca5e75fe6393d` | `README.md`: SBLGNT text subject to SBLGNT EULA (link); morphology/lemmatisation CC BY-SA 3.0 | SBLGNT license page checked 2026-12-26 currently returns CC BY 4.0, but morphology is **CC BY-SA 3.0 share-alike** |
+| MACULA Greek SBLGNT Strongs Mapping | `8423afe47b9e8f24b7772e808af45c7159a6fe7e` | `LICENSE.md`: CC BY 4.0, exact attribution `MACULA Greek Linguistic Datasets, available at https://github.com/Clear-Bible/macula-greek/`; component notices for SBLGNT, MARBLE, Berean, Cherith | Database records the exact attribution and imports only the `strong` field; underlying component notices should be preserved |
+
+**Redistribution blocker:** the generated SQLite database and `.gz` archive
+combine MorphGNT morphology/lemmatisation (CC BY-SA 3.0 share-alike) with the
+other sources. The repository's `LICENSE-CONTENT` applies CC BY 4.0 to
+`framework/` and does not provide a CC BY-SA 3.0-compatible notice or license
+for the generated database/archive. In addition, the archive itself embeds no
+license/attribution file; source attribution exists only in database metadata
+and documentation. Therefore **redistribution eligibility of the generated
+SQLite database and compressed archive is not established**. The newly
+generated archive must not be pushed until a compliant composite license and
+attribution notice are approved. The Greek XML license wording in the original
+report was also corrected above: the XML prologue does state public domain.
+
+**Result: fail / blocked.**
+
+### 5. Size, packaging, Vercel, and Docker findings
+
+Measured before and after LX2:
+
+| Artifact | Before (commit `9fa3b530^`) | After (`0d7443d4`) | Change |
+| --- | ---: | ---: | ---: |
+| `lexicon.sqlite.gz` | 39,946,432 bytes | 69,190,286 bytes | +29,243,854 bytes (+73.2%) |
+| Expanded `lexicon.sqlite` | 162,750,464 bytes | 326,868,992 bytes | +164,118,528 bytes (+100.8%) |
+| SHA-256 of `.gz` | `76c393b666aa292f245b728cd04f5d0cde668556b21046405e6ccff6250ea0ff` | `9c0299358c5c9625d0b0bd98d3667ec30fb084db0316eacea2eceaeca4267847` | — |
+
+The expanded committed archive matches local `.bhf-data/lexicon.sqlite`
+(SHA-256 `b070583e484115e5cfb043c05aa73eef63217e1ea4011b5f5cabdb95695f560a`).
+
+- **Vercel packaging:** `vercel.json` now includes `framework/lexical/**`, so
+the function bundle carries the 69,190,286-byte compressed archive. As checked
+on 2026-12-26, the standard Python function bundle limit is 500 MB
+uncompressed (increased from 250 MB in February 2026) and writable `/tmp` is
+limited to 500 MB. The 326,868,992-byte expanded database uses about 65% of
+`/tmp` and leaves about 173 MB. On a stale-schema rematerialisation in a reused
+`/tmp`, the old v2 database (162,750,464 bytes) plus the new temporary file
+(326,868,992 bytes) would peak at about 490 MB, close to the 500 MB limit.
+- **Cold start:** local Python extraction of the packaged archive into a
+temporary directory took 0.619 s and produced 326,868,992 bytes. Hosted Vercel
+cold-start latency, memory, and `/tmp` behavior were not measured; every cold
+function instance must extract the archive before the first lexical query, and
+`maxDuration` is 60 s.
+- **Local deployment risk:** `.gitignore` ignores `*.sqlite` (including
+`framework/lexical/database/lexicon.sqlite`), but `.vercelignore` does not
+exclude that nested uncompressed file. A CLI deployment of a working tree that
+contains the uncompressed database could add 326,868,992 bytes to the bundle
+and exceed the bundle limit. The packaging tests check inclusion of the `.gz`
+but do not check this nested ignore rule or bundle size.
+- **Docker build:** `docker build` was run locally and exited 0. It cloned the
+five pinned revisions, ran all imports and the word-form build, passed strict
+validation (`14,197` entries, `6` sources, `444,339` verse words, `136,141` word
+forms, `0` unresolved Strong's, `7` lemma-only gaps), and passed smoke checks
+2/2. The build is not byte-for-byte reproducible: the database stores import,
+retrieval, and build timestamps and source-file paths, the base image uses the
+mutable tag `python:3.12-slim`, and the `Dockerfile` OSHB/VerseMap attribution
+override differs from the committed archive as noted in section 4. Hosted
+Vercel preview deployment was not performed.
+
+**Result: packaging mechanics pass, but Vercel hosted behavior is unverified,
+storage headroom is tight, Docker attribution/reproducibility defects remain,
+and one packaging test fails (see section 7).**
+
+### 6. Versification and textual differences
+
+`wlc/VerseMap.xml` at the pin contains 1,978 `<verse>` rows: 1,971 `full` and
+7 `partial`. The importer stores only the 1,971 `full` rows; the 7 `partial`
+rows are silently dropped because their `!a`/`!b` suffixes do not match the
+reference regex. Dropped rows: 1 Kings 18:34!a ↔ 18:33!b, 1 Kings 20:3!a ↔
+20:2!b, 1 Kings 22:21!b ↔ 22:22!a, 1 Kings 22:44 ↔ 22:43!b, Isaiah 63:19!b ↔
+64:1, Psalm 13:6!a ↔ 13:5, and Psalm 13:6!b ↔ 13:6.
+
+The runtime also contains a direct-token shortcut in
+`WordStudyService._token_reference`: when an English reference has direct
+tokens and at most one map row, it returns the direct token reference instead
+of the mapped token. Measured on the packaged database, this affects **1,829
+distinct English references** where the map row and direct token diverge (out
+of 1,837 mapped rows whose direct reference also has tokens). Examples:
+1 Chronicles 6:1 maps to token 5:27 but the service returns token 6:1; English
+Psalm 51:2 maps to token 51:4 but the service returns token 51:2 (a
+superscription); English Psalm 51:3 maps to token 51:5 but the service returns
+token 51:3 (which is English 51:1's text). Four English references map to two
+token verses (Psalm 51:1, 52:1, 54:1, 60:1); the service picks the last
+candidate unconditionally rather than resolving from the selected word. The 7
+partial rows fall back to identity, producing false equivalences for their
+references (for example 1 Kings 18:33/34, 20:2/3, 22:21/22, 22:43/44, Isaiah
+64:1, Psalm 13:5/6).
+
+**Result: fail.** The mapping records source-supported `full` rows correctly,
+but runtime resolution assigns false equivalences for most mapped English
+references, drops partial mappings without a status, has no explicit
+no-equivalent/partial/ambiguous mapping state, and still lacks full
+translation coverage. Versification must be corrected before LX3.
+
+### 7. Regression tests run for acceptance
+
+- Lexical, packaging, deployment-focused suite:
+  `tests/test_lexicon_lx2.py`, `tests/test_lexical_engine.py`,
+  `tests/test_study_actions.py`, `tests/canonical_library/test_lexicon.py`,
+  `tests/test_vercel_packaging.py`, `tests/test_vercel_startup.py`,
+  `tests/test_docker_compose.py`, `tests/test_release_management_workflows.py`,
+  `tests/test_project_dependencies.py`, and
+  `tests/test_optional_offline_pack_runtime.py` → **91 passed, 1 warning, 10
+  subtests passed**.
+- Broader backend/deployment suite (20 files, including `test_web_app.py`,
+  `test_vercel_ckl_index.py`, `test_tyndale_vercel_provisioning.py`,
+  `test_cold_start_diagnostics.py`, `test_security_hardening.py`,
+  `test_full_release_regression_workflow.py`, and lexical onboarding/importers)
+  → **282 passed, 63 skipped, 1 failed**.
+- **Failure:**
+  `tests/test_vercel_ckl_index.py::test_vercel_config_runs_source_build_and_includes_ckl_and_tyndale_runtime_inputs`
+  asserts the old exact `includeFiles` set and fails because LX2 added
+  `framework/lexical/**`. The validate workflow runs `pytest -q` over the full
+  suite, so this branch would fail CI. The LX2 verification note that existing
+  tests pass was incomplete.
+- `python tools/validate.py framework/` → OK — 94 modules valid.
+- Strict `validate_lexicon --strict` on the expanded committed archive → valid:
+  14,197 entries, 6 sources, 444,339 verse words, 136,141 word forms, 0
+  unresolved Strong's, 7 unresolved lemma-only tokens (5 derived word forms).
+- `smoke_lexicon` on the expanded committed archive → Passed 2/2.
+- `coverage_report` confirmed 5,977 `prefix_or_particle` tokens and 7 `source_gap`
+  tokens; morphology decoded 100% for Hebrew, Aramaic, and Greek.
+- `docker build` → exit 0 with strict validation and smoke checks passing.
+
+### 8. Additional limitations and data notes
+
+- Hebrew/Aramaic resolved token rows store the resolved dictionary entry lemma,
+  not the raw OSHB `lemma` attribute (which is a Strong's/prefix code). Greek
+  resolved rows store the MorphGNT lemma except for the 317 tokens replaced by
+  the entry lemma. This affects "original lemma preserved" claims and must be
+  documented or corrected.
+- The 7 Greek source gaps are correctly explicit, but 5 compound values could
+  only be resolved with a verified multi-Strong's/token-splitting design; none
+  should be inferred.
+- `word_forms` rebuild is deterministic and traceable: 136,141 rows, stable
+  `form-<sha1[:20]>` IDs, no duplicate IDs, and every form maps to a token
+  tuple; 5 forms are `source_gap` and 652 are `prefix_or_particle`.
+- No CKL scholarly content, research discovery, or private translation storage
+  was changed by the reviewed commits.
+- Hosted Vercel preview, production deployment, and browser/UI behavior were
+  not exercised in this environment.
+
 ## Acceptance status
 
-Satisfied for LX2 scope:
-
-- measured baseline and post-change coverage by language (above);
-- source-supported language correction for Aramaic entries and tokens;
-- documented unresolved reduction (7,829 → 5,977 explicit prefix/particle plus
-  7 explicit source gaps) and remaining gap explanations;
-- verified word-form population and lookup;
-- preserved source attribution and pinned reproducible imports;
-- no changes to CKL scholarly content, research discovery, or private
-  translation storage;
-- existing lexical, study action, and packaged-runtime tests continue to pass
-  after the LX2 updates.
+**Not accepted. LX3 must not start until the acceptance blockers above are
+resolved and the redistribution eligibility question is cleared.** Previously
+satisfied implementation-scope items remain verified: measured coverage by
+language, Aramaic language correction, explicit prefix/particle and source-gap
+classification, deterministic word-form population, provenance fields and
+pinned revisions, and no changes to CKL scholarly content or private data. The
+outstanding items are: failing packaging regression test, Greek mapping
+identity/lemma guard and anomaly review, versification false equivalences and
+partial mappings, MorphGNT CC BY-SA composite licensing for the generated
+archive, Docker attribution/reproducibility corrections, and hosted Vercel
+size/cold-start verification.
 
 ## Verification run
 
@@ -200,31 +455,65 @@ Satisfied for LX2 scope:
   word forms, 0 unresolved Strong's, 7 unresolved lemma-only tokens.
 - `python -m framework.lexical.tools.smoke_lexicon` → Passed 2/2.
 
-Not run in this environment: full repository test suite, Docker image build,
-and live Vercel preview deployment.
+Not run in this environment: full repository test suite (a broader 20-file
+backend/deployment subset was run during acceptance and reported 1 failure as
+recorded above), live Vercel preview deployment, and hosted browser behavior.
+A local Docker image build was run during acceptance and exited 0; the Docker
+image was not compared row-for-row with the committed archive before local disk
+cleanup.
 
 ## Remaining blockers
 
-1. **Hosted Vercel verification**: `vercel.json` and database materialization
-   are covered by packaging/startup tests, but a preview deployment cannot be
-   performed or inspected from this local worktree environment.
-2. **Greek XML edition license**: Open Scriptures Greek XML redistribution terms
-   remain unverified at the pin; the existing import is retained without
-   expansion. Alternative Greek lexicon sources need license clearance first.
-3. **Seven Greek source gaps**: five compound Strong's values and two zero
+1. **Failing packaging regression test**:
+   `tests/test_vercel_ckl_index.py::test_vercel_config_runs_source_build_and_includes_ckl_and_tyndale_runtime_inputs`
+   must be aligned with the added `framework/lexical/**` include pattern; the
+   validate workflow runs the full suite.
+2. **Greek mapping acceptance**: add an automated MACULA token surface/lemma
+   identity guard (reference and position alone are insufficient), review the
+   12,173 lemma-incompatible tokens/597 pairs (notably 490 `αὐτός` → G848
+   `αὑτοῦ` tokens), and resolve the 187-token John 7:53–8:11 edition difference
+   between MACULA and the pinned MorphGNT source or document it as an explicit
+   coverage gap.
+3. **Versification correctness**: stop the runtime from preferring direct token
+   references over valid `verse_map` rows; handle the 1,829 affected English
+   references, the four multi-mapped Psalm references, and the 7 dropped
+   `partial` rows with explicit states; do not assign false equivalences.
+4. **Redistribution eligibility**: the generated SQLite database and `.gz`
+   archive combine MorphGNT morphology/lemmatisation under CC BY-SA 3.0
+   share-alike with CC BY 4.0/public-domain sources. Add a compliant composite
+   license/attribution notice for the archive (and correct the `Dockerfile`
+   OSHB/VerseMap attribution override to the `LICENSE.md` wording) before
+   pushing newly generated data. `LICENSE-CONTENT` (CC BY 4.0) is not enough
+   for the share-alike morphology layer.
+5. **Hosted Vercel verification**: hosted preview deployment and cold-start
+   measurement were not performed. The archive grew to 69,190,286 bytes
+   compressed and 326,868,992 bytes expanded; verify `/tmp` 500 MB headroom,
+   extraction time, and function bundle size (standard Python limit 500 MB as
+   of 2026-12-26). Exclude the untracked nested uncompressed
+   `framework/lexical/database/lexicon.sqlite` from CLI deployments or add a
+   guard.
+6. **Docker reproducibility**: the build succeeds with strict validation, but
+   timestamps, source-file paths, attribution overrides, and the mutable
+   `python:3.12-slim` tag prevent byte-for-byte reproducibility; pin and
+   normalise these before claiming reproducible builds.
+7. **Greek XML edition license**: the XML prologue at the pin states `Public
+   Domain -- Copy Freely`, but the repository has no LICENSE file and the build
+   script is GPL 3.0. Preserve this evidence and obtain review before expanding
+   use. Alternative Greek lexicon sources need license clearance first.
+8. **Seven Greek source gaps**: five compound Strong's values and two zero
    mappings from MACULA remain explicit `source_gap` rows. Resolving them
    requires another verified source mapping; guessing is disallowed.
-4. **Full versification coverage**: `verse_map` stores only the 1,971 OSHB
+9. **Full versification coverage**: `verse_map` stores only the 1,971 OSHB
    exception rows; runtime falls back to identity for other references. Full
    31,103-row per-translation coverage and explicit no-equivalent rows were
    not generated. Thirty-two KJV/ASV references have no SBLGNT token (textual
    omission or numbering), and token Revelation 12:18 has no direct English
    equivalent.
-5. **Lexical depth**: senses, semantic domains, and expanded roots are not
-   imported; entries show Strong's gloss data only. This requires license
-   clearance and belongs to LX5.
-6. **Deferred product features**: redesigned Word Study UI and translation
-   alignment remain intentionally out of scope for LX2.
+10. **Lexical depth**: senses, semantic domains, and expanded roots are not
+    imported; entries show Strong's gloss data only. This requires license
+    clearance and belongs to LX5.
+11. **Deferred product features**: redesigned Word Study UI and translation
+    alignment remain intentionally out of scope for LX2.
 
 ## Recommended LX3 scope
 
