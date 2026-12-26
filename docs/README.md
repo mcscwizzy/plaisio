@@ -91,6 +91,9 @@ PLAISIO, BHF, and CKL.
 - [Lexicon architecture](lexicon-architecture.md),
   [lexicon sources](lexicon-sources.md), [word study](word-study.md), and
   [translation management](translations.md).
+- [LX1 lexicon readiness audit](lexicon-v1-readiness-audit.md) — measured
+  architecture and coverage audit, prioritized gap analysis, LX2–LX6 phased
+  proposal, 1.0 acceptance criteria, and Hebrew/Aramaic/Greek test cases.
 - [Data retention](bhf-data-retention.md) — what is source data, runtime
   output, and historical evidence.
 
