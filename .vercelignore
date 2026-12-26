@@ -19,9 +19,9 @@ dist/
 /*.sqlite
 /*.sqlite-*
 /*.sqlite.tmp
-framework/lexical/database/lexicon.sqlite
-framework/lexical/database/lexicon.sqlite-*
-framework/lexical/database/lexicon.sqlite.tmp
+/framework/lexical/database/lexicon.sqlite
+/framework/lexical/database/lexicon.sqlite-*
+/framework/lexical/database/lexicon.sqlite.tmp
 **/*.bak
 **/*.backup
 .git/**

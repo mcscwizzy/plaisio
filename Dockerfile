@@ -92,7 +92,7 @@ RUN chmod +x /app/scripts/docker-entrypoint.sh \
         --license "CC BY 4.0" \
         --license-url https://creativecommons.org/licenses/by/4.0/ \
         --attribution "MACULA Greek Linguistic Datasets, available at https://github.com/Clear-Bible/macula-greek/" \
-        --redistribution-status "CC BY 4.0 attribution required; imports MACULA lemma-to-Strong's mapping fields only (no MACULA glosses, senses, or semantic domains; SBLGNT surface text is imported separately from MorphGNT)" \
+        --redistribution-status "CC BY 4.0 attribution required; uses MACULA strong/lemma mapping fields and surface-form compatibility evidence only (no MACULA glosses, senses, semantic domains, or SBLGNT text; SBLGNT surface text is imported separately from MorphGNT)" \
     && python -m framework.lexical.tools.import_verse_map \
         --database /app/.bhf-seed/lexicon.sqlite \
         --verse-map /tmp/bhf-lexical-sources/morphhb/wlc/VerseMap.xml \

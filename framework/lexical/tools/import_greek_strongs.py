@@ -36,9 +36,10 @@ DEFAULT_ATTRIBUTION = (
     "https://github.com/Clear-Bible/macula-greek/"
 )
 DEFAULT_REDISTRIBUTION = (
-    "CC BY 4.0 attribution required; imports lemma-to-Strong's mapping fields "
-    "and source-compatibility evidence only (no SBLGNT text, glosses, senses, "
-    "or semantic domains)"
+    "CC BY 4.0 attribution required; uses MACULA strong/lemma mapping fields "
+    "and surface-form compatibility evidence only (no MACULA glosses, senses, "
+    "semantic domains, or SBLGNT text; SBLGNT surface text is imported "
+    "separately from MorphGNT)"
 )
 
 MACULA_BOOKS = {

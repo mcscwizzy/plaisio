@@ -26,6 +26,8 @@ def _is_explicitly_excluded(path: str) -> bool:
     normalized = path.strip("/")
     for entry in _vercelignore_entries():
         pattern = entry.rstrip("/")
+        if pattern.startswith("/"):
+            pattern = pattern[1:]
         if pattern.endswith("/**"):
             prefix = pattern[:-3].rstrip("/")
             if normalized == prefix or normalized.startswith(prefix + "/"):
@@ -125,6 +127,9 @@ def test_vercel_ignore_keeps_active_reader_resources_and_excludes_dev_inputs():
 
     excluded = {
         ".bhf-data/local-study-output.sqlite",
+        "framework/lexical/database/lexicon.sqlite",
+        "framework/lexical/database/lexicon.sqlite-wal",
+        "framework/lexical/database/lexicon.sqlite.tmp",
         "tools/ckl_coverage_report.py",
         "tests/test_vercel_packaging.py",
         "docs/architecture.md",

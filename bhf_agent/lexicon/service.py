@@ -839,6 +839,11 @@ class WordStudyService:
         )
 
     def _with_gloss(self, occurrence: WordOccurrence) -> WordOccurrence:
+        # Explicit source-gap tokens (including rejected Greek mapping pairs)
+        # must never acquire a Strong's number, gloss, or transliteration via
+        # a lemma fallback in ambiguity lists.
+        if occurrence.resolution_status == "source_gap":
+            return occurrence
         entries = self._entries_for_occurrence(occurrence)
         gloss = _first_gloss(entries)
         strongs = occurrence.strongs_number or _first_entry_attr(entries, "strongs_number")

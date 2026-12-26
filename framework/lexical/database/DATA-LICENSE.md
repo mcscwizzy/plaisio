@@ -39,8 +39,10 @@ terms.
 
 No SBLGNT text is imported from MACULA. The imported SBLGNT surface text,
 morphology, and lemmatization come from the separately attributed MorphGNT
-source above. MACULA contributes lemma-to-Strong's mapping fields only; MACULA
-glosses, senses, and semantic domains are not imported.
+source above. MACULA contributes the `strong` and `lemma` mapping fields and
+surface-form compatibility evidence for each token reference/position; no
+MACULA glosses, senses, semantic domains, or SBLGNT text are imported or
+redistributed.
 
 ## Statement of changes
 
@@ -53,6 +55,9 @@ The adapted dataset:
   explicitly labeling split, merged, partial, and no-equivalent relationships;
 * adds Greek lemma compatibility classifications and explicit `source_gap`
   rows for incompatible or unclassified MACULA Strong's assignments;
+* records same-reference edition gaps explicitly (for example Nehemiah 7:68,
+  whose token is verified as KJV/ASV Nehemiah 7:69) instead of partial or
+  ambiguous equivalences;
 * restores original source token lemmas in `source_lemma` (and Greek `lemma`)
   separately from resolved dictionary entry lemmas in `dictionary_lemma`;
 * records explicit edition coverage differences such as John 7:53–8:11 and

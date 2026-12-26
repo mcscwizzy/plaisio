@@ -3,14 +3,14 @@
   "database": {
     "expanded_filename": "lexicon.sqlite",
     "archive": "framework/lexical/database/lexicon.sqlite.gz",
-    "archive_bytes": 62666885,
-    "archive_sha256": "13d7418b85bb0b84dfe46773032828518e8110ce45ede82a6360307b179f0856",
+    "archive_bytes": 62670576,
+    "archive_sha256": "0e81e04f2f9002f76bd055e9afdad5d64c0c2b2e9cc58656c40503073ab272e9",
     "expanded_bytes": 315949056,
-    "expanded_sha256": "6cde62194cb5808bf0199cc42badc2b7a39cb0fddf862bde8264202b54c15f11",
-    "compression_ratio": 0.1983,
+    "expanded_sha256": "f567263aaf79bd69182d6f4315f6052daa230c51fa784cfe6ace189fa04c2d14",
+    "compression_ratio": 0.1984,
     "gzip_mtime": 0
   },
-  "logical_sha256": "285d800d87b4a4e1c2f10061f0ae6b9b31caa0e8a17f4cc94852011ac4824226",
+  "logical_sha256": "2efdfaf7bb249a2eb34d61526d850d2b41a2bcb51371b1e8b0338b00da192ee3",
   "excluded_volatile_columns": [
     "built_at",
     "created_at",
@@ -26,11 +26,11 @@
     },
     "lexical_sources": {
       "rows": 11,
-      "sha256": "cbcf0db0257c9f18f45afb6de3faf2affd39e55f92f8dc01d0629c5bf8de1324"
+      "sha256": "f22ac2a2f3735ae57daa45600e29ad84128c992653ac4b287f53ec6e6fe93070"
     },
     "lexical_metadata": {
       "rows": 5,
-      "sha256": "af0c6447db6db301269b4c882b46e7bafec188e880e1e7cb986e85862ecf08b2"
+      "sha256": "1afe9e8a497fb4e60cf0a2ed6b527bdf6b31496c381b5ef8fb1961108941df6e"
     },
     "verse_words": {
       "rows": 444339,
@@ -42,7 +42,7 @@
     },
     "verse_map": {
       "rows": 31178,
-      "sha256": "bc2104259f51fb118f6e762a6fee87d7297606315bc1c8cbca4b6bfd00d5f1f6"
+      "sha256": "02345e4b966f7a37d59fd5a77bc529c1499998b320becac463f6c91eaff579e8"
     },
     "lexical_mapping_classifications": {
       "rows": 742,

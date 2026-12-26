@@ -49,7 +49,7 @@ Keep raw source checkouts outside committed paths. The repository ignores
 | Greek lexicon | `openscriptures/strongs/greek/StrongsGreekDictionaryXML_1.4/strongsgreek.xml` | `0acd2f251c2d35ff8db2dece4e0593979d3ac223` | XML prologue: `Public Domain -- Copy Freely`; XML e-text prepared by Ulrik Petersen. Repository has no LICENSE file; its `build.pl` GPL 3.0 script is not imported. |
 | OSHB tokens + verse map | `openscriptures/morphhb/wlc/*.xml` and `wlc/VerseMap.xml` | `3d15126fb1ef74867fc1434be1942e837932691f` | CC BY 4.0; attribution `Original work of the Open Scriptures Hebrew Bible available at https://github.com/openscriptures/morphhb` |
 | MorphGNT SBLGNT | `morphgnt/sblgnt/*-morphgnt.txt` | `aaed91e57c8e4a8dc9a2383e129ca5e75fe6393d` | Morphology/lemmatization CC BY-SA 3.0; SBLGNT text CC BY 4.0 at official SBLGNT license endpoint (pinned README points to http://sblgnt.com/license/) |
-| MACULA Greek | `Clear-Bible/macula-greek/SBLGNT/lowfat/*.xml` | `8423afe47b9e8f24b7772e808af45c7159a6fe7e` | CC BY 4.0; attribution `MACULA Greek Linguistic Datasets, available at https://github.com/Clear-Bible/macula-greek/`; imports mapping fields only (no SBLGNT text, glosses, senses, or semantic domains) |
+| MACULA Greek | `Clear-Bible/macula-greek/SBLGNT/lowfat/*.xml` | `8423afe47b9e8f24b7772e808af45c7159a6fe7e` | CC BY 4.0; attribution `MACULA Greek Linguistic Datasets, available at https://github.com/Clear-Bible/macula-greek/`; uses strong/lemma mapping fields and surface-form compatibility evidence (no MACULA glosses, senses, semantic domains, or SBLGNT text) |
 | KJV reference inventory | `bhf_agent/data/kjv_bible.json` | Repository data file | King James Version public domain; used to enumerate English references for explicit no-equivalent rows |
 
 ```bash
@@ -132,9 +132,10 @@ mapping source below.
 
 ## Import MACULA Greek Strong's mappings
 
-Only the `strong` and `lemma` mapping fields and the token reference/position
-are read. No SBLGNT text, gloss, sense, or semantic-domain field is imported.
-The pinned Greek XML dictionary is required for surface-form and lemma
+The `strong` and `lemma` mapping attributes, the MACULA normalized/surface
+token text (for compatibility comparison), and the token reference/position are
+read. No SBLGNT text, gloss, sense, or semantic-domain field is imported. The
+pinned Greek XML dictionary is required for surface-form and lemma
 compatibility checks.
 
 ```bash
@@ -146,7 +147,7 @@ python3 -m framework.lexical.tools.import_greek_strongs \
   --license "CC BY 4.0" \
   --license-url https://creativecommons.org/licenses/by/4.0/ \
   --attribution "MACULA Greek Linguistic Datasets, available at https://github.com/Clear-Bible/macula-greek/" \
-  --redistribution-status "CC BY 4.0 attribution required; imports MACULA lemma-to-Strong's mapping fields only (no MACULA glosses, senses, or semantic domains; SBLGNT surface text is imported separately from MorphGNT)"
+  --redistribution-status "CC BY 4.0 attribution required; uses MACULA strong/lemma mapping fields and surface-form compatibility evidence only (no MACULA glosses, senses, semantic domains, or SBLGNT text; SBLGNT surface text is imported separately from MorphGNT)"
 ```
 
 Every token keeps its MorphGNT source lemma in `source_lemma` and `lemma`; a
@@ -181,10 +182,11 @@ The importer preserves all 1,978 OSHB `<verse>` rows, including the seven
 partial `!a`/`!b` relationships (split/merged/partial), adds edition-specific
 New Testament versification rows for 2 Corinthians 13:12–14, Acts 19:40–41,
 and Revelation 12:18–13:1, derives identity only for direct token references,
-marks direct-token partial references as explicit `ambiguous`, records 30
-English references without tokens as explicit `no_equivalent`, and records 70
-token-only coverage rows. Production rows total 31,178 (1,978 verified map,
-7 edition, 29,088 derived identity, 5 explicit ambiguous, 30 explicit
+marks direct-token segmented partial references as explicit `ambiguous`,
+records English references without tokens, and same-reference full-shift gaps
+such as Nehemiah 7:68 → KJV/ASV 7:69, as explicit `no_equivalent`, and records
+70 token-only coverage rows. Production rows total 31,178 (1,978 verified map,
+7 edition, 29,088 derived identity, 4 explicit ambiguous, 31 explicit
 no-equivalent, 70 token-only). Runtime always prefers verified/edition rows
 over direct token identity and never silently equates partial, split, merged,
 ambiguous, token-only, or no-equivalent references. So Joel 2:28 resolves

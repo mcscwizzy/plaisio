@@ -357,6 +357,19 @@ def import_verse_map(
                 (row["book"], row["token_chapter"], row["token_verse"])
                 for row in rows
             }
+            # Only token verses that participate in a segmented (partial/split/
+            # merged) verified mapping make the direct English reference
+            # ambiguous.  A token verse that is fully mapped to a different
+            # English reference (for example Nehemiah 7:68 -> KJV 7:69) leaves
+            # the direct English reference as an explicit no-equivalent gap
+            # rather than a partial/ambiguous mapping.
+            verified_segmented_tokens = {
+                (row["book"], row["token_chapter"], row["token_verse"])
+                for row in rows
+                if row.get("token_part")
+                or row.get("english_part")
+                or row.get("mapping_type") == "partial"
+            }
             all_rows: list[dict[str, Any]] = []
             for row in rows:
                 all_rows.append(
@@ -409,6 +422,18 @@ def import_verse_map(
                     verified_tokens.add(
                         (mapping["book"], mapping["token_chapter"], mapping["token_verse"])
                     )
+                    if (
+                        mapping.get("token_part")
+                        or mapping.get("english_part")
+                        or mapping.get("mapping_type") == "partial"
+                    ):
+                        verified_segmented_tokens.add(
+                            (
+                                mapping["book"],
+                                mapping["token_chapter"],
+                                mapping["token_verse"],
+                            )
+                        )
                 for book, chapter, verse in sorted(inventory):
                     english_key = (book, chapter, verse)
                     if english_key in verified_english:
@@ -416,33 +441,64 @@ def import_verse_map(
                     direct_key = english_key
                     if direct_key in token_verses:
                         if direct_key in verified_tokens:
-                            # A token verse that participates in a verified
-                            # partial/edition mapping cannot also be a full
-                            # identity target for the same reference number.
-                            all_rows.append(
-                                {
-                                    "book": book,
-                                    "token_chapter": chapter,
-                                    "token_verse": verse,
-                                    "token_part": "",
-                                    "english_book": book,
-                                    "english_chapter": chapter,
-                                    "english_verse": verse,
-                                    "english_part": "",
-                                    "mapping_type": "partial",
-                                    "relationship": "ambiguous",
-                                    "mapping_origin": "explicit_ambiguous",
-                                    "source": EXPLICIT_AMBIGUOUS_SOURCE,
-                                    "source_word_id": None,
-                                    "reason": (
-                                        "partial_versification_requires_segment_selection:"
-                                        "token verse participates in a verified partial mapping"
-                                    ),
-                                }
-                            )
-                            counts["explicit_ambiguous"] = (
-                                counts.get("explicit_ambiguous", 0) + 1
-                            )
+                            if direct_key in verified_segmented_tokens:
+                                # A token verse that participates in a verified
+                                # partial/edition segmented mapping cannot also be
+                                # a full identity target for the same reference
+                                # number.
+                                all_rows.append(
+                                    {
+                                        "book": book,
+                                        "token_chapter": chapter,
+                                        "token_verse": verse,
+                                        "token_part": "",
+                                        "english_book": book,
+                                        "english_chapter": chapter,
+                                        "english_verse": verse,
+                                        "english_part": "",
+                                        "mapping_type": "partial",
+                                        "relationship": "ambiguous",
+                                        "mapping_origin": "explicit_ambiguous",
+                                        "source": EXPLICIT_AMBIGUOUS_SOURCE,
+                                        "source_word_id": None,
+                                        "reason": (
+                                            "partial_versification_requires_segment_selection:"
+                                            "token verse participates in a verified partial mapping"
+                                        ),
+                                    }
+                                )
+                                counts["explicit_ambiguous"] = (
+                                    counts.get("explicit_ambiguous", 0) + 1
+                                )
+                            else:
+                                # The same-numbered source token participates in
+                                # a full verified mapping to another English
+                                # reference (for example Nehemiah 7:68 -> KJV
+                                # 7:69), so this English reference has no
+                                # equivalent source token.
+                                reason = (
+                                    "edition_gap:"
+                                    "source_token_at_reference_maps_to_other_english_verse"
+                                )
+                                all_rows.append(
+                                    {
+                                        "book": book,
+                                        "token_chapter": chapter,
+                                        "token_verse": verse,
+                                        "token_part": "",
+                                        "english_book": book,
+                                        "english_chapter": chapter,
+                                        "english_verse": verse,
+                                        "english_part": "",
+                                        "mapping_type": "none",
+                                        "relationship": "no_equivalent",
+                                        "mapping_origin": "explicit_no_equivalent",
+                                        "source": EXPLICIT_NO_EQUIVALENT_SOURCE,
+                                        "source_word_id": None,
+                                        "reason": reason,
+                                    }
+                                )
+                                counts["explicit_no_equivalent"] += 1
                             continue
                         all_rows.append(
                             {

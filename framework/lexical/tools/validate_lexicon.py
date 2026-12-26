@@ -460,6 +460,19 @@ def _validate_verse_map(connection: sqlite3.Connection) -> dict[str, Any]:
                     AND vw.chapter = vm.token_chapter
                     AND vw.verse = vm.token_verse
               )
+              AND NOT EXISTS (
+                  SELECT 1 FROM verse_map AS other
+                  WHERE other.book = vm.book
+                    AND other.token_chapter = vm.token_chapter
+                    AND other.token_verse = vm.token_verse
+                    AND other.relationship NOT IN (
+                        'no_equivalent', 'token_only', 'ambiguous'
+                    )
+                    AND (
+                        other.english_chapter <> vm.english_chapter
+                        OR other.english_verse <> vm.english_verse
+                    )
+              )
             """
         ).fetchone()[0]
     )

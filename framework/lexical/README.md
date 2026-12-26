@@ -23,8 +23,10 @@ The pinned production inputs are:
 - OSHB `morphhb` (`wlc/*.xml` Hebrew/Aramaic tokens and `VerseMap.xml`, CC BY 4.0)
 - MorphGNT SBLGNT (`*-morphgnt.txt`, morphology CC BY-SA 3.0; SBLGNT text under
   the SBLGNT EULA)
-- MACULA Greek SBLGNT (`lowfat/*.xml`; only the `strong` attribute and token
-  reference/position are imported, CC BY 4.0)
+- MACULA Greek SBLGNT (`lowfat/*.xml`; the `strong`/`lemma` mapping fields and
+  surface-form compatibility evidence at each token reference/position are
+  used, with no MACULA glosses, senses, semantic domains, or SBLGNT text
+  imported; CC BY 4.0)
 
 The generated database is packaged as
 `framework/lexical/database/lexicon.sqlite.gz` and committed with its
@@ -79,9 +81,12 @@ optional `resolution_reason`:
 `form-<sha1>` source word ID and preserves representative token provenance.
 
 `python -m framework.lexical.tools.import_verse_map` imports the OSHB WLC/KJV
-exception verse map into `verse_map`. Runtime falls back to identity when no
-exception row exists. English Psalm 51:1 resolves to token Psalm 51:3; English
-Joel 2:28 and Malachi 4:1 resolve to tokens Joel 3:1 and Malachi 3:19.
+exception verse map into `verse_map` and records all KJV/ASV English
+references, including explicit partial, split, merged, ambiguous, no-equivalent,
+and token-only rows. Runtime prefers verified/edition mappings and never
+derives silent identity when an explicit mapping exists. English Psalm 51:1
+resolves to token Psalm 51:3 as an explicit merged mapping; English Joel 2:28
+and Malachi 4:1 resolve to tokens Joel 3:1 and Malachi 3:19.
 
 ## Validate and report
 

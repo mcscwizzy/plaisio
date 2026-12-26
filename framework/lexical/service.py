@@ -9,8 +9,14 @@ import gzip
 import shutil
 import sqlite3
 import tempfile
+import threading
 from pathlib import Path
 from typing import Any, Iterable
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - non-POSIX fallback
+    fcntl = None  # type: ignore[assignment]
 
 from .models import LexicalEntry
 from .repository import LexicalRepository
@@ -21,6 +27,126 @@ DEFAULT_LEXICAL_DATABASE_PATH = str(Path(__file__).resolve().parent / "database"
 PACKAGED_LEXICAL_DATABASE_ARCHIVE_PATH = Path(f"{DEFAULT_LEXICAL_DATABASE_PATH}.gz")
 _STRONGS_RE = re.compile(r"\b(?P<value>[HG]\s*0*\d{1,5}[A-Za-z]?)\b", re.IGNORECASE)
 LOGGER = logging.getLogger(__name__)
+_REQUIRED_RUNTIME_TABLES = frozenset(
+    {
+        "lexical_entries",
+        "lexical_sources",
+        "word_forms",
+        "verse_words",
+        "verse_map",
+        "lexical_metadata",
+        "lexical_mapping_classifications",
+        "lexical_coverage_gaps",
+    }
+)
+_EXTRACTION_LOCK = threading.Lock()
+_VERIFIED_RUNTIME_DATABASES: set[tuple[str, int, int]] = set()
+_VERIFIED_RUNTIME_LOCK = threading.Lock()
+
+
+def _runtime_database_is_usable(path: Path) -> bool:
+    """Verify an existing runtime database without trusting only its header."""
+
+    try:
+        stat = path.stat()
+        verification_key = (str(path), int(stat.st_mtime_ns), int(stat.st_size))
+        with _VERIFIED_RUNTIME_LOCK:
+            if verification_key in _VERIFIED_RUNTIME_DATABASES:
+                return True
+        connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        try:
+            version = int(connection.execute("PRAGMA user_version").fetchone()[0])
+            if version < SCHEMA_VERSION:
+                return False
+            tables = {
+                str(row[0])
+                for row in connection.execute(
+                    "SELECT name FROM sqlite_master WHERE type = 'table'"
+                ).fetchall()
+            }
+            if not _REQUIRED_RUNTIME_TABLES.issubset(tables):
+                return False
+            integrity = str(
+                connection.execute("PRAGMA integrity_check").fetchone()[0]
+            )
+            if integrity != "ok":
+                return False
+        finally:
+            connection.close()
+        with _VERIFIED_RUNTIME_LOCK:
+            _VERIFIED_RUNTIME_DATABASES.add(verification_key)
+        return True
+    except (sqlite3.Error, OSError, TypeError, ValueError):
+        return False
+
+
+def _remove_stale_extraction_temps(runtime_dir: Path) -> None:
+    """Remove orphan temp files left by an interrupted earlier extraction."""
+
+    for candidate in runtime_dir.glob(".lexicon.*.sqlite"):
+        if not candidate.is_file():
+            continue
+        try:
+            candidate.unlink()
+        except FileNotFoundError:
+            continue
+        except OSError:
+            LOGGER.warning("Could not remove stale lexical extraction file %s", candidate)
+
+
+def _materialize_lexical_database(
+    archive_path: Path,
+    runtime_dir: Path,
+    runtime_path: Path,
+) -> Path:
+    """Extract, verify, and atomically replace the runtime database."""
+
+    runtime_dir.mkdir(parents=True, exist_ok=True)
+    lock_path = runtime_dir / f".{runtime_path.name}.lock"
+    lock_handle = None
+    temporary_path: str | None = None
+    try:
+        if fcntl is not None:
+            lock_handle = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+            fcntl.flock(lock_handle, fcntl.LOCK_EX)
+        if _runtime_database_is_usable(runtime_path):
+            return runtime_path
+        # Remove the stale/corrupt file first so the temporary extraction
+        # never overlaps the old and new databases in a 500 MB /tmp budget.
+        try:
+            runtime_path.unlink()
+        except FileNotFoundError:
+            pass
+        _remove_stale_extraction_temps(runtime_dir)
+        with tempfile.NamedTemporaryFile(
+            mode="wb", prefix=".lexicon.", suffix=".sqlite", dir=runtime_dir, delete=False
+        ) as temporary:
+            temporary_path = temporary.name
+            with gzip.open(archive_path, "rb") as source:
+                shutil.copyfileobj(source, temporary)
+            temporary.flush()
+            os.fsync(temporary.fileno())
+        extracted_path = Path(temporary_path)
+        if not _runtime_database_is_usable(extracted_path):
+            raise ValueError(
+                f"Extracted lexical database failed integrity verification: {archive_path}"
+            )
+        os.replace(temporary_path, runtime_path)
+        temporary_path = None
+        return runtime_path
+    except Exception:
+        if temporary_path:
+            try:
+                Path(temporary_path).unlink()
+            except FileNotFoundError:
+                pass
+        raise
+    finally:
+        if lock_handle is not None:
+            try:
+                fcntl.flock(lock_handle, fcntl.LOCK_UN)
+            finally:
+                os.close(lock_handle)
 
 
 def bundled_lexical_database_path() -> Path:
@@ -43,47 +169,13 @@ def bundled_lexical_database_path() -> Path:
         os.environ.get("BHF_DATA_DIR")
         or ("/tmp/bhf-data" if os.environ.get("VERCEL") else ".bhf-data")
     )
-    runtime_dir.mkdir(parents=True, exist_ok=True)
     runtime_path = runtime_dir / packaged_path.name
-    if runtime_path.is_file():
-        try:
-            connection = sqlite3.connect(f"file:{runtime_path}?mode=ro", uri=True)
-            try:
-                version = int(connection.execute("PRAGMA user_version").fetchone()[0])
-            finally:
-                connection.close()
-        except (sqlite3.Error, OSError, TypeError, ValueError):
-            version = 0
-        if version >= SCHEMA_VERSION:
+    if _runtime_database_is_usable(runtime_path):
+        return runtime_path
+    with _EXTRACTION_LOCK:
+        if _runtime_database_is_usable(runtime_path):
             return runtime_path
-        # Rematerialize stale files (for example a v2/v3 database left in a
-        # reused serverless /tmp directory) by replacing them atomically.
-        # Remove the stale file first so the temporary extraction never
-        # overlaps the old and new databases in a 500 MB /tmp budget.
-        try:
-            runtime_path.unlink()
-        except FileNotFoundError:
-            pass
-
-    temporary_path: str | None = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            mode="wb", prefix=".lexicon.", suffix=".sqlite", dir=runtime_dir, delete=False
-        ) as temporary:
-            temporary_path = temporary.name
-            with gzip.open(archive_path, "rb") as source:
-                shutil.copyfileobj(source, temporary)
-            temporary.flush()
-            os.fsync(temporary.fileno())
-        os.replace(temporary_path, runtime_path)
-    except Exception:
-        if temporary_path:
-            try:
-                Path(temporary_path).unlink()
-            except FileNotFoundError:
-                pass
-        raise
-    return runtime_path
+        return _materialize_lexical_database(archive_path, runtime_dir, runtime_path)
 
 
 def lexical_database_build_command(database_path: str | Path = DEFAULT_LEXICAL_DATABASE_PATH) -> str:

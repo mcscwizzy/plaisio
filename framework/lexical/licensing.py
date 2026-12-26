@@ -57,13 +57,15 @@ DATASET_ATTRIBUTION = "\n".join(
 DATASET_CHANGES = (
     "Changes: converted XML/TSV sources into SQLite tables; normalized script "
     "and identity columns; derived word_forms; added verified verse_map "
-    "relationships including partial and explicit no-equivalent rows; added "
+    "relationships including partial, explicit ambiguous, same-reference "
+    "no-equivalent edition gaps, and token-only rows; added "
     "Greek lemma compatibility classifications and explicit source_gap rows for "
     "incompatible MACULA Strong's assignments; added coverage-gap records for "
     "edition differences such as John 7:53-8:11. SBLGNT surface text, "
     "morphology, and lemmatization are imported from MorphGNT; MACULA supplies "
-    "lemma-to-Strong's mapping fields only, with no MACULA glosses, senses, or "
-    "semantic domains."
+    "the strong/lemma mapping fields and surface-form compatibility evidence "
+    "for token references, with no MACULA glosses, senses, semantic domains, "
+    "or SBLGNT text."
 )
 
 DATASET_REDISTRIBUTION_STATUS = (
