@@ -96,6 +96,13 @@ class WordStudyService:
 
         try:
             translation_id, translation_text = _translation_context(passage)
+            if str(passage.get("original_language") or "").strip().lower() in {
+                "1",
+                "true",
+                "yes",
+                "on",
+            }:
+                translation_text = None
             occurrence = self._resolve_occurrence(book, chapter, verse, passage, query=query)
             if isinstance(occurrence, _UnavailableResolution):
                 return _unavailable(
@@ -236,7 +243,17 @@ class WordStudyService:
         | _AmbiguousOccurrenceResolution
         | None
     ):
-        resolution = self._resolve_reference_mapping(book, chapter, verse)
+        original_language = str(passage.get("original_language") or "").strip().lower() in {
+            "1",
+            "true",
+            "yes",
+            "on",
+        }
+        resolution = (
+            _SingleResolution(book, chapter, verse)
+            if original_language
+            else self._resolve_reference_mapping(book, chapter, verse)
+        )
         if isinstance(resolution, _UnavailableResolution):
             return resolution
         if isinstance(resolution, _AmbiguousMappingResolution):
@@ -300,7 +317,7 @@ class WordStudyService:
             or query
             or ""
         ).strip()
-        if selected:
+        if selected and not original_language:
             exact = self._exact_token_matches(verse_words, selected)
             if len(exact) == 1:
                 return exact[0]
@@ -852,6 +869,7 @@ class WordStudyService:
             return occurrence
         data = occurrence.to_dict()
         data["gloss"] = gloss
+        data["short_definition"] = _first_entry_attr(entries, "definition")
         data["strongs_number"] = strongs
         data["transliteration"] = transliteration
         return WordOccurrence(**{key: value for key, value in data.items() if key != "reference"})

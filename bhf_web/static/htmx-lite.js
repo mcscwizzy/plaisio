@@ -1384,7 +1384,12 @@ function initializeWorkspaceBridge() {
     savePassage: saveSelectedPassage,
     getSavedStudies: getSavedStudiesForSelection,
     syncAskSelection: syncAskFields,
+    openLexicon: openLexiconWorkspace,
+    openLexicalEntry,
+    openLexicalConcordance,
+    openTokenWordStudy,
   };
+  window.addEventListener("popstate", handleLexiconHistoryNavigation);
 }
 
 function activateAppSection(sectionId, options = {}) {
@@ -3396,6 +3401,213 @@ function activateWorkspaceTab(tabId) {
       detail: {tabId},
     }),
   );
+}
+
+function revealLexiconWorkspaceTab() {
+  const workspace = document.querySelector("[data-workspace-tabs]");
+  if (!workspace) return;
+  const tab = workspace.querySelector('#workspace-tab-lexicon, [data-workspace-tab="lexicon"]');
+  if (tab) {
+    tab.hidden = false;
+    tab.removeAttribute("aria-hidden");
+  }
+  const tabBar = workspace.querySelector("[data-workspace-tab-bar]");
+  if (tabBar) tabBar.hidden = false;
+}
+
+function showLexiconWorkspaceRoot() {
+  const root = document.querySelector("[data-lexicon-workspace-root]");
+  if (root) root.hidden = false;
+  const studyOutput = document.querySelector("[data-lexicon-study-output]");
+  if (studyOutput) {
+    studyOutput.hidden = true;
+    studyOutput.innerHTML = "";
+  }
+  return Boolean(root);
+}
+
+function openLexiconWorkspace() {
+  revealLexiconWorkspaceTab();
+  activateWorkspaceTab("lexicon");
+  if (isCompactViewport()) {
+    setWorkspaceDrawerOpen(true);
+  }
+  showLexiconWorkspaceRoot();
+  const workspace = window.BHFLexiconWorkspace;
+  if (workspace) {
+    workspace.init?.();
+    workspace.showWorkspace?.();
+  }
+  return true;
+}
+
+async function openLexicalEntry(language = "", strongs = "", entryId = "") {
+  openLexiconWorkspace();
+  const workspace = window.BHFLexiconWorkspace;
+  if (!workspace || typeof workspace.openEntry !== "function") return false;
+  await workspace.openEntry(
+    {entryId: entryId || "", language: language || "", strongs: strongs || ""},
+    {focusHeading: true},
+  );
+  return true;
+}
+
+async function openLexicalConcordance(language = "", strongs = "") {
+  openLexiconWorkspace();
+  const workspace = window.BHFLexiconWorkspace;
+  if (!workspace || typeof workspace.openConcordance !== "function") return false;
+  await workspace.openConcordance(
+    {language: language || "", strongs: strongs || "", page: 1, testament: "all", book: ""},
+    {focusHeading: true},
+  );
+  return true;
+}
+
+function currentReaderHistorySnapshot() {
+  const selection = window.BHFStudySelection?.getState?.();
+  if (currentChapter && currentChapter.book) {
+    const matchesChapter = selection
+      && String(selection.book || "").toLowerCase() === String(currentChapter.book).toLowerCase()
+      && Number(selection.chapter) === Number(currentChapter.chapter);
+    return {
+      book: currentChapter.book,
+      chapter: Number(currentChapter.chapter),
+      verse: matchesChapter && selection.startVerse ? Number(selection.startVerse) : null,
+    };
+  }
+  if (selection && selection.book && selection.chapter) {
+    return {
+      book: selection.book,
+      chapter: Number(selection.chapter),
+      verse: selection.startVerse ? Number(selection.startVerse) : null,
+    };
+  }
+  return null;
+}
+
+async function withSuppressedLexiconCompanionHistory(callback) {
+  const previous = Number(window.__bhfLexiconOccurrenceNavigation || 0);
+  window.__bhfLexiconOccurrenceNavigation = previous + 1;
+  try {
+    return await callback();
+  } finally {
+    window.__bhfLexiconOccurrenceNavigation = previous;
+  }
+}
+
+function tokenHistoryPayload(occurrence = {}, tokenBook, tokenChapter, tokenVerse) {
+  return {
+    book: tokenBook,
+    chapter: tokenChapter,
+    verse: tokenVerse,
+    token_book: tokenBook,
+    token_chapter: tokenChapter,
+    token_verse: tokenVerse,
+    word_position: Number(occurrence.word_position || occurrence.position || 0) || "",
+    language: String(occurrence.language || "").toLowerCase(),
+    surface_form: occurrence.surface_form || "",
+    lemma: occurrence.lemma || "",
+    strongs_number: occurrence.strongs_number || "",
+    transliteration: occurrence.transliteration || "",
+    reference: occurrence.reference || `${tokenBook} ${tokenChapter}:${tokenVerse}`,
+  };
+}
+
+async function handleLexiconHistoryNavigation(event) {
+  const state = event?.state?.bhfLexiconNavigation;
+  const reader = state?.reader;
+  if (!reader || !reader.book || !reader.chapter) return;
+  await withSuppressedLexiconCompanionHistory(async () => {
+    const verse = reader.verse ? Number(reader.verse) : null;
+    await navigateToPassage(reader.book, Number(reader.chapter), verse, verse);
+  });
+  const occurrence = state.occurrence;
+  if (occurrence && occurrence.token_book && occurrence.token_chapter && occurrence.token_verse) {
+    const tokenOccurrence = {
+      ...occurrence,
+      token_book: occurrence.token_book,
+      token_chapter: Number(occurrence.token_chapter),
+      token_verse: Number(occurrence.token_verse),
+      book: occurrence.token_book,
+      chapter: Number(occurrence.token_chapter),
+      verse: Number(occurrence.token_verse),
+    };
+    await requestTokenWordStudy(tokenOccurrence, {});
+  }
+}
+
+async function requestTokenWordStudy(occurrence = {}, options = {}) {
+  const tokenBook = occurrence.token_book || occurrence.book || "";
+  const tokenChapter = Number(occurrence.token_chapter || occurrence.chapter || 0) || "";
+  const tokenVerse = Number(occurrence.token_verse || occurrence.verse || 0) || "";
+  if (!tokenBook || !tokenChapter || !tokenVerse) return false;
+  const tokenReference = occurrence.reference || `${tokenBook} ${tokenChapter}:${tokenVerse}`;
+  const pickerOnly = options.pickerOnly === true;
+  const studyAction = {
+    type: "word_study",
+    book: tokenBook,
+    chapter: tokenChapter,
+    verseStart: tokenVerse,
+    verseEnd: tokenVerse,
+    tokenBook,
+    tokenChapter,
+    tokenVerse,
+    originalLanguage: true,
+    wordPosition: pickerOnly ? "" : (occurrence.word_position || ""),
+    language: pickerOnly ? "" : String(occurrence.language || "").toLowerCase(),
+    surfaceForm: pickerOnly ? "" : (occurrence.surface_form || ""),
+    lemma: pickerOnly ? "" : (occurrence.lemma || ""),
+    strongsNumber: pickerOnly ? "" : (occurrence.strongs_number || ""),
+    selectedText: "",
+    sourceTranslation: translationSelectOptionLabel(
+      selectedTranslationId(),
+      installedTranslationIds(),
+    ),
+    reference: tokenReference,
+  };
+  await requestDeterministicStudyAction(studyAction);
+  return true;
+}
+
+async function openTokenWordStudy(occurrence = {}, options = {}) {
+  const tokenBook = occurrence.token_book || occurrence.book || "";
+  const tokenChapter = Number(occurrence.token_chapter || occurrence.chapter || 0) || "";
+  const tokenVerse = Number(occurrence.token_verse || occurrence.verse || 0) || "";
+  if (!tokenBook || !tokenChapter || !tokenVerse) return false;
+  const page = options.navigateTo;
+  if (page && page.book && page.chapter && page.verse) {
+    const previous = currentReaderHistorySnapshot();
+    await withSuppressedLexiconCompanionHistory(async () => {
+      await navigateToPassage(page.book, page.chapter, page.verse, page.verse);
+    });
+    try {
+      window.history.replaceState(
+        {
+          ...(window.history.state || {}),
+          bhfLexiconNavigation: {reader: previous},
+        },
+        "",
+        window.location.href,
+      );
+      window.history.pushState(
+        {
+          bhfLexiconNavigation: {
+            reader: {
+              book: page.book,
+              chapter: Number(page.chapter),
+              verse: Number(page.verse),
+            },
+            occurrence: tokenHistoryPayload(occurrence, tokenBook, tokenChapter, tokenVerse),
+          },
+        },
+        "",
+        window.location.href,
+      );
+    } catch (_error) {
+      /* history may be unavailable in restricted contexts */
+    }
+  }
+  return await requestTokenWordStudy(occurrence, options);
 }
 
 function setWorkspaceDrawerOpen(open) {
@@ -5649,9 +5861,15 @@ async function requestDeterministicStudyAction(studyAction, options = {}) {
   setFormValue("deterministic_fact_packet", "");
   setMapContextValue("");
 
-  const answerPanel = document.querySelector(
-    isWordStudy ? "#lexicon-panel" : "#answer-panel",
-  );
+  if (isWordStudy) {
+    const lexiconWorkspaceRoot = document.querySelector("[data-lexicon-workspace-root]");
+    if (lexiconWorkspaceRoot) lexiconWorkspaceRoot.hidden = true;
+    const studyOutput = document.querySelector("[data-lexicon-study-output]");
+    if (studyOutput) studyOutput.hidden = false;
+  }
+  const answerPanel = isWordStudy
+    ? (document.querySelector("#lexicon-panel [data-lexicon-study-output]") || document.querySelector("#lexicon-panel"))
+    : document.querySelector("#answer-panel");
   const statusPanel = document.querySelector("#status-panel");
   activeLiveAnswerPanel = answerPanel;
   latestDeterministicStudyResult = null;
@@ -5730,6 +5948,13 @@ async function requestDeterministicStudyAction(studyAction, options = {}) {
 }
 
 function deterministicStudyPayload(studyAction) {
+  const sourceTranslation = studyAction.sourceTranslation || selectedTranslationId();
+  const deviceLocalSource = Boolean(
+    !studyAction.originalLanguage
+    && isDeviceLocalTranslation(String(sourceTranslation || "").toLowerCase()),
+  );
+  // Device-local imported translations stay on this device. Never send their
+  // verse text, selected word, or question text to deterministic study routes.
   return {
     action: studyAction.type,
     book: studyAction.book,
@@ -5737,15 +5962,24 @@ function deterministicStudyPayload(studyAction) {
     verse_start: studyAction.verseStart,
     verse_end: studyAction.verseEnd,
     selected_verses: studyAction.selectedVerses || [],
-    selected_text: studyAction.selectedText || "",
-    source_translation:
-      studyAction.sourceTranslation || selectedTranslationId(),
+    selected_text: deviceLocalSource ? "" : (studyAction.selectedText || ""),
+    source_translation: sourceTranslation,
     word_position: studyAction.wordPosition || "",
-    surface_form: studyAction.surfaceForm || "",
-    lemma: studyAction.lemma || "",
+    surface_form: deviceLocalSource ? "" : (studyAction.surfaceForm || ""),
+    lemma: deviceLocalSource ? "" : (studyAction.lemma || ""),
     language: studyAction.language || "",
     strongs_number: studyAction.strongsNumber || "",
-    query: document.querySelector('.ask-form [name="question"]')?.value || "",
+    query: deviceLocalSource
+      ? ""
+      : (document.querySelector('.ask-form [name="question"]')?.value || ""),
+    ...(studyAction.originalLanguage === true || studyAction.tokenBook
+      ? {
+          original_language: true,
+          token_book: studyAction.tokenBook || studyAction.book || "",
+          token_chapter: studyAction.tokenChapter || studyAction.chapter || "",
+          token_verse: studyAction.tokenVerse || studyAction.verseStart || "",
+        }
+      : {}),
   };
 }
 
@@ -5991,6 +6225,7 @@ function renderWordStudyResult(result, options = {}) {
         </div>
         <div class="answer-actions">
           ${options.showWordStudyBack ? `<button type="button" class="secondary word-study-back" data-word-study-back>Back to word list</button>` : ""}
+          <button type="button" class="secondary" data-lexicon-show-search data-testid="lexicon-show-search">Lexicon search</button>
           <button type="button" class="secondary answer-save" data-deterministic-save>Save Study</button>
         </div>
       </header>
@@ -6001,12 +6236,16 @@ function renderWordStudyResult(result, options = {}) {
 }
 
 function renderWordStudyComplete(study) {
+  const language = String(study.language || "").toLowerCase();
+  const languageLabel = wordStudyLanguageLabel(language);
+  const wordAttrs = wordStudyLanguageAttributes(language);
   const facts = [
-    ["Original Word", study.surface_form],
-    ["Lemma", study.lemma],
-    ["Transliteration", study.transliteration],
-    ["Strong's", study.strongs_number],
-    ["Morphology", wordStudyMorphologySummary(study)],
+    ["Original Word", study.surface_form, wordAttrs],
+    ["Lemma", study.lemma, wordAttrs],
+    ["Transliteration", study.transliteration, ""],
+    ["Language", languageLabel, ""],
+    ["Strong's", study.strongs_number, ""],
+    ["Morphology", wordStudyMorphologySummary(study), ""],
   ].filter(([, value]) => value);
   const range = Array.isArray(study.lexical_range)
     ? study.lexical_range.filter(Boolean).slice(0, 8)
@@ -6017,27 +6256,89 @@ function renderWordStudyComplete(study) {
   const sources = Array.isArray(study.sources)
     ? study.sources.filter(Boolean)
     : [];
+  const entries = Array.isArray(study.lexical_entries)
+    ? study.lexical_entries.filter(Boolean)
+    : [];
+  const primaryEntry = entries[0] || {};
+  const entryDefinition = String(primaryEntry.definition || primaryEntry.glosses?.[0] || "").trim();
+  const strongs = study.strongs_number || primaryEntry.strongs_number || "";
+  const entryLanguage = primaryEntry.language || language;
+  const entryId = primaryEntry.source_entry_id || primaryEntry.id || "";
+  const entryActions = strongs && entryLanguage
+    ? `<div class="word-study-entry-actions">
+        <button type="button" class="secondary" data-open-lexical-entry data-lexicon-language="${escapeHtml(entryLanguage)}" data-lexicon-strongs="${escapeHtml(strongs)}" data-lexicon-entry-id="${escapeHtml(entryId)}" data-testid="word-study-open-entry">Open lexical entry</button>
+        <button type="button" class="secondary" data-open-lexicon-concordance data-lexicon-language="${escapeHtml(entryLanguage)}" data-lexicon-strongs="${escapeHtml(strongs)}" data-testid="word-study-open-concordance">View concordance</button>
+      </div>`
+    : "";
   return `
     <section class="word-study-reader">
       ${renderWordStudyTranslation(study)}
       <div class="word-study-facts">
         ${facts
           .map(
-            ([label, value]) => `
+            ([label, value, attrs]) => `
           <div class="word-study-fact">
             <span>${escapeHtml(label)}</span>
-            <strong>${escapeHtml(value)}</strong>
+            <strong${attrs || ""}>${escapeHtml(value)}</strong>
           </div>
         `,
           )
           .join("")}
       </div>
+      ${entryActions}
+      ${entryDefinition ? `<section class="word-study-definition"><h3>Source Definition</h3><p>${escapeHtml(entryDefinition)}</p></section>` : ""}
       ${range.length ? `<section><h3>Meaning Range</h3><ul>${range.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul></section>` : ""}
       ${context.length ? `<section><h3>Contextual Information</h3><ul>${context.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul></section>` : ""}
       ${sources.length ? `<section><h3>Sources</h3><ul>${sources.map((source) => `<li>${escapeHtml(wordStudySourceLabel(source))}</li>`).join("")}</ul></section>` : ""}
     </section>
     ${renderWordStudyScholar(study)}
   `;
+}
+
+function wordStudyLanguageLabel(language) {
+  const normalized = String(language || "").toLowerCase();
+  if (normalized === "hebrew") return "Hebrew";
+  if (normalized === "aramaic") return "Aramaic";
+  if (normalized === "greek") return "Greek";
+  return normalized ? normalized.charAt(0).toUpperCase() + normalized.slice(1) : "";
+}
+
+function wordStudyResolutionStatusLabel(word) {
+  const status = String(word.resolution_status || "").toLowerCase();
+  if (status === "resolved") return "Verified lexical identity";
+  if (status === "prefix_or_particle") return "Prefix or particle — no Strong's entry";
+  if (status === "source_gap") {
+    const reason = word.resolution_reason ? ` (${String(word.resolution_reason).replaceAll("_", " ")})` : "";
+    return `Source gap — unresolved${reason}`;
+  }
+  return status ? status.replaceAll("_", " ") : "Resolution status not recorded";
+}
+
+function wordStudyTokenMorphology(word) {
+  const morphology = word.morphology && typeof word.morphology === "object" ? word.morphology : {};
+  const keys = [
+    "part_of_speech", "stem", "conjugation", "tense", "voice", "mood",
+    "person", "gender", "number", "case", "state", "noun_type",
+  ];
+  const parts = keys
+    .map((key) => morphology[key])
+    .filter(Boolean)
+    .map((value) => String(value).replaceAll("_", " "));
+  const suffixes = Array.isArray(morphology.suffixes) ? morphology.suffixes : [];
+  const suffixParts = suffixes
+    .map((suffix) => {
+      if (!suffix || typeof suffix !== "object") return "";
+      const bits = [
+        suffix.person, suffix.gender, suffix.number, suffix.part_of_speech,
+        suffix.conjugation, suffix.particle_type, suffix.suffix_type,
+      ]
+        .filter(Boolean)
+        .map((value) => String(value).replaceAll("_", " "));
+      return bits.length ? `suffix: ${bits.join(" ")}` : "";
+    })
+    .filter(Boolean);
+  const combined = parts.concat(suffixParts);
+  return combined.length ? combined.join(", ") : String(word.morphology_code || "");
 }
 
 function renderWordStudyAmbiguity(study) {
@@ -6048,19 +6349,48 @@ function renderWordStudyAmbiguity(study) {
     <section class="word-study-reader">
       ${renderWordStudyTranslation(study)}
       <h3>${escapeHtml(study.message || "Multiple possible original-language words found.")}</h3>
-      <p class="word-study-order-note">Words are listed in the original text’s reading order. A translation may use a different order or several English words for one original-language word.</p>
+      <p class="word-study-order-note">Words are listed in the original text’s reading order. A translation may use a different order or several English words for one original-language word. Select a specific original-language token; PLAISIO does not infer a token from English word position.</p>
       <ol class="word-study-choice-list">
         ${ambiguities
-          .map(
-            (word) => `
+          .map((word) => {
+            const language = String(word.language || "");
+            const morphology = wordStudyTokenMorphology(word);
+            const statusLabel = wordStudyResolutionStatusLabel(word);
+            const isSourceGap = String(word.resolution_status || "").toLowerCase() === "source_gap";
+            const strongs = isSourceGap ? "" : String(word.strongs_number || "");
+            const tokenReference = word.book && word.chapter && word.verse
+              ? `${word.book} ${word.chapter}:${word.verse}`
+              : "";
+            const meta = [
+              tokenReference,
+              word.transliteration ? `Transliteration: ${word.transliteration}` : "",
+              word.lemma ? `Lemma: ${word.lemma}` : "",
+              strongs ? `Strong's: ${strongs}` : "",
+              word.position ? `Word position: ${word.position}` : "",
+            ].filter(Boolean).join(" · ");
+            const conciseDefinition = String(word.short_definition || word.gloss || "").trim();
+            const clippedDefinition = conciseDefinition.length > 180
+              ? `${conciseDefinition.slice(0, 177)}…`
+              : conciseDefinition;
+            const actions = strongs && language
+              ? `<div class="word-study-token-actions">
+                  <button type="button" class="secondary" data-open-lexical-entry data-lexicon-language="${escapeHtml(language)}" data-lexicon-strongs="${escapeHtml(strongs)}" data-testid="word-study-token-open-entry">Open lexical entry</button>
+                  <button type="button" class="secondary" data-open-lexicon-concordance data-lexicon-language="${escapeHtml(language)}" data-lexicon-strongs="${escapeHtml(strongs)}" data-testid="word-study-token-open-concordance">Concordance</button>
+                </div>`
+              : "";
+            return `
           <li>
-            <button type="button" class="word-study-choice" data-word-study-position="${escapeHtml(word.position || "")}" data-word-study-language="${escapeHtml(word.language || "")}" data-word-study-surface="${escapeHtml(word.surface_form || "")}" data-word-study-lemma="${escapeHtml(word.lemma || "")}" data-word-study-strongs="${escapeHtml(word.strongs_number || "")}">
-              <strong class="word-study-source-word"${wordStudyLanguageAttributes(word.language)}>${escapeHtml(word.surface_form || word.lemma || "word")}</strong>
-              <span>${escapeHtml([word.gloss, word.lemma, word.strongs_number, word.position ? `position ${word.position}` : ""].filter(Boolean).join(" - "))}</span>
+            <button type="button" class="word-study-choice" data-word-study-position="${escapeHtml(word.position || "")}" data-word-study-book="${escapeHtml(word.book || "")}" data-word-study-chapter="${escapeHtml(word.chapter || "")}" data-word-study-verse="${escapeHtml(word.verse || "")}" data-word-study-language="${escapeHtml(language)}" data-word-study-surface="${escapeHtml(word.surface_form || "")}" data-word-study-lemma="${escapeHtml(word.lemma || "")}" data-word-study-strongs="${escapeHtml(strongs)}" data-testid="word-study-token-choice">
+              <strong class="word-study-source-word"${wordStudyLanguageAttributes(language)}>${escapeHtml(word.surface_form || word.lemma || "word")}</strong>
+              ${meta ? `<span class="word-study-token-meta">${escapeHtml(meta)}</span>` : ""}
+              ${morphology ? `<span class="word-study-token-morphology">${escapeHtml(morphology)}</span>` : ""}
+              ${clippedDefinition ? `<span class="word-study-token-gloss">${escapeHtml(clippedDefinition)}</span>` : ""}
+              <span class="word-study-token-status" data-resolution-status="${escapeHtml(word.resolution_status || "")}">${escapeHtml(statusLabel)}</span>
             </button>
+            ${actions}
           </li>
-        `,
-          )
+        `;
+          })
           .join("")}
       </ol>
     </section>
@@ -6240,6 +6570,36 @@ function renderDeterministicSection(section) {
 function wireDeterministicStudyControls(answerPanel, result, studyAction) {
   wireWordStudyChoiceControls(answerPanel, studyAction);
   wireWordStudyBackControl(answerPanel);
+  answerPanel
+    .querySelector("[data-lexicon-show-search]")
+    ?.addEventListener("click", () => {
+      document.querySelector("[data-lexicon-workspace-root]")?.removeAttribute("hidden");
+      const studyOutput = document.querySelector("[data-lexicon-study-output]");
+      if (studyOutput) studyOutput.hidden = true;
+      window.BHFLexiconWorkspace?.showWorkspace?.();
+      window.BHFLexiconWorkspace?.focusSearch?.();
+    });
+  answerPanel
+    .querySelectorAll("[data-open-lexical-entry]")
+    .forEach((button) => {
+      button.addEventListener("click", () => {
+        void window.BHFStudyActions?.openLexicalEntry?.(
+          button.dataset.lexiconLanguage || "",
+          button.dataset.lexiconStrongs || "",
+          button.dataset.lexiconEntryId || "",
+        );
+      });
+    });
+  answerPanel
+    .querySelectorAll("[data-open-lexicon-concordance]")
+    .forEach((button) => {
+      button.addEventListener("click", () => {
+        void window.BHFStudyActions?.openLexicalConcordance?.(
+          button.dataset.lexiconLanguage || "",
+          button.dataset.lexiconStrongs || "",
+        );
+      });
+    });
   answerPanel.querySelectorAll("[data-archaeology-media-image]").forEach((image) => {
     const markFailed = () => {
       image.hidden = true;
@@ -6309,11 +6669,18 @@ function wireWordStudyChoiceControls(answerPanel, studyAction) {
           lemma: button.dataset.wordStudyLemma || "",
           strongsNumber: button.dataset.wordStudyStrongs || "",
         };
+        const tokenBook = button.dataset.wordStudyBook || studyAction.tokenBook || studyAction.book || "";
+        const tokenChapter = Number(button.dataset.wordStudyChapter || studyAction.tokenChapter || studyAction.chapter || 0) || "";
+        const tokenVerse = Number(button.dataset.wordStudyVerse || studyAction.tokenVerse || studyAction.verseStart || 0) || "";
         const nextAction = {
           ...studyAction,
           type: "word_study",
           ...selectedWord,
           selectedWord,
+          tokenBook,
+          tokenChapter,
+          tokenVerse,
+          originalLanguage: Boolean(tokenBook && tokenChapter && tokenVerse),
         };
         applyStudyActionContext(nextAction);
         await requestDeterministicStudyAction(nextAction, {fromWordStudyChoice: true});

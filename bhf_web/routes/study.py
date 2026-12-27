@@ -127,6 +127,12 @@ def register_study_routes(
                 "lemma": payload.get("lemma") or payload.get("selected_lemma"),
                 "language": payload.get("language") or payload.get("source_language"),
                 "surface_form": payload.get("surface_form") or payload.get("selected_surface_form"),
+                "original_language": payload.get("original_language")
+                or payload.get("token_reference_mode")
+                or payload.get("original_language_reference"),
+                "token_book": payload.get("token_book") or payload.get("original_book"),
+                "token_chapter": payload.get("token_chapter") or payload.get("original_chapter"),
+                "token_verse": payload.get("token_verse") or payload.get("original_verse"),
             }
             result = router.execute(
                 str(action or ""),

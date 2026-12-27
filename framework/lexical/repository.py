@@ -522,6 +522,12 @@ class LexicalRepository:
         return {str(row["key"]): str(row["value"]) for row in rows}
 
     @property
+    def connection(self) -> sqlite3.Connection:
+        """Expose the read-only thread-local connection for bounded queries."""
+
+        return self._connection
+
+    @property
     def _connection(self) -> sqlite3.Connection:
         holder = getattr(self._local, "connection_holder", None)
         if holder is None:

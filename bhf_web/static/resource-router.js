@@ -1896,7 +1896,7 @@
       if (inExplorer) heading.dataset.narrativePrimary = "true";
       const intro = document.createElement("p");
       intro.className = "companion-detail-intro";
-      intro.textContent = "Open existing research libraries and passage tools. Word Study remains in the reader Lexicon workflow; Compare Translations remains in the passage action row.";
+      intro.textContent = "Open existing research libraries and passage tools. Word Study opens the original-language Lexicon workflow; Compare Translations remains in the passage action row.";
       body.append(heading, intro);
 
       if (inExplorer) {
@@ -1941,6 +1941,7 @@
       const passageHeading = document.createElement("h4");
       passageHeading.textContent = "Passage tools";
       passage.append(passageHeading);
+      passage.append(researchResourceButton("Open Word Study", "word_study"));
       passage.append(researchResourceButton("Open Cross References", "cross_references"));
       passage.append(researchResourceButton("Open Timeline", "timeline"));
       passage.append(researchResourceButton("Archaeology for this Passage", "archaeology"));

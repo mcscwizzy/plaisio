@@ -49,6 +49,7 @@ class WordOccurrence(Serializable):
     source: str | None = None
     source_word_id: str | None = None
     gloss: str | None = None
+    short_definition: str | None = None
     strongs_source: str | None = None
     resolution_status: str | None = None
     resolution_reason: str | None = None

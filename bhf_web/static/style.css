@@ -6,6 +6,7 @@
 @import url("./styles/companion.css?v=20261224phase6f1");
 @import url("./styles/discoveries.css?v=20261219brand1");
 @import url("./styles/reader.css?v=20261225reader2");
+@import url("./styles/lexicon.css?v=20261226lx3");
 
 .ai-setup-dialog {
   width: min(680px, calc(100vw - 32px));
