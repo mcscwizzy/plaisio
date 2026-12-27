@@ -14,11 +14,16 @@ discovery, or private translation storage.
 > rebuilt packaged archive and independently built Docker seed now produce the
 > exact same logical SHA-256
 > (`83d9fedead281f3f4942389f18ef4e2bb1388ac718192b95cba9acd612d094a4`) across all
-> tables. The branch remains a draft PR to `preview`; LX3 was not started, and
-> the hosted Vercel preview remains protected by Vercel Authentication and
-> could not be probed without authorized Vercel access. See the
-> **Final LX2 acceptance checkpoint (2026-12-26)** section below; earlier
-> review and remediation sections are retained as historical record.
+> tables. The branch remains open as PR #131 to `preview`; LX3 was not started.
+> The remaining hosted Vercel acceptance checks were completed on 2026-12-26
+> with the authenticated Vercel CLI against deployment
+> `dpl_7L2ZdwwVVi5dfBympnsb8wRoJf9K` (commit `e50da98f`): hosted lexical
+> initialization, cold-start/warm timings, and Hebrew, Aramaic, and Greek Word
+> Study all passed, and PR #131 was marked ready for review for merge into
+> `preview`. Vercel Authentication stayed enabled. See the **Hosted Vercel
+> acceptance checks (2026-12-26)** and **Final LX2 acceptance checkpoint
+> (2026-12-26)** sections below; earlier review and remediation sections are
+> retained as historical record.
 
 ## Implementation summary
 
@@ -1018,14 +1023,92 @@ GitHub checks for the final checkpoint commit are reported on draft PR #131;
 possible hosted preview verification remains blocked as described in the
 limitations below. Vercel deployment protection was not disabled or weakened.
 
+## Hosted Vercel acceptance checks (2026-12-26)
+
+The remaining hosted Vercel acceptance checks were run against the ready
+Preview deployment for PR #131 with the authenticated Vercel CLI
+(`vercel@69.10.0`, account `mcscwizzy`). Deployment protection was not
+disabled or weakened, no credentials were printed or committed, no other
+worktree was changed, and nothing was merged or promoted to `master`.
+
+### Deployment identity
+
+| Field | Value |
+| --- | --- |
+| Project | `biblical-hermeneutics-framework` (`prj_15SaSVJykrPDrncFg6jehwGzr3j9`) |
+| Deployment | `dpl_7L2ZdwwVVi5dfBympnsb8wRoJf9K` |
+| URL | `https://biblical-hermeneutics-framework-bvh3kitf3-mcscwizzys-projects.vercel.app` |
+| Branch / commit | `feature/lexicon-v1-readiness` / `e50da98f8fac909153b12c77e542a831a4b5017c` |
+| Target / status | `preview` / Ready |
+| Function | FastAPI (`bhf_web/app.py`), Python 3.12, `iad1`, 2048 MB, `maxDuration` 60 s, bundle 127,391,895 bytes |
+| Build config | `vercel.json` includes `framework/lexical/**` |
+
+### Protection and access notes
+
+- Vercel Authentication (`ssoProtection`: `all_except_custom_domains`) stayed
+  enabled. Anonymous requests remain protected.
+- Requests used `vercel curl`, which automatically added one project
+  `automation-bypass` Deployment Protection bypass secret. The secret value
+  was not printed, saved in the repository, or committed. Revoke it in the
+  Vercel project settings if it is not wanted.
+- `/api/lexicon/diagnostics` returned HTTP 404 `{"error":"not_found"}` in the
+  Vercel production runtime, which is the designed production guard
+  (`BHF_ALLOW_PRODUCTION_DIAGNOSTICS` is not set on the preview). This guard
+  was not bypassed.
+
+### Hosted lexical initialization and timing
+
+The first cold-start request initializes the packaged lexical archive into
+`/tmp` and verifies it before use (app construction calls
+`_default_word_study_service()` → `bundled_lexical_database_path()`). Observed
+timings are curl `time_total` values in seconds:
+
+| Check | HTTP | Result | Time (s) |
+| --- | ---: | --- | ---: |
+| `GET /api/health` (initial) | 200 | `{"status":"ok","service":"bhf-web"}` | 4.315 |
+| `GET /api/lexicon/diagnostics` (cold instance) | 404 | `{"error":"not_found"}` (expected guard) | 6.885 |
+| First `POST /api/study/actions` Hebrew Word Study | 200 | complete, H1254 | 1.239 |
+| `POST /api/study/actions` Hebrew (cold instance) | 200 | complete, H1254 | 8.247 |
+| `POST /api/study/actions` Hebrew (warm) | 200 | complete, H1254 | 0.542 |
+| `POST /api/study/actions` Hebrew (warm) | 200 | complete, H1254 | 0.542 |
+| `POST /api/study/actions` Aramaic (warm) | 200 | complete, H4430 | 0.230 |
+| `POST /api/study/actions` Greek (warm) | 200 | complete, G3056 | 0.323 |
+
+Cold starts on fresh instances took 4.3–8.2 s including lexical archive
+extraction and integrity verification; warm Word Study requests took
+0.23–0.54 s. All requests completed within the 60 s `maxDuration`. No request
+returned a server error or timeout.
+
+### Hebrew, Aramaic, and Greek Word Study results
+
+All three requests used `POST /api/study/actions` with `action=word_study` and
+returned HTTP 200, `status=complete`, and no error:
+
+| Language | Passage / word | Surface | Strong's | Lemma | Morphology | Lexical result |
+| --- | --- | --- | --- | --- | --- | --- |
+| Hebrew | Genesis 1:1 word 2 | `בָּרָ֣א` | H1254 | `בָּרָא` (`bârâʼ`) | `HVqp3ms` (verb, Qal perfect, 3ms) | 1 entry, definition present, sources OSHB + Open Scriptures Hebrew Lexicon |
+| Aramaic | Daniel 2:4 word 5 | `מַלְכָּ/א֙` | H4430 | `מֶלֶךְ` (`melek`) | `ANcmsd/Td` (noun common masculine singular determined) | 1 entry, definition present, sources OSHB + Open Scriptures Hebrew Lexicon |
+| Greek | John 1:1 word 5 | `λόγος` | G3056 | `λόγος` (`lógos`) | `N-NSM` (noun nominative singular masculine) | 1 entry, definition present, sources MorphGNT SBLGNT + Open Scriptures Greek Lexicon |
+
+Each response included guardrails, 5 representative occurrences, and source
+attribution. The hosted lexical database initialized correctly and served
+Hebrew, Aramaic, and Greek Word Study queries without errors.
+
+### PR state
+
+The hosted acceptance checks passed. Draft PR #131 was marked ready for review
+after this update. The PR targets `preview` and is ready to merge into
+`preview`; no merge occurred and nothing was promoted to `master` or
+production.
+
 ## Remaining limitations and external checks
 
-1. **Hosted Vercel runtime verification**: the preview deployment is Ready, but
-   Vercel Authentication blocks anonymous requests (`302`/`401`). Hosted
-   lexical database initialization and cold-start timings remain unverified
-   until an authorized Vercel session, bypass token, or unprotected preview is
-   available. Local archive extraction, memory, `/tmp` headroom, function
-   bundle size, and Vercel-mode tests are verified.
+1. **Hosted Vercel runtime verification**: completed on 2026-12-26 for preview
+   deployment `dpl_7L2ZdwwVVi5dfBympnsb8wRoJf9K` (commit `e50da98f`): hosted
+   lexical initialization, cold-start/warm timings, and Hebrew/Aramaic/Greek
+   Word Study passed. Production deployment remains unexercised. The preview
+   stays protected by Vercel Authentication, and the CLI-added automation
+   bypass secret should be revoked if it is not wanted.
 2. **Docker reproducibility**: resolved for logical data parity. The final
    image build (`bhf-lx2-acceptance:final`) and packaged archive now match on
    logical SHA-256, all logical tables, the dataset identity stamp, strict
