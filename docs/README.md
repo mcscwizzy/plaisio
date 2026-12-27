@@ -97,6 +97,10 @@ PLAISIO, BHF, and CKL.
 - [LX2 lexical data integrity report](lexicon-v1-lx2-report.md) — implemented
   Aramaic classification, Greek Strong's mapping, word forms, provenance,
   normalization, coverage results, remaining blockers, and LX3 scope.
+- [LX3 search, concordance, and Word Study report](lexicon-v1-lx3-report.md) —
+  deterministic lexical search, lexicon workspace, entry detail, paginated
+  concordance, discoverable original-language Word Study, and acceptance
+  evidence.
 - [Data retention](bhf-data-retention.md) — what is source data, runtime
   output, and historical evidence.
 
