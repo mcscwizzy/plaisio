@@ -1297,6 +1297,100 @@ body.translation-selector-open {
   justify-content: flex-end;
 }
 
+.translation-import-section {
+  display: grid;
+  gap: 10px;
+}
+
+.translation-import-section h3 {
+  margin: 0;
+  color: var(--page-muted);
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0;
+  text-transform: uppercase;
+}
+
+.translation-import-section + .translation-import-section {
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.translation-github-source {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.translation-github-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  color: var(--page-text);
+}
+
+.translation-github-source a {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.translation-github-list {
+  max-height: 300px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.translation-github-entry {
+  align-items: start;
+}
+
+.translation-github-meta {
+  font-weight: 700;
+}
+
+.translation-github-edition,
+.translation-github-copyright,
+.translation-github-reason {
+  overflow-wrap: anywhere;
+}
+
+.translation-github-status-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.translation-github-status {
+  margin: 0;
+  color: var(--page-muted);
+  font-size: 0.84rem;
+  line-height: 1.35;
+}
+
+.translation-github-status[hidden] {
+  display: none;
+}
+
+.translation-github-status[data-tone="error"] {
+  color: var(--danger-text);
+  font-weight: 700;
+}
+
+.translation-github-status[data-tone="success"] {
+  color: var(--accent-text);
+  font-weight: 700;
+}
+
+.translation-github-footer {
+  margin: 0;
+  color: var(--page-muted);
+  font-size: 0.8rem;
+}
+
 .translation-license-indicator {
   display: inline-flex;
   align-items: center;
@@ -2572,6 +2666,15 @@ html[data-theme="dark"] .map-panel-body {
 
   .translation-selector-entry-actions {
     justify-content: flex-start;
+  }
+
+  .translation-github-list {
+    max-height: 240px;
+  }
+
+  .translation-github-status-row {
+    align-items: flex-start;
+    flex-wrap: wrap;
   }
 
   .study-panel {
