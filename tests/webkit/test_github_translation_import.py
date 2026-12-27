@@ -80,9 +80,17 @@ def test_webkit_github_translation_import_and_offline_reading(webkit_base_url):
             bsb_button = dialog.locator(
                 '[data-github-translation-id="bsb"] button[data-github-translation-import="bsb"]'
             )
+            csb_entry = dialog.locator('[data-github-translation-id="csb"]')
+            csb_button = csb_entry.locator('button[data-github-translation-import="csb"]')
+            assert csb_button.is_visible()
+            assert csb_button.text_content() == "Import"
+            assert csb_button.is_disabled()
+            assert csb_entry.locator("[data-github-translation-unverified]").count() == 0
+            assert "Unverified" not in csb_entry.text_content()
             assert bsb_button.is_disabled()
             dialog.locator("[data-github-import-confirm]").check()
             assert bsb_button.is_enabled()
+            assert csb_button.is_enabled()
             bsb_button.click()
             page.wait_for_function(
                 "() => document.querySelector('[data-github-import-status]')?.textContent?.includes('was imported and is available')"

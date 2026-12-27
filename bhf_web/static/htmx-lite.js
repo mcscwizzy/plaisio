@@ -4971,6 +4971,8 @@ function parseDeviceTranslationXml(
           import_token: provenance.import_token || "",
           attribution: provenance.attribution,
           copyright: provenance.copyright,
+          import_eligibility: provenance.import_eligibility || "",
+          eligibility_reason: provenance.eligibility_reason || "",
           imported_at: provenance.imported_at,
         }
       : {}),
@@ -4996,6 +4998,8 @@ function parseDeviceTranslationXml(
             source_filename: provenance.source_filename,
             source_revision: provenance.source_revision,
             import_token: provenance.import_token || "",
+            import_eligibility: provenance.import_eligibility || "",
+            eligibility_reason: provenance.eligibility_reason || "",
             imported_at: provenance.imported_at,
           }
         : {}),
@@ -5546,12 +5550,6 @@ function renderGithubTranslationEntry(entry, {installed, confirmed}) {
     copyright.textContent = entry.copyright;
     main.appendChild(copyright);
   }
-  if (entry.import_eligibility !== "eligible") {
-    const reason = document.createElement("p");
-    reason.className = "translation-github-reason";
-    reason.textContent = `Direct import is not enabled for this source. ${entry.eligibility_reason || "License status has not been verified."}`;
-    main.appendChild(reason);
-  }
   const sourceRow = document.createElement("p");
   sourceRow.className = "translation-license-actions";
   const link = document.createElement("a");
@@ -5571,21 +5569,17 @@ function renderGithubTranslationEntry(entry, {installed, confirmed}) {
     installedBadge.dataset.githubTranslationInstalled = entry.id;
     installedBadge.textContent = "Installed";
     controls.appendChild(installedBadge);
-  } else if (state.eligible) {
+  } else if (state.canImport) {
     const importButton = document.createElement("button");
     importButton.type = "button";
     importButton.className = "secondary";
     importButton.dataset.githubTranslationImport = entry.id;
     importButton.textContent = "Import";
     importButton.disabled = !confirmed;
-    importButton.title = "Download this public-domain source from GitHub and store it on this device.";
+    importButton.title = state.eligible
+      ? "Download this public-domain source from GitHub and store it on this device."
+      : "Download this third-party source from GitHub and store it on this device. Confirm you have the right to use it.";
     controls.appendChild(importButton);
-  } else {
-    const status = document.createElement("span");
-    status.className = "translation-license-indicator";
-    status.dataset.githubTranslationUnverified = entry.id;
-    status.textContent = "Unverified";
-    controls.appendChild(status);
   }
   row.appendChild(controls);
   return row;
@@ -5759,9 +5753,6 @@ async function importGithubTranslation(translationId) {
       throw new Error("Choose a translation from the GitHub catalog.");
     }
     module.validateCatalogEntry(entry);
-    if (entry.import_eligibility !== "eligible") {
-      throw new Error("Direct import is not enabled for this source.");
-    }
     const offlineDb = window.BHFOfflineDB;
     if (
       !offlineDb

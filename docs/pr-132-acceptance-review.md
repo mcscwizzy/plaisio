@@ -4,6 +4,12 @@ Date: 2026-12-26
 Branch: `feature/third-party-translation-import`
 Target: `preview` (not merged or promoted to `master`)
 
+> Post-merge update: the importer now shows an **Import** button for every
+> pinned catalog source after the lawful-use acknowledgment. Unverified
+> sources keep their `unverified` licensing metadata and are not presented as
+> officially licensed. The PR #132 evidence below records the state reviewed
+> at merge.
+
 ## Scope Reviewed
 
 The review covered the metadata-only English catalog, the GitHub import dialog,

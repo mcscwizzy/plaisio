@@ -184,7 +184,7 @@ test("service worker precache contains the hardened shell modules and no private
   worker.listeners.get("install")({ waitUntil: (promise) => { installPromise = promise; } });
   await installPromise;
 
-  assert.equal(CURRENT_CACHE_VERSION, "v81");
+  assert.equal(CURRENT_CACHE_VERSION, "v82");
   assert.ok(CURRENT_SHELL_CACHE.length > 0);
   assert.ok(CURRENT_STATIC_CACHE.length > 0);
   assert.match(workerSource, /"\/static\/theme-init\.js"/);
@@ -200,7 +200,7 @@ test("service worker precache contains the hardened shell modules and no private
 
 test("research shell assets use refreshed cache keys so stale Safari and PWA caches cannot keep old research UI", () => {
   for (const asset of [
-    "/static/style.css?v=20261226lx3final1",
+    "/static/style.css?v=20261226lx3final2",
     "/static/styles/lexicon.css?v=20261226lx3final1",
     "/static/lexicon-workspace.js?v=20261226lx3final1",
     "/static/styles/companion.css?v=20261224phase6f1",
@@ -231,7 +231,7 @@ test("research shell assets use refreshed cache keys so stale Safari and PWA cac
     "style.css is missing the refreshed companion stylesheet key",
   );
   const shellVersions = {
-    "/style.css": "20261226lx3final1",
+    "/style.css": "20261226lx3final2",
     "/htmx-search.js": "20261225reader2",
     "/companion-history.js": "20261224safari1",
     "/narrative-explorer.js": "20261225researchcat1",

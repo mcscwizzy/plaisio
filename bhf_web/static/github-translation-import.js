@@ -176,10 +176,8 @@
       id,
       installed,
       eligible,
-      canImport: Boolean(eligible && !installed),
-      statusLabel: installed
-        ? "Installed"
-        : (eligible ? "Import available" : "Unverified source"),
+      canImport: Boolean(id && !installed),
+      statusLabel: installed ? "Installed" : "Import",
     };
   }
 
@@ -281,6 +279,7 @@
       attribution: String(entry.attribution || ""),
       copyright: String(entry.copyright || ""),
       import_eligibility: String(entry.import_eligibility),
+      eligibility_reason: String(entry.eligibility_reason || ""),
       imported_at: String(importedAt || new Date().toISOString()),
     };
   }

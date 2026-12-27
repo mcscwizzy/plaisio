@@ -19,13 +19,15 @@ translations are immediately available in the reader; other translations must
 be installed or imported first.
 
 - Only ASV and KJV are stored or served by the PLAISIO server.
-- Copyrighted translations remain visible as license-required entries and do
-  not expose a download button unless an authorized provider is configured.
+- Copyrighted translations in the managed catalog remain license-required
+  entries and are not downloaded through PLAISIO servers.
 - A public GitHub repository does not by itself prove that a translation is
   legally redistributable.
 - Users may privately import lawfully obtained XML files for personal offline
-  use on their own device. The browser parses the XML; the file is not uploaded
-  to PLAISIO and is not available to another browser or user.
+  use on their own device. In the GitHub import section, each listed source
+  has an **Import** button that downloads directly from GitHub after the
+  lawful-use acknowledgment. The browser parses the XML; the file is not
+  uploaded to PLAISIO and is not available to another browser or user.
 
 ## Import Bible Dialog
 
@@ -62,10 +64,12 @@ repository. The section shows:
 - A searchable, scrollable list of English translations. Each entry shows the
   abbreviation, display name, "Source: GitHub · Third-party resource", its
   copyright or attribution metadata where available, and either an **Import**
-  button or its installed state.
+  button or its installed state. Unverified sources show an **Import** button
+  too, and their licensing status stays internal metadata.
 - The footer: "Imported translations are stored on this device only."
 
 Import buttons stay disabled until the lawful-use confirmation is checked.
+PLAISIO does not present unverified sources as officially licensed.
 
 ## GitHub Catalog and Eligibility
 
@@ -87,18 +91,23 @@ The repository has no license file. Its README says to use the files at your
 own discretion, but that general statement does not establish permission to
 copy or redistribute copyrighted translations.
 
-Only sources whose intended use is verified as public domain in their own
-source metadata have direct import enabled:
+The catalog keeps internal licensing metadata for every entry:
 
-- ASV and KJV are eligible, but both are already bundled with PLAISIO, so they
-  show an installed state instead of an import button.
-- Berean Standard Bible (BSB), Darby Bible (1890), Tyndale–Matthew Bible
-  (1537, Tyndale and Coverdale texts), and Young's Literal Translation (1898)
-  can be imported directly.
+- `import_eligibility: "eligible"` marks sources verified as public domain in
+  their own source metadata. ASV and KJV are eligible, but both are already
+  bundled with PLAISIO, so they show an installed state. Berean Standard Bible
+  (BSB), Darby Bible (1890), Tyndale–Matthew Bible (1537, Tyndale and Coverdale
+  texts), and Young's Literal Translation (1898) show an **Import** button.
+- `import_eligibility: "unverified"` marks sources whose license or
+  redistribution permission has not been established. These entries also show
+  an **Import** button. Selecting it downloads the pinned XML only after the
+  user confirms the lawful-use acknowledgment, and stores the unverified
+  status with the imported record.
 
-All other English entries, including copyrighted translations, remain visible
-with source information but have no download action. PLAISIO does not assume
-that public availability on GitHub grants redistribution permission.
+PLAISIO does not present unverified sources as officially licensed or public
+domain. The source copyright and attribution metadata stays visible and is
+stored with the imported record. PLAISIO does not assume that public
+availability on GitHub grants redistribution permission.
 
 The pinned source files were checked against their published text and external
 public-domain evidence, not only XML metadata. The Darby source file contains
@@ -111,20 +120,20 @@ file is the Matthew Bible, a composite of Tyndale and Coverdale texts. See the
 ## Direct GitHub Import Flow
 
 When the user acknowledges the lawful-use confirmation and selects **Import**
-for an eligible translation:
+for any listed translation:
 
 1. The browser downloads the pinned XML file directly from
    `raw.githubusercontent.com`. PLAISIO does not use a backend proxy.
 2. The dialog shows download progress and then validation and save status.
 3. The browser validates the download before storing it: HTTP status, download
    size limit (25 MB), download timeout (120 seconds), well-formed XML,
-   readable books and verses, and expected book and verse counts from the
-   catalog.
+   readable books and verses, and expected book and verse counts where the
+   catalog defines them.
 4. The existing device-local XML import pipeline normalizes the dataset.
 5. The normalized dataset is stored in the browser's IndexedDB. Source
    attribution and provenance are stored with it: repository URL, pinned source
-   URL, source file name, source revision, copyright, attribution, and import
-   time.
+   URL, source file name, source revision, copyright, attribution, internal
+   import eligibility status, and import time.
 6. The translation is added to the available translations list, selected for
    the reader, and announced to the app.
 7. The dialog shows a clear success or failure message.
@@ -214,9 +223,11 @@ contain no readable books and verses are rejected before storage.
 
 PLAISIO does not maintain third-party translation repositories. A downloaded
 translation is third-party content even when it is public domain. Imported
-records keep their source URL, revision, copyright, and attribution metadata so
-the reader can identify them as device-local third-party resources rather than
-officially distributed or supported PLAISIO translations.
+records keep their source URL, revision, copyright, attribution, and internal
+import eligibility metadata so the reader can identify them as device-local
+third-party resources rather than officially distributed or supported PLAISIO
+translations. PLAISIO does not present unverified sources as officially
+licensed.
 
 For protected imports, PLAISIO shows a private-use notice and keeps the imported
 file local to the current device. Removing the browser app or clearing site data
