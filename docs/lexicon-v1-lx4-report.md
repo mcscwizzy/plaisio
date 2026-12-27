@@ -307,7 +307,28 @@ and mobile width without overflow.
 
 ## 10. Hosted Vercel verification
 
-PENDING_HOSTED_VERIFICATION
+Verified on 2026-12-27 against the protected Vercel preview deployment for the
+LX4 runtime commit `cf1d4839` on `feature/lexicon-v1-readiness`, using the
+authenticated Vercel CLI (`mcscwizzy`, Vercel CLI 69.10.0) and `vercel curl`
+automatic protection bypass. Deployment protection was **not** disabled.
+
+- Deployment: `https://biblical-hermeneutics-framework-jyekbbp0s-mcscwizzys-projects.vercel.app`
+  (project `biblical-hermeneutics-framework`, target `preview`, status Ready).
+- `vercel inspect` confirmed Ready status; `vercel curl /api/lexicon/verse-tokens?book=Genesis&chapter=1&verse=1`
+  returned HTTP 200 with `cache-control: public, max-age=300`, seven verified
+  Genesis 1:1 tokens (H7225 with source renderings including “beginning”, H1254
+  with “create”), `verified_edition_mappings: []`, and the translation-
+  independent alignment note.
+- Hosted GET with sentinel query parameters (`selected_text`, `translation_text`)
+  did not echo the sentinel. Hosted POST to the token endpoint returned HTTP
+  405. Hosted `John 7:53` returned `edition_gap`, zero tokens, and an explicit
+  notice.
+- Hosted `/` shell contains `lexicon-alignment.js?v=20261227lx4`,
+  `htmx-lite.js?v=20261227lx4`, and `style.css?v=20261227lx4`; hosted `/sw.js`
+  contains `CACHE_VERSION = "v83"`, `lexicon-alignment.js?v=20261227lx4`, and
+  `study-companion.js?v=20261227lx4`.
+- A docs-only report follow-up commit may follow this runtime commit; it does
+  not change the verified runtime behavior.
 
 ## 11. Known limitations
 
