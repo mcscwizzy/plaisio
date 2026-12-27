@@ -50,6 +50,9 @@ BASE_CONNECT_SRC_ORIGINS = (
     "https://graph.microsoft.com",
     "https://api.apple-cloudkit.com",
     "https://cdn.apple-cloudkit.com",
+    # User-initiated direct XML downloads for the third-party GitHub translation
+    # import feature. PLAISIO never proxies these requests through its servers.
+    "https://raw.githubusercontent.com",
 )
 
 
