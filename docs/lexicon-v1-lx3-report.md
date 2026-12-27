@@ -5,13 +5,51 @@
 **Pull request:** #131 (target `preview`)
 **LX2 completed checkpoint:** `a8b21cb6`
 **LX3 implementation commit:** `2a80bd78`
-**Status:** LX3 implementation complete and ready for acceptance review; PR remains a draft and was not merged into `preview` or promoted to `master`.
+**Final preview integration commit:** `3c3f7788`
+**Status:** LX3 final integration and acceptance checkpoint complete; PR #131 is ready for review and was not merged into `preview` or promoted to `master`.
 
 > This report records LX3 evidence separately from LX2. The LX2 data,
 > provenance, versification, and integrity work remains the completed
 > baseline; LX3 adds deterministic search, the Lexicon workspace, paginated
 > concordance, entry details, and discoverable original-language Word Study.
 > No LX4–LX6 work was started.
+
+## Final integration checkpoint (2026-12-26)
+
+- Merged the latest `origin/preview` (including PR #132 and PR #133) into
+  `feature/lexicon-v1-readiness`. The only template conflict was
+  `bhf_web/templates/index.html`; it was resolved to keep
+  `github-translation-import.js`, `htmx-lite.js`, and `lexicon-workspace.js`,
+  with the translation importer and all LX2/LX3 behavior preserved. Merge and
+  integration commits: `91213891` and `3c3f7788`.
+- Reconciled shell versions: `20261226lx3final2` for `style.css` and
+  `htmx-lite.js`; `20261226lx3final1` for `styles/lexicon.css`,
+  `lexicon-workspace.js`, `resource-router.js`, and `study-companion.js`;
+  `20261226translations2` for `github-translation-import.js` and
+  `workspace.css`. Service-worker cache is `CACHE_VERSION = "v82"`
+  (`bhf-shell-v82` / `bhf-static-v82`), with matching template, CSS, manifest,
+  test, and documentation assertions.
+- Merged shared reader navigation and UI components retain the third-party
+  translation importer, every pinned GitHub catalog source remains importable,
+  and the `20261226lx3final2`/`v82` shell refreshes stale assets without
+  breaking existing PWA caches or personal data.
+- Added readable part-of-speech labels from the pinned Open Scriptures
+  HebrewLexicon `PartsOfSpeech.xml` revision
+  `21c9add13bc727d3a951361778e97e3ff7afd1ce` (for example `n-m` → Noun
+  Masculine, `n-f` → Noun Feminine, `n-pr-loc` → Proper Name Location). The
+  raw source code remains in the API payload and the UI `title` tooltip;
+  unknown codes stay unchanged.
+- Corrected device-local privacy handling: `deterministicStudyPayload` now
+  strips `selected_text`, `surface_form`, `lemma`, and `query` whenever the
+  source translation or the currently selected translation is device-local,
+  including original-language Word Study follow-up requests. Original-language
+  Word Study still returns `translation_text: null`.
+- Added browser coverage for Word Study and concordance with device-local
+  translations: a manual XML import flow and a GitHub-imported BSB flow in
+  Playwright Chromium, including token selection, privacy payload assertions,
+  and concordance navigation. Removed a machine-specific absolute path from
+  `docs/lexicon-v1-lx2-report.md` so the merged release-path sanitization test
+  passes.
 
 ## Architecture and API design
 
@@ -110,6 +148,9 @@ the existing deterministic Word Study action:
   associations, source gaps, attested forms, morphology, provenance, and
   concordance. CKL links render only for reviewed relationships returned by
   the service and open the canonical browser with `/?canonical=<id>`.
+- **Part-of-speech labels**: verified Open Scriptures HebrewLexicon codes are
+  shown as readable descriptions in search cards, the entry header, and the
+  grammar detail table; the raw code stays available in a source-code tooltip.
 - **Concordance**: paginated occurrences show biblical reference, surface
   form, lemma, Strong's number, token position, morphology when available,
   verified-identity badge, and reference mapping status. Testament/book filters
@@ -130,11 +171,12 @@ the existing deterministic Word Study action:
   original-language/English passage through LX2 `verse_map` evidence, open
   Word Study at that token, preserve the reader tab, selected translation,
   and browser back/forward history.
-- **Privacy**: `deterministicStudyPayload` detects device-local translations
-  and strips `selected_text`, `surface_form`, `lemma`, and `query` from study
-  requests unless original-language mode is active. Translation switching was
-  exercised with a device-local imported XML translation; private text was not
-  found in requests, logs, or telemetry (covered by tests).
+- **Privacy**: `deterministicStudyPayload` strips `selected_text`,
+  `surface_form`, `lemma`, and `query` whenever either the source translation
+  or the active selected translation is device-local, including original-language
+  Word Study follow-up requests. Translation switching and Word Study were
+  exercised with device-local XML and GitHub-imported translations; private
+  text was not found in requests, logs, or telemetry (covered by tests).
 
 ## Search and concordance semantics
 
@@ -204,41 +246,53 @@ disabled and no credentials were printed or stored). Timings are curl
 
 | Check | HTTP | Result | Time (s) |
 | --- | ---: | --- | ---: |
-| `GET /api/health` (initial cold instance) | 200 | `{"status":"ok","service":"bhf-web"}` | 7.078 |
-| `GET /` (cold instance observed later) | 200 | LX3 workspace markup and script present | 6.960 |
-| Search `H2617` (first) | 200 | 1 Hebrew result | 0.245 |
-| Search `hesed` | 200 | 2 results (H2617 + H2618 homograph) | 0.363 |
+| `GET /api/health` (initial cold instance) | 200 | `{"status":"ok","service":"bhf-web"}` | 7.498 |
+| `GET /` | 200 | Merged LX3 + importer assets present | 0.302 |
+| Search `H2617` (first) | 200 | 1 Hebrew result; `part_of_speech: "n-m"` | 0.259 |
+| Search `hesed` | 200 | 2 results (H2617 + H2618 homograph) | 0.324 |
 | Search `checed` | 200 | 2 results (H2617 + H2618 homograph) | 0.344 |
-| Search `λόγος` | 200 | 1 result | 0.244 |
-| Search `logos` | 200 | 1 result | 0.236 |
-| Entry H2617 (first) | 200 | Hebrew H2617 | 0.399 |
-| Entry G3056 | 200 | Greek G3056 | 0.345 |
-| Entry H4430 | 200 | Aramaic H4430 | 0.338 |
-| Concordance H2617 page 1 (first) | 200 | total 251; 25 rows on page | 0.307 |
-| Concordance G3056 page 1 | 200 | total 330; 25 rows on page | 0.303 |
-| Word Study Psalm 51:3 word 1 | 200 | complete, 1 lexical entry | 1.124 |
-| Word Study John 1:1 word 5 | 200 | complete, G3056 entry | 0.338 |
-| Word Study Daniel 2:4 word 5 | 200 | complete, H4430 entry | 0.182 |
+| Search `λόγος` | 200 | 1 result | 0.263 |
+| Search `logos` | 200 | 1 result | 0.241 |
+| Entry H2617 (first) | 200 | Hebrew H2617; `part_of_speech: "n-m"` | 0.394 |
+| Entry G3056 | 200 | Greek G3056 | 0.383 |
+| Entry H4430 | 200 | Aramaic H4430 | 0.351 |
+| Concordance H2617 page 1 (first) | 200 | total 251; 25 rows; page 1 of 11 | 0.346 |
+| Concordance H2617 Psalms page 1 | 200 | total 129; 25 rows; page 1 of 6 | 0.195 |
+| Concordance G3056 page 1 | 200 | total 330; 25 rows | 0.318 |
+| Word Study Psalm 51:3 word 1 | 200 | complete, H2603, 1 lexical entry | 1.193 |
+| Word Study John 1:1 word 5 | 200 | complete, G3056 entry | 0.340 |
+| Word Study Daniel 2:4 word 5 | 200 | complete, H4430 entry | 0.175 |
+| Word Study privacy request | 200 | private text absent; `translation_text` false | 0.599 |
 
 Warm repeats (8 requests each):
 
 | Endpoint | Median (s) | p95 (s) | Max (s) |
 | --- | ---: | ---: | ---: |
-| Search H2617 | 0.245 | 0.252 | 0.266 |
-| Entry H2617 | 0.352 | 0.374 | 0.393 |
-| Concordance H2617 page 1 | 0.325 | 0.355 | 0.642 |
+| Search H2617 | 0.244 | 0.256 | 0.256 |
+| Entry H2617 | 0.357 | 0.392 | 0.392 |
+| Concordance H2617 page 1 | 0.318 | 0.327 | 0.327 |
 
 Hosted checks also confirmed:
 
-- `GET /` included `data-lexicon-workspace-root`, the search input,
-  `data-lexicon-study-output`, and `lexicon-workspace.js`.
-- `/static/lexicon-workspace.js` (52,295 bytes) and
-  `/static/styles/lexicon.css` (13,879 bytes) returned HTTP 200.
-- `/api/lexicon/search?q=H2617` returned one Hebrew H2617 entry.
+- `GET /` included `style.css?v=20261226lx3final2`,
+  `htmx-lite.js?v=20261226lx3final2`,
+  `github-translation-import.js?v=20261226translations2`,
+  `lexicon-workspace.js?v=20261226lx3final1`,
+  `resource-router.js?v=20261226lx3final1`, and
+  `study-companion.js?v=20261226lx3final1`.
+- `/static/sw.js` returned `CACHE_VERSION = "v82"` and the matching versioned
+  shell and lexicon assets.
+- `/static/lexicon-workspace.js` (54,750 bytes) returned HTTP 200 and included
+  the verified `"n-m": "Noun Masculine"` mapping, `partOfSpeechLabel`, and
+  raw-code `title="Source code: ..."` rendering.
+- `/api/lexicon/search?q=H2617` returned one Hebrew H2617 entry with raw
+  `part_of_speech: "n-m"` (frontend maps it to the readable label).
 - `/api/lexicon/concordance?language=hebrew&strongs=H2617&book=Psalms&page=1&page_size=25`
   returned total 129, 25 occurrences, page 1 of 6.
 - Original-language Word Study returned `status=complete` with a lexical entry
   for Psalm 51:3 (Hebrew), John 1:1 (Greek), and Daniel 2:4 (Aramaic).
+- A privacy request with device-local source metadata returned no private text
+  and no `translation_text`.
 
 Cold starts on fresh instances took about 7 seconds including packaged
 lexical archive extraction and verification; warm API requests were roughly
@@ -305,41 +359,41 @@ Additional coverage verified by tests:
 
 | Check | Result |
 | --- | --- |
-| `python -m pytest -q tests/test_lexicon_lx3.py` | **27 passed** (final) |
-| `node --test tests/frontend/lexicon-workspace.test.js` | **10 passed** |
-| `node --test tests/frontend/*.test.js` | **323 passed** |
-| `python -m pytest -q tests/playwright/test_lexicon_lx3.py` | **9 passed** |
-| Playwright combined LX3 + study companion + reader-first + unified navigation | **12 passed** |
-| `python -m pytest -q tests/webkit/test_lexicon_lx3_webkit.py` | **1 passed** |
-| Full `tests/webkit` | **9 passed** |
-| Python lexical regressions (`test_lexical_engine`, `test_lexicon_lx2`, `test_lexicon_lx3`, `test_study_actions`) | **94 passed** (final regression run; LX3 file contributes 27) |
-| `tests/gui/test_workspace_panels.py` | **5 passed** |
-| `tests/gui/test_study_companion.py::test_word_study_choice_updates_and_restores_shared_selection` | **1 passed** |
-| `tests/gui/test_pwa_offline.py` | **3 passed** |
+| `python -m pytest -q tests/test_lexicon_lx3.py` | **27 passed** |
+| `node --test tests/frontend/lexicon-workspace.test.js` | **11 passed** |
+| `node --test tests/frontend/*.test.js` | **337 passed** |
+| `python -m pytest -q tests/playwright/test_lexicon_lx3.py` | **11 passed** (includes manual XML and GitHub-import device-local tests) |
+| Full Playwright Chromium (`tests/playwright`) | **25 passed** |
+| Full WebKit (`tests/webkit`) | **10 passed** |
+| Merged targeted Python suite (`test_web_app`, `test_github_translation_catalog`, lexical/LX2/LX3, `test_study_actions`, UI config, security, path sanitization, Vercel packaging/startup/CKL) | **225 passed, 55 skipped, 14 subtests passed** |
+| Full local non-GUI Python regression | **2978 passed, 64 skipped, 6024 subtests passed**; two failures found and fixed, rechecked with targeted 31 passed; 9 collection errors were from untracked local `data_sources/lexicons/macula-greek/test` missing `lxml` (not tracked, not in CI) |
+| Selected Selenium GUI suites (`test_workspace_panels`, `test_study_companion`, `test_pwa_offline`, `test_bible_reader_phase1`, `test_passage_navigation`) | **61 passed** |
 | `python tools/validate.py framework/` | **OK — 94 modules** |
-| Vercel packaging/startup/CKL tests (`test_vercel_packaging`, `test_vercel_startup`, `test_vercel_ckl_index`) | **21 passed** |
+| Scripture Trails `--validate` and `--check` | **OK — workspace valid** |
 | `git diff --check` | clean |
 
-The Selenium, PWA, framework, frontend, and packaging suites were run against
-the LX3 implementation; no Selenium test was retired, so the Playwright
-migration register was not changed.
+GitHub Actions checks on the final PR head are tracked in PR #131. The
+integration commit `3c3f7788` passed Validate, Scripture Trails, WebKit
+Safari/PWA, Vercel, and the merged local GUI coverage; the final documentation
+commit changes only acceptance documentation. No Selenium test was retired,
+so the Playwright migration register was not changed.
 
 ## Hosted verification identity
 
 | Field | Value |
 | --- | --- |
 | Vercel project | `biblical-hermeneutics-framework` |
-| Deployment | `dpl_Hsg3BAk5ZQoZUzmP9AbAgwxicyGx` |
-| URL | `https://biblical-hermeneutics-framework-e2pi53a0w-mcscwizzys-projects.vercel.app` |
-| Branch / commit | `feature/lexicon-v1-readiness` / `2a80bd78` |
+| Deployment | `dpl_3rAiCuNu8qG7haJ4fxTh8VnygGW3` |
+| URL | `https://biblical-hermeneutics-framework-n1m829u6m-mcscwizzys-projects.vercel.app` |
+| Branch / commit | `feature/lexicon-v1-readiness` / `3c3f7788` |
 | Target / status | `preview` / Ready |
 | Function | FastAPI (`bhf_web/app.py`), Python 3.12, `iad1`, `maxDuration` 60 s |
 | Protection | Vercel Authentication kept enabled; `vercel curl` supplied the CLI's protection bypass without printing or storing the secret |
 
 The deployment was created automatically by the push to the existing branch.
-Production was not exercised, merged, or promoted. A later documentation and
-screenshot commit may change the PR head without changing runtime code; the
-hosted checks above identify the implementation commit explicitly.
+Production was not exercised, merged, or promoted. The final acceptance report
+commit may change the PR head without changing runtime code; the hosted checks
+above identify the integrated runtime commit explicitly.
 
 ## Screenshots
 
@@ -371,6 +425,8 @@ Mobile (WebKit, 390 × 844):
   LX2 corpus; missing attributes are omitted rather than inferred.
 - Reviewed CKL word-study links appear only for records already present with
   an explicit reviewed lexical relationship; none were fabricated.
+- Readable part-of-speech labels map only verified Open Scriptures
+  HebrewLexicon codes; unknown source codes stay verbatim.
 
 ## Deferred work
 
