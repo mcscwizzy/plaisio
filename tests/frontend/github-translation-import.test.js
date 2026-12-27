@@ -110,7 +110,7 @@ test("catalog disclaimer, lawful-use confirmation, footer, and third-party label
   assert.equal(catalog.third_party_label, helper.THIRD_PARTY_SOURCE_LABEL);
 });
 
-test("only verified public-domain sources enable direct import", () => {
+test("catalog retains public-domain verification metadata for every source", () => {
   const eligible = catalog.translations
     .filter((entry) => entry.import_eligibility === "eligible")
     .map((entry) => entry.id)
@@ -124,6 +124,7 @@ test("only verified public-domain sources enable direct import", () => {
   for (const id of ["csb", "esv", "niv", "nasb", "lsb", "nlt", "nkjv", "nrsv", "tpt"]) {
     const entry = catalog.translations.find((item) => item.id === id);
     assert.equal(entry.import_eligibility, "unverified", id);
+    assert.ok(entry.eligibility_reason);
   }
   assert.ok(helper.validateCatalog(catalog));
 });
@@ -143,7 +144,7 @@ test("search filters translations by abbreviation, name, and edition", () => {
   assert.deepEqual(helper.filterCatalog(entries, "no such translation"), []);
 });
 
-test("entry state marks installed, eligible, and unverified translations correctly", () => {
+test("entry state offers Import for every uninstalled source and keeps verification metadata", () => {
   const bsb = catalog.translations.find((entry) => entry.id === "bsb");
   const csb = catalog.translations.find((entry) => entry.id === "csb");
   const asv = catalog.translations.find((entry) => entry.id === "asv");
@@ -153,13 +154,23 @@ test("entry state marks installed, eligible, and unverified translations correct
     installed: false,
     eligible: true,
     canImport: true,
-    statusLabel: "Import available",
+    statusLabel: "Import",
   });
-  assert.equal(helper.entryState(csb, new Set()).canImport, false);
-  assert.equal(helper.entryState(csb, new Set()).statusLabel, "Unverified source");
+  const csbState = helper.entryState(csb, new Set());
+  assert.equal(csbState.eligible, false);
+  assert.equal(csbState.canImport, true);
+  assert.equal(csbState.statusLabel, "Import");
+  assert.equal(helper.entryState(csb, new Set(["csb"])).installed, true);
+  assert.equal(helper.entryState(csb, new Set(["csb"])).canImport, false);
   assert.equal(helper.entryState(bsb, new Set(["bsb"])).installed, true);
   assert.equal(helper.entryState(bsb, new Set(["bsb"])).canImport, false);
   assert.equal(helper.entryState(asv, ["asv", "kjv"]).installed, true);
+  for (const entry of catalog.translations) {
+    if (["asv", "kjv"].includes(entry.id)) {
+      continue;
+    }
+    assert.equal(helper.entryState(entry, ["asv", "kjv"]).canImport, true, entry.id);
+  }
 });
 
 test("catalog validation rejects duplicate ids, unsafe URLs, and unpinned revisions", () => {
@@ -255,6 +266,7 @@ test("download helpers describe progress, limits, rate limits, and network failu
 
 test("provenance, duplicate handling, and dataset validation preserve source attribution", () => {
   const bsb = catalog.translations.find((entry) => entry.id === "bsb");
+  const csb = catalog.translations.find((entry) => entry.id === "csb");
   const provenance = helper.buildProvenance(bsb, "2026-12-26T00:00:00.000Z");
   assert.deepEqual(provenance, {
     provider: "github",
@@ -266,8 +278,13 @@ test("provenance, duplicate handling, and dataset validation preserve source att
     attribution: bsb.attribution,
     copyright: bsb.copyright,
     import_eligibility: "eligible",
+    eligibility_reason: bsb.eligibility_reason,
     imported_at: "2026-12-26T00:00:00.000Z",
   });
+  const unverifiedProvenance = helper.buildProvenance(csb, "2026-12-26T00:00:00.000Z");
+  assert.equal(unverifiedProvenance.import_eligibility, "unverified");
+  assert.equal(unverifiedProvenance.eligibility_reason, csb.eligibility_reason);
+  assert.equal(unverifiedProvenance.third_party, true);
 
   const duplicateRecord = {
     id: "bsb",
@@ -315,6 +332,10 @@ test("Import Bible dialog keeps the manual flow and adds the GitHub flow", () =>
   assert.equal(htmxSource.includes("data-github-import-search"), true);
   assert.equal(htmxSource.includes("data-github-import-list"), true);
   assert.equal(htmxSource.includes("data-github-translation-import"), true);
+  assert.equal(htmxSource.includes("importButton.textContent = \"Import\";"), true);
+  assert.equal(htmxSource.includes("Unverified source"), false);
+  assert.equal(htmxSource.includes("status.textContent = \"Unverified\";"), false);
+  assert.equal(htmxSource.includes("Direct import is not enabled"), false);
   assert.equal(htmxSource.includes("button.disabled = busy || !confirmed;"), true);
   assert.equal(htmxSource.includes("parseDeviceTranslationXml"), true);
   assert.equal(htmxSource.includes("offlineDb.cacheApiResponse(offlineDataUrl, payload)"), true);
@@ -330,10 +351,10 @@ test("Import Bible dialog keeps the manual flow and adds the GitHub flow", () =>
 
 test("shell loads the GitHub import helper and caches the catalog metadata", () => {
   const helperIndex = indexTemplate.indexOf(
-    "<script src=\"{{ static_asset('/github-translation-import.js') }}?v=20261226translations1\" defer></script>",
+    "<script src=\"{{ static_asset('/github-translation-import.js') }}?v=20261226translations2\" defer></script>",
   );
   const htmxIndex = indexTemplate.indexOf(
-    "<script src=\"{{ static_asset('/htmx-lite.js') }}?v=20261226translations1\" defer></script>",
+    "<script src=\"{{ static_asset('/htmx-lite.js') }}?v=20261226translations2\" defer></script>",
   );
   assert.ok(helperIndex > 0 && htmxIndex > 0 && helperIndex < htmxIndex);
   assert.equal(
