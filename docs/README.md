@@ -27,8 +27,10 @@ PLAISIO, BHF, and CKL.
   optional encrypted sync.
 - [Tyndale Open Study Notes](tyndale-study-notes.md) — active, separately
   attributed notes service and reader.
-- [Word study](word-study.md), [Maps and archaeology](archaeology.md), and
-  [Translation management](translations.md).
+- [Word study](word-study.md), [Maps and archaeology](archaeology.md),
+  [Translation management](translations.md),
+  [PR #132 acceptance review](pr-132-acceptance-review.md), and
+  [World English Bible integration proposal](world-english-bible-proposal.md).
 - [PLAISIO visual identity](brand/plaisio.md) — palette, application icons, and
   visual acceptance.
 - [Use BHF prompt profiles with Claude, ChatGPT, or Gemini](how-to-use/claude-chatgpt-gemini.md),

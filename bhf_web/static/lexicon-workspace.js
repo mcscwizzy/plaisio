@@ -52,6 +52,63 @@
     usage_notes: "Usage notes",
     definition: "Source definition",
   };
+  // Verified labels from the pinned Open Scriptures HebrewLexicon
+  // PartsOfSpeech.xml (revision 21c9add13bc727d3a951361778e97e3ff7afd1ce).
+  // Unknown codes stay as supplied by the source.
+  const PART_OF_SPEECH_LABELS = Object.freeze({
+    "a": "Adjective",
+    "a-f": "Adjective Feminine",
+    "a-gent": "Gentilic Adjective",
+    "a-m": "Adjective Masculine",
+    "adv": "Adverb",
+    "arbor": "Arbor",
+    "comm": "Common",
+    "conj": "Conjunction",
+    "cstr": "Construct",
+    "d": "Demonstrative Pronoun",
+    "da": "Definite Article",
+    "deae": "Deity",
+    "dei": "Deity",
+    "denom": "Denominative",
+    "div": "Divine",
+    "dp": "Demonstrative Particle",
+    "du": "Dual",
+    "enclitic part": "Enclitic Particle",
+    "epith": "Epithet",
+    "fl": "Flumen",
+    "flum": "Flumen",
+    "font": "Fountain",
+    "indef": "Indefinite",
+    "inj": "Interjection",
+    "i": "Interrogative Pronoun",
+    "mens": "Month",
+    "mont": "Mountain",
+    "np": "Negative Particle",
+    "n": "Noun",
+    "n-f": "Noun Feminine",
+    "n-m": "Noun Masculine",
+    "n-m-loc": "Noun Masculine Location",
+    "n-pr": "Proper Name",
+    "n-pr-f": "Proper Name Feminine",
+    "n-pr-loc": "Proper Name Location",
+    "n-pr-m": "Proper Name Masculine",
+    "p": "Personal Pronoun",
+    "pr": "Proper",
+    "prep": "Preposition",
+    "pron": "Pronoun",
+    "prt": "Particle",
+    "pt": "Participle",
+    "putei": "Well",
+    "r": "Relative Pronoun",
+    "rpt": "Relative Particle",
+    "rup": "Cliff",
+    "sg": "Singular",
+    "terr": "Territory",
+    "trib": "Tribe",
+    "urb": "City",
+    "v": "Verb",
+    "x": "Indefinite Pronoun",
+  });
   const MORPHOLOGY_KEYS = [
     "part_of_speech", "stem", "conjugation", "tense", "voice", "mood",
     "person", "gender", "number", "case", "state", "noun_type", "language_marker",
@@ -104,6 +161,18 @@
 
   function originalText(value, language, className = "original-language-text") {
     return `<span class="${className}"${languageAttributes(language)}>${escapeHtml(value || "")}</span>`;
+  }
+
+  function partOfSpeechLabel(value) {
+    const raw = String(value == null ? "" : value).trim();
+    if (!raw) return "";
+    const whole = PART_OF_SPEECH_LABELS[raw.toLowerCase()];
+    if (whole) return whole;
+    return raw
+      .split(/\s+/u)
+      .filter(Boolean)
+      .map((token) => PART_OF_SPEECH_LABELS[token.toLowerCase()] || token)
+      .join(", ");
   }
 
   function morphologyText(morphology, code) {
@@ -611,8 +680,9 @@
     const language = entry.language || "";
     const strongs = entry.strongs_number || "";
     const definition = entry.short_definition || entry.definition || "";
+    const posLabel = partOfSpeechLabel(entry.part_of_speech);
     const parts = [];
-    if (entry.part_of_speech) parts.push(entry.part_of_speech);
+    if (posLabel) parts.push(posLabel);
     if (entry.occurrence_count !== undefined && entry.occurrence_count !== null) {
       parts.push(`${entry.occurrence_count} ${Number(entry.occurrence_count) === 1 ? "occurrence" : "occurrences"}`);
     }
@@ -629,7 +699,7 @@
           </h4>
           <p class="lexicon-result-definition">${definition ? escapeHtml(definition) : "No source definition is available for this entry."}</p>
           ${matchedForms.length ? `<p class="lexicon-matched-forms">Matched forms: ${matchedForms.map((form) => originalText(form, language, "lexicon-inline-word")).join(", ")}</p>` : ""}
-          ${parts.length ? `<dl class="lexicon-result-meta">${entry.part_of_speech ? `<div><dt>Part of speech</dt><dd>${escapeHtml(entry.part_of_speech)}</dd></div>` : ""}${entry.occurrence_count !== undefined && entry.occurrence_count !== null ? `<div><dt>Occurrences</dt><dd>${Number(entry.occurrence_count)}</dd></div>` : ""}</dl>` : ""}
+          ${parts.length ? `<dl class="lexicon-result-meta">${entry.part_of_speech ? `<div><dt>Part of speech</dt><dd${posLabel ? ` title="Source code: ${escapeHtml(entry.part_of_speech)}"` : ""}>${escapeHtml(posLabel || entry.part_of_speech)}</dd></div>` : ""}${entry.occurrence_count !== undefined && entry.occurrence_count !== null ? `<div><dt>Occurrences</dt><dd>${Number(entry.occurrence_count)}</dd></div>` : ""}</dl>` : ""}
           ${sourceLabel ? `<p class="lexicon-result-source">Source: ${escapeHtml(sourceLabel)}${entry.attribution ? ` · ${escapeHtml(entry.attribution)}` : ""}</p>` : ""}
         </div>
         <div class="lexicon-result-actions">
@@ -713,6 +783,7 @@
     const formItems = Array.isArray(forms.items) ? forms.items : [];
     const sourceLemmaList = Array.isArray(lemmaDistinction.source_lemmas) ? lemmaDistinction.source_lemmas : [];
     const missingFields = Array.isArray(gaps.missing_entry_fields) ? gaps.missing_entry_fields : [];
+    const posLabel = partOfSpeechLabel(entry.part_of_speech);
     const definitionText = definitions.short_definition || definitions.definition || "";
     const fullDefinition = definitions.definition && definitions.definition !== definitions.short_definition
       ? definitions.definition
@@ -733,7 +804,7 @@
               ${identity.transliteration ? `<span class="lexicon-transliteration">${escapeHtml(identity.transliteration)}</span>` : ""}
               ${strongs ? `<span class="lexicon-chip">${escapeHtml(strongs)}</span>` : ""}
               <span class="lexicon-chip">${escapeHtml(languageLabel(language))}</span>
-              ${entry.part_of_speech ? `<span class="lexicon-chip">${escapeHtml(entry.part_of_speech)}</span>` : ""}
+              ${entry.part_of_speech ? `<span class="lexicon-chip"${posLabel ? ` title="Source code: ${escapeHtml(entry.part_of_speech)}"` : ""}>${escapeHtml(posLabel || entry.part_of_speech)}</span>` : ""}
             </p>
           </header>
 
@@ -747,7 +818,7 @@
           <section class="lexicon-entry-section" aria-labelledby="lexicon-entry-grammar-heading">
             <h5 id="lexicon-entry-grammar-heading">Grammatical information</h5>
             <dl class="lexicon-detail-grid">
-              <div><dt>Part of speech</dt><dd>${entry.part_of_speech ? escapeHtml(entry.part_of_speech) : `<span class="lexicon-gap-note">Not provided by the source.</span>`}</dd></div>
+              <div><dt>Part of speech</dt><dd>${entry.part_of_speech ? `<span${posLabel ? ` title="Source code: ${escapeHtml(entry.part_of_speech)}"` : ""}>${escapeHtml(posLabel || entry.part_of_speech)}</span>` : `<span class="lexicon-gap-note">Not provided by the source.</span>`}</dd></div>
               <div><dt>Entry morphology</dt><dd>${grammar.entry_morphology ? escapeHtml(grammar.entry_morphology) : `<span class="lexicon-gap-note">No entry-level morphology is recorded.</span>`}</dd></div>
               <div><dt>Root</dt><dd>${entry.root ? escapeHtml(entry.root) : `<span class="lexicon-gap-note">Not provided by the source.</span>`}</dd></div>
               <div><dt>Semantic domain</dt><dd>${entry.semantic_domain ? escapeHtml(entry.semantic_domain) : `<span class="lexicon-gap-note">Not provided by the source.</span>`}</dd></div>
@@ -1100,6 +1171,7 @@
     booksForTestament,
     languageAttributes,
     languageLabel,
+    partOfSpeechLabel,
     morphologyText,
     resolutionStatusLabel,
     navigationStatusLabel,

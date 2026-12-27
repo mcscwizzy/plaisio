@@ -866,8 +866,7 @@ same integrity-verified runtime database). All passed.
   `LICENSE-CONTENT` resource after `--check` detected it was stale), plus this
   documentation update, contains only those intended files and archives built
   from the verified pinned sources; redistribution eligibility is confirmed
-  above. The separate research worktree
-  `/Users/johnwalker/Documents/github/plaisio-research` has no status changes.
+  above. The separate research worktree has no status changes.
 
 ### Branch push, draft PR, CI, and hosted Vercel preview
 

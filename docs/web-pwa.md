@@ -153,10 +153,15 @@ profiles therefore request the current research interface instead of reusing
 stale versions, while upgrades remove only old shell/static caches and preserve
 `bhf-api-v*` responses and IndexedDB personal study data (notes, highlights,
 saved studies, imported translations, and offline packs). The current shell
-cache is `bhf-shell-v79` and `bhf-static-v79`. Refreshed reader assets use
-`20261225reader2` cache keys for `style.css`, `reader.css`, `htmx-search.js`,
-`htmx-lite.js`, `reader-appearance.js`, `MapPanel.js`, and `mapService.js`, with
-`reader-gesture.js` at `20261225reader1`. The Playwright WebKit suite
+cache is `bhf-shell-v81` and `bhf-static-v81`. Refreshed reader assets use
+`20261225reader2` cache keys for `reader.css`, `htmx-search.js`,
+`reader-appearance.js`, `MapPanel.js`, and `mapService.js`, with
+`reader-gesture.js` at `20261225reader1`. The integrated LX3 shell uses
+`20261226lx3final1` for `style.css`, `styles/lexicon.css`, `htmx-lite.js`,
+`lexicon-workspace.js`, `resource-router.js`, and `study-companion.js`. The
+third-party translation importer uses `20261226translations1` for
+`github-translation-import.js`, and `workspace.css` uses `20261226translations1`.
+The Playwright WebKit suite
 (`tests/webkit/`) covers Dig Deeper research, the research library, detail
 navigation, an existing PWA upgrade on an iPhone-sized viewport, and the Phase
 6F Explore passage research flow.

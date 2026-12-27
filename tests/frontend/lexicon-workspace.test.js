@@ -36,6 +36,22 @@ test("original-language text uses RTL for Hebrew and Aramaic and LTR for Greek",
   assert.equal(workspace.languageAttributes(""), "");
 });
 
+test("raw part-of-speech codes use verified readable labels and keep unknown codes", () => {
+  assert.equal(workspace.partOfSpeechLabel("n-m"), "Noun Masculine");
+  assert.equal(workspace.partOfSpeechLabel("n-f"), "Noun Feminine");
+  assert.equal(workspace.partOfSpeechLabel("v"), "Verb");
+  assert.equal(workspace.partOfSpeechLabel("n-pr-loc"), "Proper Name Location");
+  assert.equal(workspace.partOfSpeechLabel("a-gent"), "Gentilic Adjective");
+  assert.equal(
+    workspace.partOfSpeechLabel("n-pr-loc n-pr-m"),
+    "Proper Name Location, Proper Name Masculine",
+  );
+  assert.equal(workspace.partOfSpeechLabel("unverified-pos"), "unverified-pos");
+  assert.equal(workspace.partOfSpeechLabel(""), "");
+  assert.match(lexiconJs, /partOfSpeechLabel\(entry\.part_of_speech\)/);
+  assert.match(lexiconJs, /title="Source code: /);
+});
+
 test("morphology formatting includes decoded attributes and pronominal suffixes", () => {
   assert.equal(
     workspace.morphologyText(
@@ -200,6 +216,7 @@ test("Word Study exposes original-language token list and Lexicon entry/concorda
   assert.match(htmxLite, /await navigateToPassage\(page\.book, page\.chapter, page\.verse, page\.verse\)/);
   assert.match(htmxLite, /deviceLocalSource \? "" : \(studyAction\.selectedText/);
   assert.match(htmxLite, /isDeviceLocalTranslation\(String\(sourceTranslation/);
+  assert.match(htmxLite, /isDeviceLocalTranslation\(activeTranslation\)/);
 });
 
 test("Study Companion and research sources expose visible Word Study entry points", () => {

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import time
 
 import pytest
@@ -168,9 +169,12 @@ def test_lexicon_workspace_search_filters_entry_concordance_pagination_and_navig
     assert results.count() == 1
     card_text = results.first.inner_text()
     for expected in [
-        "Hebrew", "H2617", "חֶסֶד", "cheçed", "kindness", "n", "251", "Open Scriptures Hebrew Lexicon", "CC BY 4.0",
+        "Hebrew", "H2617", "חֶסֶד", "cheçed", "kindness", "Noun Masculine", "251", "Open Scriptures Hebrew Lexicon", "CC BY 4.0",
     ]:
         assert expected in card_text, expected
+    expect(results.first.locator('[title="Source code: n-m"]').first).to_have_text(
+        "Noun Masculine"
+    )
     expect(workspace.locator("[data-lexicon-results-summary]")).to_contain_text("1 entry")
 
     # Open the entry detail view; primary identity and alternatives are separated.
@@ -184,6 +188,7 @@ def test_lexicon_workspace_search_filters_entry_concordance_pagination_and_navig
         "h2617",
         "source definition",
         "grammatical information",
+        "noun masculine",
         "attested word forms",
         "concordance",
         "251 occurrences",
@@ -194,6 +199,9 @@ def test_lexicon_workspace_search_filters_entry_concordance_pagination_and_navig
         "source gaps",
     ]:
         assert expected in entry_text, expected
+    expect(entry_detail.locator('[title="Source code: n-m"]').first).to_have_text(
+        "Noun Masculine"
+    )
 
     # Browse concordance with filters and deterministic pagination.
     entry_detail.locator('[data-testid="lexicon-entry-concordance-button"]').click()
@@ -518,6 +526,248 @@ def test_translation_switching_keeps_lexicon_identity_independent_and_private(
     for request in requests:
         body = request.post_data or ""
         assert "translation_xml" not in body
+        assert "<xml" not in body.lower()
+        assert "device_local" not in body
+
+
+def _import_manual_device_translation(page, name: str, xml: str) -> None:
+    page.locator('[data-testid="translation-import-button"]').click()
+    dialog = page.locator("[data-translation-import-dialog]")
+    expect(dialog).to_be_visible()
+    dialog.locator("[data-translation-import-name]").fill(name)
+    dialog.locator("[data-translation-import-file]").set_input_files(
+        {
+            "name": "device-local-lx3-test.xml",
+            "mimeType": "application/xml",
+            "buffer": xml.encode("utf-8"),
+        }
+    )
+    dialog.locator("[data-translation-import-confirm]").check()
+    dialog.locator("[data-translation-import-manual] button[type='submit']").click()
+    expect(dialog).to_be_hidden()
+
+
+def test_word_study_and_concordance_with_device_local_imported_translation(
+    page, public_app_base_url
+):
+    marker_john_1 = "DEVICE-LOCAL-PRIVATE-JOHN-1-1"
+    marker_john_14 = "DEVICE-LOCAL-PRIVATE-JOHN-1-14"
+    marker_psalm_23 = "DEVICE-LOCAL-PRIVATE-PSALMS-23-6"
+    manual_xml = f"""
+    <XMLBIBLE biblename="Device Local LX3 Test" language="en">
+      <BIBLEBOOK bnumber="43" bname="John">
+        <CHAPTER cnumber="1">
+          <VERS vnumber="1">{marker_john_1}</VERS>
+          <VERS vnumber="14">{marker_john_14}</VERS>
+        </CHAPTER>
+      </BIBLEBOOK>
+      <BIBLEBOOK bnumber="19" bname="Psalms">
+        <CHAPTER cnumber="23">
+          <VERS vnumber="6">{marker_psalm_23}</VERS>
+        </CHAPTER>
+      </BIBLEBOOK>
+    </XMLBIBLE>
+    """.strip()
+    requests = []
+    page.on("request", lambda request: requests.append(request))
+
+    open_home(page, public_app_base_url)
+    _import_manual_device_translation(page, "Device Local LX3 Test", manual_xml)
+    page.wait_for_function(
+        "marker => document.querySelector('#chapter-reader')?.textContent?.includes(marker)",
+        arg=marker_john_1,
+    )
+    expect(page.locator('[data-testid="translation-select"]')).to_have_value(
+        "device-local-lx3-test"
+    )
+
+    # The reader selection comes from the device-local imported translation.
+    # Word Study must remain usable while keeping the selected English text,
+    # the XML payload, and local-only fields off the network.
+    _select_verse(page, 1)
+    _open_word_study_from_passage_action(page)
+    panel = page.locator("#lexicon-panel")
+    expect(panel.locator("[data-lexicon-study-output]")).to_be_visible()
+    expect(panel.locator(".word-study-reader")).to_be_visible()
+    expect(
+        panel.locator(".word-study-reader h3").filter(
+            has_text="Multiple possible original-language words"
+        ).first
+    ).to_be_visible()
+    choices = panel.locator('[data-testid="word-study-token-choice"]')
+    logos_choice = choices.filter(has_text="λόγος").first
+    expect(logos_choice).to_be_visible()
+    expect(logos_choice).to_contain_text("G3056")
+    logos_choice.click()
+    result = panel.locator("[data-deterministic-study-result]")
+    expect(result).to_be_visible(timeout=30000)
+    expect(result.locator(".word-study-fact").filter(has_text="Strong's")).to_contain_text(
+        "G3056"
+    )
+    assert marker_john_1 not in panel.inner_text()
+
+    study_bodies = [
+        json.loads(request.post_data or "{}")
+        for request in requests
+        if "/api/study/actions" in request.url and request.method == "POST"
+    ]
+    assert len(study_bodies) == 2, study_bodies
+    first_body = study_bodies[0]
+    assert first_body.get("action") == "word_study"
+    assert first_body.get("selected_text") == ""
+    assert first_body.get("surface_form") == ""
+    assert first_body.get("lemma") == ""
+    assert first_body.get("query") == ""
+    second_body = study_bodies[1]
+    assert second_body.get("original_language") is True
+    assert second_body.get("token_book") == "John"
+    assert second_body.get("token_chapter") == 1
+    assert second_body.get("token_verse") == 1
+
+    # Concordance remains available and navigates the reader in the same
+    # device-local translation without uploading its text.
+    result.locator('[data-testid="word-study-open-concordance"]').click()
+    concordance = panel.locator("[data-lexicon-concordance-region]")
+    expect(concordance).to_be_visible(timeout=30000)
+    concordance.locator('[data-testid="lexicon-concordance-book"]').select_option("John")
+    expect(concordance.locator("[data-lexicon-concordance-list]")).to_contain_text(
+        "John 1:14 · word 3"
+    )
+    occurrence = concordance.locator('[data-testid="lexicon-occurrence"]').filter(
+        has_text="John 1:14 · word 3"
+    ).first
+    occurrence.click()
+    expect(panel.locator("[data-deterministic-study-result]")).to_be_visible(timeout=30000)
+    page.wait_for_function(
+        "() => window.BHFStudySelection?.getState?.().startVerse === 14"
+    )
+    page.wait_for_function(
+        "marker => document.querySelector('#chapter-reader')?.textContent?.includes(marker)",
+        arg=marker_john_14,
+    )
+    expect(page.locator('[data-testid="translation-select"]')).to_have_value(
+        "device-local-lx3-test"
+    )
+    assert marker_john_14 in page.locator("#chapter-reader").inner_text()
+    expect(panel.locator("[data-deterministic-study-result]")).to_contain_text("G3056")
+
+    for request in requests:
+        url = request.url
+        body = request.post_data or ""
+        for marker in (marker_john_1, marker_john_14, marker_psalm_23):
+            assert marker not in url
+            assert marker not in body
+        assert "<xml" not in body.lower()
+        assert "device_local" not in body
+
+
+def _synthetic_github_bible_xml(john_1_marker: str, john_14_marker: str) -> str:
+    parts = [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        '<bible translation="English BSB (synthetic LX3 test fixture)" status="Test fixture; Public Domain">',
+        '<testament name="Old">',
+    ]
+    for book in range(1, 67):
+        parts.append(f'<book number="{book}"><chapter number="1">')
+        for verse in range(1, 471):
+            if book == 43 and verse == 1:
+                text = john_1_marker
+            elif book == 43 and verse == 14:
+                text = john_14_marker
+            else:
+                text = "Synthetic test text."
+            parts.append(f'<verse number="{verse}">{text}</verse>')
+        parts.append("</chapter></book>")
+    parts.append("</testament></bible>")
+    return "".join(parts)
+
+
+def test_word_study_and_concordance_with_github_imported_translation(
+    page, public_app_base_url
+):
+    marker_john_1 = "GITHUB-IMPORTED-PRIVATE-JOHN-1-1"
+    marker_john_14 = "GITHUB-IMPORTED-PRIVATE-JOHN-1-14"
+    download_body = _synthetic_github_bible_xml(marker_john_1, marker_john_14)
+
+    def handle_download(route):
+        route.fulfill(
+            status=200,
+            headers={
+                "Content-Type": "text/plain; charset=utf-8",
+                "Access-Control-Allow-Origin": "*",
+            },
+            body=download_body,
+        )
+
+    requests = []
+    page.on("request", lambda request: requests.append(request))
+    page.route(
+        "https://raw.githubusercontent.com/Beblia/Holy-Bible-XML-Format/**",
+        handle_download,
+    )
+    open_home(page, public_app_base_url)
+    page.locator('[data-testid="translation-import-button"]').click()
+    dialog = page.locator("[data-translation-import-dialog]")
+    expect(dialog).to_be_visible()
+    page.wait_for_function(
+        "() => document.querySelectorAll('[data-github-import-list] .translation-github-entry').length === 28"
+    )
+    dialog.locator("[data-github-import-confirm]").check()
+    dialog.locator('button[data-github-translation-import="bsb"]').click()
+    page.wait_for_function(
+        "() => document.querySelector('[data-github-import-status]')?.textContent?.includes('was imported and is available')"
+    )
+    page.keyboard.press("Escape")
+    expect(dialog).to_be_hidden()
+    page.wait_for_function(
+        "marker => document.querySelector('#chapter-reader')?.textContent?.includes(marker)",
+        arg=marker_john_1,
+    )
+    expect(page.locator('[data-testid="translation-select"]')).to_have_value("bsb")
+
+    _select_verse(page, 1)
+    _open_word_study_from_passage_action(page)
+    panel = page.locator("#lexicon-panel")
+    expect(panel.locator("[data-lexicon-study-output]")).to_be_visible()
+    logos_choice = (
+        panel.locator('[data-testid="word-study-token-choice"]')
+        .filter(has_text="λόγος")
+        .first
+    )
+    expect(logos_choice).to_be_visible()
+    logos_choice.click()
+    result = panel.locator("[data-deterministic-study-result]")
+    expect(result).to_be_visible(timeout=30000)
+    expect(result.locator(".word-study-fact").filter(has_text="Strong's")).to_contain_text(
+        "G3056"
+    )
+    assert marker_john_1 not in panel.inner_text()
+
+    result.locator('[data-testid="word-study-open-concordance"]').click()
+    concordance = panel.locator("[data-lexicon-concordance-region]")
+    expect(concordance).to_be_visible(timeout=30000)
+    concordance.locator('[data-testid="lexicon-concordance-book"]').select_option("John")
+    occurrence = concordance.locator('[data-testid="lexicon-occurrence"]').filter(
+        has_text="John 1:14 · word 3"
+    ).first
+    occurrence.click()
+    expect(panel.locator("[data-deterministic-study-result]")).to_be_visible(timeout=30000)
+    page.wait_for_function(
+        "() => window.BHFStudySelection?.getState?.().startVerse === 14"
+    )
+    page.wait_for_function(
+        "marker => document.querySelector('#chapter-reader')?.textContent?.includes(marker)",
+        arg=marker_john_14,
+    )
+    expect(page.locator('[data-testid="translation-select"]')).to_have_value("bsb")
+    assert marker_john_14 in page.locator("#chapter-reader").inner_text()
+
+    for request in requests:
+        url = request.url
+        body = request.post_data or ""
+        for marker in (marker_john_1, marker_john_14):
+            assert marker not in url
+            assert marker not in body
         assert "<xml" not in body.lower()
         assert "device_local" not in body
 
