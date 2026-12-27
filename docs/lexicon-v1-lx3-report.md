@@ -368,6 +368,7 @@ Additional coverage verified by tests:
 | Merged targeted Python suite (`test_web_app`, `test_github_translation_catalog`, lexical/LX2/LX3, `test_study_actions`, UI config, security, path sanitization, Vercel packaging/startup/CKL) | **225 passed, 55 skipped, 14 subtests passed** |
 | Full local non-GUI Python regression | **2978 passed, 64 skipped, 6024 subtests passed**; two failures found and fixed, rechecked with targeted 31 passed; 9 collection errors were from untracked local `data_sources/lexicons/macula-greek/test` missing `lxml` (not tracked, not in CI) |
 | Selected Selenium GUI suites (`test_workspace_panels`, `test_study_companion`, `test_pwa_offline`, `test_bible_reader_phase1`, `test_passage_navigation`) | **61 passed** |
+| `tests/gui/ne11d1/test_ne11d5_responsive_actions.py` | **2 passed** |
 | `python tools/validate.py framework/` | **OK — 94 modules** |
 | Scripture Trails `--validate` and `--check` | **OK — workspace valid** |
 | `git diff --check` | clean |
