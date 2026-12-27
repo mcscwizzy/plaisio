@@ -92,12 +92,21 @@ source metadata have direct import enabled:
 
 - ASV and KJV are eligible, but both are already bundled with PLAISIO, so they
   show an installed state instead of an import button.
-- Berean Standard Bible (BSB), Darby Bible (1890), Tyndale Bible (1537), and
-  Young's Literal Translation (1898) can be imported directly.
+- Berean Standard Bible (BSB), Darby Bible (1890), Tyndale–Matthew Bible
+  (1537, Tyndale and Coverdale texts), and Young's Literal Translation (1898)
+  can be imported directly.
 
 All other English entries, including copyrighted translations, remain visible
 with source information but have no download action. PLAISIO does not assume
 that public availability on GitHub grants redistribution permission.
+
+The pinned source files were checked against their published text and external
+public-domain evidence, not only XML metadata. The Darby source file contains
+65 placeholder `***` verse entries that preserve verse numbering, so it
+imports 31,167 verse elements (31,102 with text). The 1537 complete English
+file is the Matthew Bible, a composite of Tyndale and Coverdale texts. See the
+[PR #132 acceptance review](pr-132-acceptance-review.md) and the
+[World English Bible proposal](world-english-bible-proposal.md).
 
 ## Direct GitHub Import Flow
 

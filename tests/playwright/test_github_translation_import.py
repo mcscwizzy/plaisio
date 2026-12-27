@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import time
+
 import pytest
 
 from tests.playwright.support import open_home, set_viewport
@@ -376,6 +378,253 @@ def test_direct_github_import_reports_storage_failure(page, public_app_base_url)
     )
     assert stored == {"dataset": False, "api": False}
     expect(_entry(page, "bsb").locator('button[data-github-translation-import="bsb"]')).to_be_enabled()
+
+
+def test_rapid_clicks_and_close_reopen_do_not_duplicate_or_delete_imports(
+    page, public_app_base_url
+):
+    requests = []
+    held = []
+
+    def handle_download(route):
+        requests.append(route.request.url)
+        held.append(route)
+
+    page.route(RAW_PATTERN, handle_download)
+    open_home(page, public_app_base_url)
+    dialog = _open_import_dialog(page)
+    _wait_for_catalog(page)
+    dialog.locator("[data-github-import-confirm]").check()
+    bsb_button = _entry(page, "bsb").locator('button[data-github-translation-import="bsb"]')
+    expect(bsb_button).to_be_enabled()
+
+    page.evaluate(
+        """
+        () => {
+          const button = document.querySelector(
+            '[data-github-translation-id="bsb"] button[data-github-translation-import="bsb"]'
+          );
+          const fire = () => button.dispatchEvent(
+            new MouseEvent("click", {bubbles: true, cancelable: true})
+          );
+          fire();
+          fire();
+        }
+        """
+    )
+    deadline = time.time() + 10
+    while not requests and time.time() < deadline:
+        page.wait_for_timeout(50)
+    assert requests == [_pinned_url("EnglishBereanBible.xml")]
+    assert dialog.get_attribute("data-github-import-busy") == "true"
+    expect(bsb_button).to_be_disabled()
+
+    # Close during the download: the request is aborted and no record is written.
+    dialog.locator("[data-close-translation-import]").first.click()
+    expect(dialog).to_be_hidden()
+    for route in held:
+        try:
+            route.abort("failed")
+        except Exception:
+            pass
+    page.wait_for_function(
+        "() => document.querySelector('[data-translation-import-dialog]')?.dataset.githubImportBusy !== 'true'"
+    )
+    stored = page.evaluate(
+        """
+        async () => ({
+          dataset: Boolean(await window.BHFOfflineDB.get("translations", "bsb")),
+          api: Boolean(await window.BHFOfflineDB.get(
+            "apiResponses",
+            "/api/translations/bsb/offline-data"
+          )),
+        })
+        """
+    )
+    assert stored == {"dataset": False, "api": False}
+
+    # Reopen and import once. A held response can then complete normally.
+    held.clear()
+    dialog = _open_import_dialog(page)
+    _wait_for_catalog(page)
+    dialog.locator("[data-github-import-confirm]").check()
+    _entry(page, "bsb").locator('button[data-github-translation-import="bsb"]').click()
+    deadline = time.time() + 10
+    while not held and time.time() < deadline:
+        page.wait_for_timeout(50)
+    assert len(requests) == 2
+    held[0].fulfill(
+        status=200,
+        headers={
+            "Content-Type": "text/plain; charset=utf-8",
+            "Access-Control-Allow-Origin": "*",
+        },
+        body=SYNTHETIC_XML,
+    )
+    page.wait_for_function(
+        "() => document.querySelector('[data-github-import-status]')?.textContent?.includes('was imported and is available')"
+    )
+    stored = page.evaluate(
+        """
+        async () => {
+          const record = await window.BHFOfflineDB.get("translations", "bsb");
+          return {
+            record: Boolean(record),
+            token: record?.payload?.installation?.import_token || "",
+            api: Boolean(await window.BHFOfflineDB.get(
+              "apiResponses",
+              "/api/translations/bsb/offline-data"
+            )),
+          };
+        }
+        """
+    )
+    assert stored["record"] is True
+    assert stored["api"] is True
+    assert stored["token"]
+
+
+def test_multi_tab_import_lock_blocks_a_second_concurrent_download(
+    chromium_browser, public_app_base_url
+):
+    context = chromium_browser.new_context(viewport={"width": 1280, "height": 900})
+    page_one = context.new_page()
+    page_two = context.new_page()
+    page_one.set_default_timeout(30000)
+    page_two.set_default_timeout(30000)
+    requests = []
+    held = []
+
+    def hold_first(route):
+        requests.append(route.request.url)
+        held.append(route)
+
+    def reject_second(route):
+        requests.append(f"unexpected:{route.request.url}")
+        route.abort("failed")
+
+    page_one.route(RAW_PATTERN, hold_first)
+    page_two.route(RAW_PATTERN, reject_second)
+    try:
+        open_home(page_one, public_app_base_url)
+        dialog_one = _open_import_dialog(page_one)
+        _wait_for_catalog(page_one)
+        dialog_one.locator("[data-github-import-confirm]").check()
+        _entry(page_one, "bsb").locator(
+            'button[data-github-translation-import="bsb"]'
+        ).click()
+        deadline = time.time() + 10
+        while not held and time.time() < deadline:
+            page_one.wait_for_timeout(50)
+        assert requests == [_pinned_url("EnglishBereanBible.xml")]
+
+        open_home(page_two, public_app_base_url)
+        dialog_two = _open_import_dialog(page_two)
+        _wait_for_catalog(page_two)
+        dialog_two.locator("[data-github-import-confirm]").check()
+        _entry(page_two, "bsb").locator(
+            'button[data-github-translation-import="bsb"]'
+        ).click()
+        page_two.wait_for_function(
+            "() => document.querySelector('[data-github-import-status]')?.textContent?.includes('another tab')"
+        )
+        assert requests == [_pinned_url("EnglishBereanBible.xml")]
+        expect(dialog_two.locator("[data-github-import-status]")).to_have_attribute(
+            "data-tone", "error"
+        )
+
+        held[0].fulfill(
+            status=200,
+            headers={
+                "Content-Type": "text/plain; charset=utf-8",
+                "Access-Control-Allow-Origin": "*",
+            },
+            body=SYNTHETIC_XML,
+        )
+        page_one.wait_for_function(
+            "() => document.querySelector('[data-github-import-status]')?.textContent?.includes('was imported and is available')"
+        )
+        installed = page_two.evaluate(
+            """
+            async () => Boolean(await window.BHFOfflineDB.get("translations", "bsb"))
+            """
+        )
+        assert installed is True
+        assert requests == [_pinned_url("EnglishBereanBible.xml")]
+    finally:
+        for route in held:
+            try:
+                route.abort("failed")
+            except Exception:
+                pass
+        context.close()
+
+
+def test_imported_translation_reads_offline_and_stays_device_local(
+    page, chromium_browser, public_app_base_url
+):
+    def handle_download(route):
+        route.fulfill(
+            status=200,
+            headers={
+                "Content-Type": "text/plain; charset=utf-8",
+                "Access-Control-Allow-Origin": "*",
+            },
+            body=SYNTHETIC_XML,
+        )
+
+    page.route(RAW_PATTERN, handle_download)
+    open_home(page, public_app_base_url)
+    dialog = _open_import_dialog(page)
+    _wait_for_catalog(page)
+    dialog.locator("[data-github-import-confirm]").check()
+    _entry(page, "bsb").locator('button[data-github-translation-import="bsb"]').click()
+    page.wait_for_function(
+        "() => document.querySelector('[data-github-import-status]')?.textContent?.includes('was imported and is available')"
+    )
+    page.keyboard.press("Escape")
+    dialog.wait_for(state="hidden")
+
+    page.route("**/api/bible/**", lambda route: route.abort("failed"))
+    page.reload(wait_until="load")
+    page.wait_for_function(
+        "marker => document.querySelector('#chapter-reader')?.textContent?.includes(marker)",
+        arg=SYNTHETIC_MARKER,
+    )
+    expect(page.locator("[data-reader-translation]")).to_have_value("bsb")
+
+    other_context = chromium_browser.new_context(
+        viewport={"width": 1280, "height": 900},
+    )
+    other_page = other_context.new_page()
+    other_page.set_default_timeout(30000)
+    try:
+        open_home(other_page, public_app_base_url)
+        isolated = other_page.evaluate(
+            """
+            async () => ({
+              record: Boolean(await window.BHFOfflineDB.get("translations", "bsb")),
+              hasOption: Array.from(
+                document.querySelector('[data-reader-translation]')?.options || []
+              ).some((option) => option.value === "bsb"),
+            })
+            """
+        )
+        assert isolated == {"record": False, "hasOption": False}
+        other_page.locator('[data-testid="translation-import-button"]').click()
+        other_dialog = other_page.locator("[data-translation-import-dialog]")
+        other_dialog.wait_for(state="visible")
+        other_page.wait_for_function(
+            "() => document.querySelectorAll('[data-github-import-list] .translation-github-entry').length === 28"
+        )
+        expect(
+            other_dialog.locator('[data-github-translation-id="bsb"] [data-github-translation-installed]')
+        ).to_have_count(0)
+        expect(
+            other_dialog.locator('button[data-github-translation-import="bsb"]')
+        ).to_be_attached()
+    finally:
+        other_context.close()
 
 
 def test_manual_xml_import_remains_device_local(page, public_app_base_url):

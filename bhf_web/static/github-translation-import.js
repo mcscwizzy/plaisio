@@ -12,6 +12,38 @@
 
   const CATALOG_PATH = "/static/data/translations/github-english-translations.json";
   const REPOSITORY_URL = "https://github.com/Beblia/Holy-Bible-XML-Format";
+  const APPROVED_REVISION = "61622da8959f66266a977e50effd9534e9093384";
+  const APPROVED_RAW_ORIGIN = "https://raw.githubusercontent.com";
+  const APPROVED_SOURCE_FILES = Object.freeze({
+    amp: "EnglishAmplifiedBible.xml",
+    ampc: "EnglishAmplifiedClassicBible.xml",
+    asv: "EnglishASVBible.xml",
+    bsb: "EnglishBereanBible.xml",
+    csb: "EnglishCSBBible.xml",
+    darby: "EnglishDarbyBible.xml",
+    easy: "EnglishEASYBible.xml",
+    erv: "EnglishERVBible.xml",
+    esv: "EnglishESVBible.xml",
+    gnt: "EnglishGNTBible.xml",
+    gw: "EnglishGWBible.xml",
+    hcsb: "EnglishHCSBBible.xml",
+    kjv: "EnglishKJBible.xml",
+    lsb: "EnglishLSBBible.xml",
+    mev: "EnglishMEVBible.xml",
+    nasb: "EnglishNASBBible.xml",
+    nasu: "EnglishNASUBible.xml",
+    net: "EnglishNETBible.xml",
+    nirv: "EnglishNIRVBible.xml",
+    niv: "EnglishNIVBible.xml",
+    nkjv: "EnglishNKJBible.xml",
+    nlt: "EnglishNLTBible.xml",
+    nrsv: "EnglishNRSVBible.xml",
+    tpt: "EnglishPassionBible.xml",
+    rsv: "EnglishRSVBible.xml",
+    tlb: "EnglishTLBible.xml",
+    tyn: "EnglishTyndale1537Bible.xml",
+    ylt: "EnglishYLTBible.xml",
+  });
   const DISCLAIMER =
     "PLAISIO supports XML imports but does not endorse, host, distribute, or provide support for third-party translation resources; users are responsible for obtaining translations lawfully.";
   const LAWFUL_USE_CONFIRMATION =
@@ -60,11 +92,35 @@
     if (entry.import_eligibility !== ELIGIBLE && entry.import_eligibility !== UNVERIFIED) {
       throw new Error("GitHub translation catalog entry has an invalid import eligibility status.");
     }
-    if (!isSafeHttpsUrl(entry.repository_url) || !isSafeHttpsUrl(entry.xml_url)) {
-      throw new Error("GitHub translation catalog entry has an unsafe source URL.");
+    const expectedFilename = APPROVED_SOURCE_FILES[id];
+    if (!expectedFilename) {
+      throw new Error("GitHub translation catalog entry does not match an approved source identifier.");
     }
-    if (!/^[a-f0-9]{40}$/iu.test(String(entry.source_revision || ""))) {
+    if (String(entry.xml_filename || "").trim() !== expectedFilename) {
+      throw new Error("GitHub translation catalog entry does not match the expected source filename.");
+    }
+    if (String(entry.repository_url || "").trim() !== REPOSITORY_URL) {
+      throw new Error("GitHub translation catalog entry has an unapproved repository URL.");
+    }
+    const revision = String(entry.source_revision || "").trim();
+    if (!/^[a-f0-9]{40}$/iu.test(revision)) {
       throw new Error("GitHub translation catalog entry is missing a pinned source revision.");
+    }
+    if (revision.toLowerCase() !== APPROVED_REVISION) {
+      throw new Error("GitHub translation catalog entry is not pinned to the approved source revision.");
+    }
+    const expectedXmlUrl = `${APPROVED_RAW_ORIGIN}/Beblia/Holy-Bible-XML-Format/${APPROVED_REVISION}/${expectedFilename}`;
+    const xmlUrl = String(entry.xml_url || "").trim();
+    if (!isSafeHttpsUrl(xmlUrl) || xmlUrl !== expectedXmlUrl) {
+      throw new Error("GitHub translation catalog entry has an unsafe or unapproved source URL.");
+    }
+    const expectedSourcePageUrl = `${REPOSITORY_URL}/blob/${APPROVED_REVISION}/${expectedFilename}`;
+    if (
+      entry.source_page_url !== undefined
+      && entry.source_page_url !== null
+      && String(entry.source_page_url).trim() !== expectedSourcePageUrl
+    ) {
+      throw new Error("GitHub translation catalog entry has an unapproved source page URL.");
     }
     return entry;
   }
@@ -289,6 +345,9 @@
   return Object.freeze({
     CATALOG_PATH,
     REPOSITORY_URL,
+    APPROVED_REVISION,
+    APPROVED_RAW_ORIGIN,
+    APPROVED_SOURCE_FILES,
     DISCLAIMER,
     LAWFUL_USE_CONFIRMATION,
     DEVICE_ONLY_FOOTER,

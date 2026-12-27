@@ -4756,6 +4756,7 @@ function parseDeviceTranslationXml(
           source_url: provenance.source_url,
           source_filename: provenance.source_filename,
           source_revision: provenance.source_revision,
+          import_token: provenance.import_token || "",
           attribution: provenance.attribution,
           copyright: provenance.copyright,
           imported_at: provenance.imported_at,
@@ -4782,6 +4783,7 @@ function parseDeviceTranslationXml(
             source_url: provenance.source_url,
             source_filename: provenance.source_filename,
             source_revision: provenance.source_revision,
+            import_token: provenance.import_token || "",
             imported_at: provenance.imported_at,
           }
         : {}),
@@ -4838,8 +4840,105 @@ let githubTranslationCatalogState = {
   error: null,
 };
 let githubTranslationDownloadController = null;
+let githubImportInFlight = null;
+let githubImportDialogSession = 0;
+const GITHUB_IMPORT_LOCK_NAME = "plaisio-github-translation-import";
+const GITHUB_IMPORT_LEASE_KEY = "plaisio-github-translation-import-lease";
+const GITHUB_IMPORT_LEASE_MS = 180000;
+
+function createGithubImportToken() {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+
+function acquireGithubImportLock() {
+  const locks = typeof navigator !== "undefined" ? navigator.locks : null;
+  if (locks && typeof locks.request === "function") {
+    return new Promise((resolve, reject) => {
+      let releaseHold = null;
+      const hold = new Promise((release) => {
+        releaseHold = release;
+      });
+      locks.request(
+        GITHUB_IMPORT_LOCK_NAME,
+        {ifAvailable: true},
+        (lock) => {
+          if (!lock) {
+            resolve(null);
+            return undefined;
+          }
+          resolve(() => {
+            if (releaseHold) {
+              releaseHold();
+            }
+          });
+          return hold;
+        },
+      ).catch(reject);
+    });
+  }
+  const owner = createGithubImportToken();
+  try {
+    const storage = window.localStorage;
+    const existing = JSON.parse(storage?.getItem(GITHUB_IMPORT_LEASE_KEY) || "null");
+    if (existing && existing.owner !== owner && Number(existing.expiresAt) > Date.now()) {
+      return Promise.resolve(null);
+    }
+    const lease = {owner, expiresAt: Date.now() + GITHUB_IMPORT_LEASE_MS};
+    storage?.setItem(GITHUB_IMPORT_LEASE_KEY, JSON.stringify(lease));
+    const stored = JSON.parse(storage?.getItem(GITHUB_IMPORT_LEASE_KEY) || "null");
+    if (!stored || stored.owner !== owner) {
+      return Promise.resolve(null);
+    }
+    return Promise.resolve(() => {
+      try {
+        const current = JSON.parse(
+          window.localStorage?.getItem(GITHUB_IMPORT_LEASE_KEY) || "null",
+        );
+        if (!current || current.owner === owner) {
+          window.localStorage?.removeItem(GITHUB_IMPORT_LEASE_KEY);
+        }
+      } catch (_error) {
+        // Best-effort lock cleanup.
+      }
+    });
+  } catch (_error) {
+    return Promise.resolve(() => {});
+  }
+}
+
+function githubImportArtifactToken(record) {
+  const payload = record?.payload || {};
+  return String(
+    payload.installation?.import_token
+      || payload.dataset?.translation?.import_token
+      || "",
+  );
+}
+
+async function removeGithubImportArtifacts(offlineDb, normalizedId, offlineDataUrl, token) {
+  try {
+    const record = await offlineDb.get("translations", normalizedId);
+    if (record && githubImportArtifactToken(record) === token) {
+      await offlineDb.remove("translations", normalizedId);
+    }
+  } catch (_error) {
+    // Best-effort cleanup; never delete records this import did not write.
+  }
+  try {
+    const response = await offlineDb.get("apiResponses", offlineDataUrl);
+    if (response && githubImportArtifactToken(response) === token) {
+      await offlineDb.remove("apiResponses", offlineDataUrl);
+    }
+  } catch (_error) {
+    // Best-effort cleanup; never delete records this import did not write.
+  }
+}
 
 async function openTranslationImportDialog() {
+  githubImportDialogSession += 1;
   document.body.classList.add("translation-selector-open");
   try {
     translationCatalogState = await loadTranslationState("/api/translations/installed");
@@ -4968,6 +5067,7 @@ function ensureTranslationImportDialog() {
 }
 
 function closeTranslationImportDialog() {
+  githubImportDialogSession += 1;
   if (githubTranslationDownloadController) {
     githubTranslationDownloadController.abort();
     githubTranslationDownloadController = null;
@@ -5054,7 +5154,7 @@ function resetGithubImportDialog() {
   if (list) {
     list.replaceChildren();
   }
-  dialog.dataset.githubImportBusy = "false";
+  dialog.dataset.githubImportBusy = githubImportInFlight ? "true" : "false";
   updateGithubImportButtonState();
 }
 
@@ -5298,13 +5398,16 @@ async function handleGithubTranslationImportClick(event) {
   const translationId = String(
     button.dataset.githubTranslationImport || "",
   ).toLowerCase();
+  const session = githubImportDialogSession;
   try {
     await importGithubTranslation(translationId);
   } catch (error) {
-    setGithubImportStatus(
-      error?.message || "Could not import the translation from GitHub.",
-      "error",
-    );
+    if (session === githubImportDialogSession) {
+      setGithubImportStatus(
+        error?.message || "Could not import the translation from GitHub.",
+        "error",
+      );
+    }
   }
 }
 
@@ -5409,62 +5512,91 @@ async function importGithubTranslation(translationId) {
       "Confirm that you have the right to use the translation before importing.",
     );
   }
-  if (dialog.dataset.githubImportBusy === "true") {
-    return null;
-  }
   const normalizedId = String(translationId || "").toLowerCase();
-  const catalog = await loadGithubTranslationCatalog();
-  const entry = catalog.translations.find(
-    (item) => String(item.id || "").toLowerCase() === normalizedId,
-  );
-  if (!entry) {
-    throw new Error("Choose a translation from the GitHub catalog.");
-  }
-  module.validateCatalogEntry(entry);
-  if (entry.import_eligibility !== "eligible") {
-    throw new Error("Direct import is not enabled for this source.");
-  }
-  const offlineDb = window.BHFOfflineDB;
-  if (
-    !offlineDb
-    || typeof offlineDb.cacheApiResponse !== "function"
-    || typeof offlineDb.get !== "function"
-    || typeof offlineDb.remove !== "function"
-  ) {
-    throw new Error("Device translation storage is unavailable.");
-  }
-  if (installedTranslationIds().has(normalizedId)) {
-    setGithubImportStatus(`${entry.abbreviation} is already installed on this device.`);
-    renderGithubTranslationList();
-    return null;
-  }
-  const offlineDataUrl = `/api/translations/${encodeURIComponent(normalizedId)}/offline-data`;
-  const existingRecord = await offlineDb.get("translations", normalizedId);
-  const existingApiResponse = await offlineDb.get("apiResponses", offlineDataUrl);
-  const existingClass = module.classifyExistingRecord(existingRecord, entry);
-  if (existingClass === "duplicate") {
+  if (githubImportInFlight) {
     setGithubImportStatus(
-      `${entry.abbreviation} is already imported on this device. Remove it first to import it again.`,
-    );
-    translationCatalogState = await loadTranslationState("/api/translations/installed");
-    renderGithubTranslationList();
-    return null;
-  }
-  if (existingClass === "conflict" || (!existingRecord && existingApiResponse)) {
-    setGithubImportStatus(
-      `A different record with the ID "${entry.id}" is already on this device. Remove it before importing this source.`,
-      "error",
+      "Another translation import is already in progress. Wait for it to finish, then try again.",
     );
     return null;
   }
+  const operation = {
+    id: normalizedId,
+    token: createGithubImportToken(),
+    session: githubImportDialogSession,
+  };
+  githubImportInFlight = operation;
   setGithubImportBusy(true);
-  setGithubImportStatus(`Downloading ${entry.abbreviation} from GitHub...`);
+  let releaseLock = null;
+  const statusForOperation = (message, tone = "info") => {
+    if (operation.session === githubImportDialogSession) {
+      setGithubImportStatus(message, tone);
+    }
+  };
   try {
+    releaseLock = await acquireGithubImportLock();
+    if (!releaseLock) {
+      throw new Error(
+        "Another translation import is already in progress in another tab. Wait for it to finish, then try again.",
+      );
+    }
+    const catalog = await loadGithubTranslationCatalog();
+    const entry = catalog.translations.find(
+      (item) => String(item.id || "").toLowerCase() === normalizedId,
+    );
+    if (!entry) {
+      throw new Error("Choose a translation from the GitHub catalog.");
+    }
+    module.validateCatalogEntry(entry);
+    if (entry.import_eligibility !== "eligible") {
+      throw new Error("Direct import is not enabled for this source.");
+    }
+    const offlineDb = window.BHFOfflineDB;
+    if (
+      !offlineDb
+      || typeof offlineDb.cacheApiResponse !== "function"
+      || typeof offlineDb.get !== "function"
+      || typeof offlineDb.remove !== "function"
+    ) {
+      throw new Error("Device translation storage is unavailable.");
+    }
+    if (installedTranslationIds().has(normalizedId)) {
+      statusForOperation(`${entry.abbreviation} is already installed on this device.`);
+      if (operation.session === githubImportDialogSession) {
+        translationCatalogState = await loadTranslationState("/api/translations/installed");
+        renderGithubTranslationList();
+      }
+      return null;
+    }
+    const offlineDataUrl = `/api/translations/${encodeURIComponent(normalizedId)}/offline-data`;
+    const existingRecord = await offlineDb.get("translations", normalizedId);
+    const existingApiResponse = await offlineDb.get("apiResponses", offlineDataUrl);
+    const existingClass = module.classifyExistingRecord(existingRecord, entry);
+    if (existingClass === "duplicate") {
+      statusForOperation(
+        `${entry.abbreviation} is already imported on this device. Remove it first to import it again.`,
+      );
+      if (operation.session === githubImportDialogSession) {
+        translationCatalogState = await loadTranslationState("/api/translations/installed");
+        renderGithubTranslationList();
+      }
+      return null;
+    }
+    if (existingClass === "conflict" || (!existingRecord && existingApiResponse)) {
+      statusForOperation(
+        `A different record with the ID "${entry.id}" is already on this device. Remove it before importing this source.`,
+        "error",
+      );
+      return null;
+    }
+    statusForOperation(`Downloading ${entry.abbreviation} from GitHub...`);
     const xmlText = await downloadGithubTranslationXml(entry, (text) => {
-      setGithubImportStatus(text);
+      statusForOperation(text);
     });
-    setGithubImportStatus(`Validating ${entry.abbreviation} XML...`);
-    const provenance = module.buildProvenance(entry);
+    statusForOperation(`Validating ${entry.abbreviation} XML...`);
+    const provenance = {
+      ...module.buildProvenance(entry),
+      import_token: operation.token,
+    };
     const payload = parseDeviceTranslationXml(
       xmlText,
       normalizedId,
@@ -5474,19 +5606,33 @@ async function importGithubTranslation(translationId) {
       entry,
     );
     module.validateImportedDataset(payload, entry);
-    setGithubImportStatus(`Saving ${entry.abbreviation} to this device...`);
+    if (operation.session !== githubImportDialogSession) {
+      return null;
+    }
+    statusForOperation(`Saving ${entry.abbreviation} to this device...`);
+    const latestRecord = await offlineDb.get("translations", normalizedId);
+    const latestApiResponse = await offlineDb.get("apiResponses", offlineDataUrl);
+    if (latestRecord || latestApiResponse) {
+      if (latestRecord && module.classifyExistingRecord(latestRecord, entry) === "duplicate") {
+        statusForOperation(
+          `${entry.abbreviation} is already imported on this device. Remove it first to import it again.`,
+        );
+      } else {
+        statusForOperation(
+          `A different record with the ID "${entry.id}" is already on this device. Remove it before importing this source.`,
+          "error",
+        );
+      }
+      return null;
+    }
     try {
       await offlineDb.cacheApiResponse(offlineDataUrl, payload);
     } catch (error) {
-      const cleanup = [];
-      if (!existingRecord) {
-        cleanup.push(offlineDb.remove("translations", normalizedId));
-      }
-      if (!existingApiResponse) {
-        cleanup.push(offlineDb.remove("apiResponses", offlineDataUrl));
-      }
-      await Promise.all(
-        cleanup.map((operation) => Promise.resolve(operation).catch(() => undefined)),
+      await removeGithubImportArtifacts(
+        offlineDb,
+        normalizedId,
+        offlineDataUrl,
+        operation.token,
       );
       if (module.isQuotaError(error)) {
         throw new Error(
@@ -5502,7 +5648,7 @@ async function importGithubTranslation(translationId) {
     await persistReaderDefaultTranslation(normalizedId);
     await reloadCurrentReaderChapter();
     announceStudyResourceChange("translations", "imported");
-    setGithubImportStatus(
+    statusForOperation(
       `${entry.abbreviation} — ${entry.name} was imported and is available in the Bible reader on this device.`,
       "success",
     );
@@ -5517,13 +5663,23 @@ async function importGithubTranslation(translationId) {
       source_revision: provenance.source_revision,
     };
   } catch (error) {
-    setGithubImportStatus(
+    statusForOperation(
       error?.message || "Could not import the translation from GitHub.",
       "error",
     );
     throw error;
   } finally {
-    setGithubImportBusy(false);
+    if (releaseLock) {
+      try {
+        releaseLock();
+      } catch (_error) {
+        // Best-effort lock release.
+      }
+    }
+    if (githubImportInFlight === operation) {
+      githubImportInFlight = null;
+    }
+    setGithubImportBusy(Boolean(githubImportInFlight));
     renderGithubTranslationList();
   }
 }

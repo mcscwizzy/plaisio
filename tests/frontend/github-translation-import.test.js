@@ -181,6 +181,59 @@ test("catalog validation rejects duplicate ids, unsafe URLs, and unpinned revisi
   assert.throws(() => helper.validateCatalog(invalidEligibility), /eligibility/i);
 });
 
+test("catalog validation enforces the approved repository, pinned revision, and expected filename", () => {
+  const mutate = (change) => {
+    const copy = JSON.parse(JSON.stringify(catalog));
+    const entry = copy.translations.find((item) => item.id === "bsb");
+    change(entry);
+    return copy;
+  };
+  assert.ok(helper.validateCatalog(catalog));
+  for (const entry of catalog.translations) {
+    assert.equal(entry.xml_filename, helper.APPROVED_SOURCE_FILES[entry.id]);
+  }
+  assert.throws(
+    () => helper.validateCatalog(mutate((entry) => { entry.repository_url = "https://github.com/Other/Repo"; })),
+    /repository/i,
+  );
+  assert.throws(
+    () => helper.validateCatalog(mutate((entry) => { entry.repository_url = "http://github.com/Beblia/Holy-Bible-XML-Format"; })),
+    /repository/i,
+  );
+  assert.throws(
+    () => helper.validateCatalog(mutate((entry) => { entry.source_revision = "a".repeat(40); })),
+    /revision/i,
+  );
+  assert.throws(
+    () => helper.validateCatalog(mutate((entry) => { entry.xml_filename = "EnglishDarbyBible.xml"; })),
+    /filename/i,
+  );
+  assert.throws(
+    () => helper.validateCatalog(mutate((entry) => { entry.id = "unknown"; })),
+    /approved source/i,
+  );
+  assert.throws(
+    () => helper.validateCatalog(mutate((entry) => { entry.xml_url = entry.xml_url.replace("raw.githubusercontent.com", "evil.example.com"); })),
+    /source URL/i,
+  );
+  assert.throws(
+    () => helper.validateCatalog(mutate((entry) => { entry.xml_url = entry.xml_url.replace("EnglishBereanBible.xml", "EnglishDarbyBible.xml"); })),
+    /source URL/i,
+  );
+  assert.throws(
+    () => helper.validateCatalog(mutate((entry) => { entry.xml_url = `${entry.xml_url}?raw=1`; })),
+    /source URL/i,
+  );
+  assert.throws(
+    () => helper.validateCatalog(mutate((entry) => { entry.xml_url = entry.xml_url.replace("/Beblia/Holy-Bible-XML-Format/", "/Other/Repo/"); })),
+    /source URL/i,
+  );
+  assert.throws(
+    () => helper.validateCatalog(mutate((entry) => { entry.source_page_url = "https://github.com/Other/Repo/blob/main/EnglishBereanBible.xml"; })),
+    /source page/i,
+  );
+});
+
 test("download helpers describe progress, limits, rate limits, and network failures", () => {
   assert.equal(helper.formatBytes(512), "512 B");
   assert.equal(helper.formatBytes(2048), "2.0 KB");
