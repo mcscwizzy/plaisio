@@ -4,7 +4,7 @@ import time
 
 import pytest
 
-from tests.playwright.support import open_home, set_viewport
+from tests.playwright.support import capture_screenshot, open_home, set_viewport
 
 
 playwright_sync = pytest.importorskip(
@@ -73,17 +73,40 @@ def _entry(page, translation_id: str):
     return page.locator(f'[data-github-translation-id="{translation_id}"]')
 
 
+def _accept_first_import(page, dialog, translation_id: str):
+    """Start an import and complete the session lawful-use confirmation."""
+    _entry(page, translation_id).locator(
+        f'button[data-github-translation-import="{translation_id}"]'
+    ).click()
+    consent = dialog.locator("[data-github-import-consent]")
+    expect(consent).to_be_visible()
+    expect(consent.locator("[data-github-import-disclaimer]")).to_have_text(DISCLAIMER)
+    expect(consent.locator("[data-github-import-confirm]")).not_to_be_checked()
+    continue_button = consent.locator("[data-github-import-confirm-continue]")
+    expect(continue_button).to_be_disabled()
+    consent.locator("[data-github-import-confirm]").check()
+    expect(continue_button).to_be_enabled()
+    continue_button.click()
+    expect(consent).to_be_hidden()
+
+
 def test_import_bible_dialog_renders_github_catalog_disclaimer_and_search(page, public_app_base_url):
     open_home(page, public_app_base_url)
     dialog = _open_import_dialog(page)
 
-    expect(dialog.locator("[data-translation-import-manual]")).to_be_visible()
-    expect(dialog.get_by_role("heading", name="Import Your Own XML File")).to_be_visible()
+    expect(dialog.locator("[data-translation-import-tab='github']")).to_have_attribute(
+        "aria-selected", "true"
+    )
+    expect(dialog.locator("[data-github-import-section]")).to_be_visible()
     expect(dialog.get_by_role("heading", name="Import from GitHub")).to_be_visible()
-    expect(dialog.locator("[data-translation-import-name]")).to_be_visible()
+    expect(dialog.locator("[data-translation-import-manual]")).to_be_hidden()
+    expect(dialog.get_by_role("heading", name="Import Your Own XML File")).to_be_hidden()
+    expect(dialog.locator("[data-translation-import-name]")).to_be_hidden()
     expect(dialog.locator("[data-translation-import-file]")).to_be_attached()
     expect(dialog.locator("[data-translation-import-confirm]")).to_be_attached()
-    expect(dialog.locator("[data-translation-import-manual] button[type='submit']")).to_be_visible()
+    expect(dialog.locator("[data-translation-import-manual] button[type='submit']")).to_be_attached()
+    search = dialog.get_by_label("Search translations")
+    expect(search).to_be_visible()
 
     link = dialog.locator("[data-github-repository-link]")
     expect(link).to_have_attribute("href", REPOSITORY_URL)
@@ -91,17 +114,22 @@ def test_import_bible_dialog_renders_github_catalog_disclaimer_and_search(page, 
     expect(link).to_have_attribute("rel", "noopener noreferrer")
     expect(dialog.locator(".translation-github-icon svg")).to_be_attached()
     expect(dialog.locator("[data-github-import-disclaimer]")).to_have_text(DISCLAIMER)
+    expect(dialog.locator("[data-github-import-confirm]")).to_be_attached()
     expect(dialog.locator("[data-github-import-confirm]")).not_to_be_checked()
     expect(
         dialog.locator("[data-github-import-confirm]").locator("xpath=..")
     ).to_contain_text(CONFIRMATION)
+    expect(dialog.locator("[data-github-import-consent]")).to_be_hidden()
     expect(dialog.locator("[data-github-import-footer]")).to_have_text(FOOTER)
 
     page.wait_for_function(
         "() => document.querySelectorAll('[data-github-import-list] .translation-github-entry').length === 28"
     )
+    expect(dialog.locator("[data-github-import-list] .translation-github-entry")).to_have_count(28)
     csb = _entry(page, "csb")
-    expect(csb.locator("h4")).to_have_text("CSB — Christian Standard Bible")
+    expect(csb.locator(".translation-github-abbreviation")).to_have_text("CSB")
+    expect(csb.locator(".translation-github-name")).to_have_text("Christian Standard Bible")
+    expect(csb.locator("details")).not_to_have_attribute("open", "")
     expect(csb.locator(".translation-github-meta")).to_have_text(
         "Source: GitHub · Third-party resource"
     )
@@ -112,10 +140,20 @@ def test_import_bible_dialog_renders_github_catalog_disclaimer_and_search(page, 
     expect(csb.locator(".translation-github-copyright")).to_contain_text(
         "Holman Bible Publishers"
     )
+    expect(csb.locator(".translation-github-attribution")).to_contain_text(
+        "Holman Bible Publishers"
+    )
+    expect(csb.locator(".translation-github-source-meta")).to_contain_text(
+        "EnglishCSBBible.xml"
+    )
+    expect(csb.locator(".translation-github-source-meta")).to_contain_text(REVISION[:12])
+    csb.locator("summary").click()
+    expect(csb.locator("details")).to_have_attribute("open", "")
+    expect(csb.locator(".translation-github-copyright")).to_be_visible()
     csb_button = csb.locator('button[data-github-translation-import="csb"]')
     expect(csb_button).to_be_visible()
     expect(csb_button).to_have_text("Import")
-    expect(csb_button).to_be_disabled()
+    expect(csb_button).to_be_enabled()
     expect(csb.locator("a")).to_have_attribute(
         "href",
         f"{REPOSITORY_URL}/blob/{REVISION}/EnglishCSBBible.xml",
@@ -124,24 +162,37 @@ def test_import_bible_dialog_renders_github_catalog_disclaimer_and_search(page, 
     bsb = _entry(page, "bsb")
     import_button = bsb.locator('button[data-github-translation-import="bsb"]')
     expect(import_button).to_be_visible()
-    expect(import_button).to_be_disabled()
+    expect(import_button).to_be_enabled()
     expect(_entry(page, "asv").locator("[data-github-translation-installed='asv']")).to_be_visible()
     expect(_entry(page, "kjv").locator("[data-github-translation-installed='kjv']")).to_be_visible()
     assert dialog.locator("button[data-github-translation-import]").count() == 26
 
-    confirm = dialog.locator("[data-github-import-confirm]")
+    # The full disclaimer and lawful-use confirmation are shown before the first import.
+    import_button.click()
+    consent = dialog.locator("[data-github-import-consent]")
+    expect(consent).to_be_visible()
+    expect(consent.locator("[data-github-import-disclaimer]")).to_have_text(DISCLAIMER)
+    expect(
+        consent.locator("[data-github-import-confirm]").locator("xpath=..")
+    ).to_contain_text(CONFIRMATION)
+    confirm = consent.locator("[data-github-import-confirm]")
+    expect(confirm).not_to_be_checked()
+    continue_button = consent.locator("[data-github-import-confirm-continue]")
+    expect(continue_button).to_be_disabled()
     confirm.check()
-    expect(import_button).to_be_enabled()
-    expect(csb_button).to_be_enabled()
+    expect(continue_button).to_be_enabled()
     confirm.uncheck()
-    expect(import_button).to_be_disabled()
-    expect(csb_button).to_be_disabled()
+    expect(continue_button).to_be_disabled()
+    consent.locator("[data-close-github-import-consent]").first.click()
+    expect(consent).to_be_hidden()
+    expect(import_button).to_be_enabled()
 
     search = dialog.get_by_label("Search translations")
     search.fill("ESV")
     expect(dialog.locator(".translation-github-entry")).to_have_count(1)
-    expect(dialog.locator(".translation-github-entry h4")).to_have_text(
-        "ESV — English Standard Version"
+    expect(dialog.locator(".translation-github-entry .translation-github-abbreviation")).to_have_text("ESV")
+    expect(dialog.locator(".translation-github-entry .translation-github-name")).to_have_text(
+        "English Standard Version"
     )
     search.fill("no such translation")
     expect(dialog.locator("[data-github-import-empty]")).to_have_text(
@@ -151,16 +202,29 @@ def test_import_bible_dialog_renders_github_catalog_disclaimer_and_search(page, 
     search.fill("")
     expect(dialog.locator(".translation-github-entry")).to_have_count(28)
 
-    # Keyboard navigation: confirmation -> search, Enter must not submit the manual form.
-    confirm.focus()
-    page.keyboard.press("Tab")
-    expect(search).to_be_focused()
+    # Tabs switch between the GitHub list and the manual XML upload.
+    github_tab = dialog.locator("[data-translation-import-tab='github']")
+    manual_tab = dialog.locator("[data-translation-import-tab='manual']")
+    github_tab.focus()
+    page.keyboard.press("ArrowRight")
+    expect(manual_tab).to_have_attribute("aria-selected", "true")
+    expect(dialog.locator("[data-translation-import-manual]")).to_be_visible()
+    expect(dialog.get_by_role("heading", name="Import Your Own XML File")).to_be_visible()
+    expect(dialog.locator("[data-github-import-section]")).to_be_hidden()
+    expect(manual_tab).to_be_focused()
+    page.keyboard.press("ArrowLeft")
+    expect(github_tab).to_have_attribute("aria-selected", "true")
+    expect(dialog.locator("[data-github-import-section]")).to_be_visible()
+    expect(dialog.locator("[data-translation-import-manual]")).to_be_hidden()
+
+    # Enter in search must not submit the manual form; Escape closes the dialog.
+    search.focus()
     page.keyboard.press("Enter")
     expect(dialog).to_be_visible()
     page.keyboard.press("Escape")
     expect(dialog).to_be_hidden()
 
-    # Mobile layout keeps the dialog inside the viewport with a scrollable list.
+    # Mobile layout keeps the dialog inside the viewport with one scrolling body.
     # The desktop toolbar button is hidden at this width, so open the same dialog
     # through its existing click handler.
     set_viewport(page, 390, 844, True)
@@ -174,18 +238,34 @@ def test_import_bible_dialog_renders_github_catalog_disclaimer_and_search(page, 
     assert dialog_box is not None
     assert dialog_box["x"] >= 0
     assert dialog_box["width"] <= 390
+    assert dialog_box["y"] >= 0
+    assert dialog_box["y"] + dialog_box["height"] <= 844
     metrics = page.evaluate(
         """
-        () => ({
-          scrollWidth: document.documentElement.scrollWidth,
-          clientWidth: document.documentElement.clientWidth,
-          listClientHeight: document.querySelector('[data-github-import-list]').clientHeight,
-          listScrollHeight: document.querySelector('[data-github-import-list]').scrollHeight,
-        })
+        () => {
+          const list = document.querySelector('[data-github-import-list]');
+          const body = document.querySelector('[data-translation-import-body]');
+          const dock = document.querySelector('.app-dock');
+          const overlay = document.querySelector('[data-translation-import-dialog]');
+          return {
+            scrollWidth: document.documentElement.scrollWidth,
+            clientWidth: document.documentElement.clientWidth,
+            listOverflowY: getComputedStyle(list).overflowY,
+            listClientHeight: list.clientHeight,
+            listScrollHeight: list.scrollHeight,
+            bodyClientHeight: body.clientHeight,
+            bodyScrollHeight: body.scrollHeight,
+            overlayZIndex: Number(getComputedStyle(overlay).zIndex),
+            dockZIndex: Number(getComputedStyle(dock).zIndex),
+          };
+        }
         """
     )
     assert metrics["scrollWidth"] <= metrics["clientWidth"], metrics
-    assert metrics["listScrollHeight"] > metrics["listClientHeight"], metrics
+    assert metrics["listOverflowY"] == "visible", metrics
+    assert metrics["listScrollHeight"] <= metrics["listClientHeight"] + 1, metrics
+    assert metrics["bodyScrollHeight"] > metrics["bodyClientHeight"], metrics
+    assert metrics["overlayZIndex"] > metrics["dockZIndex"], metrics
     dialog.locator("[data-close-translation-import]").first.click()
     expect(dialog).to_be_hidden()
 
@@ -220,12 +300,11 @@ def test_direct_github_import_stores_provenance_handles_failures_and_can_be_remo
     dialog = _open_import_dialog(page)
     _wait_for_catalog(page)
 
-    dialog.locator("[data-github-import-confirm]").check()
     bsb_button = _entry(page, "bsb").locator(
         'button[data-github-translation-import="bsb"]'
     )
     expect(bsb_button).to_be_enabled()
-    bsb_button.click()
+    _accept_first_import(page, dialog, "bsb")
 
     status = dialog.locator("[data-github-import-status]")
     status.wait_for(state="visible")
@@ -288,8 +367,7 @@ def test_direct_github_import_stores_provenance_handles_failures_and_can_be_remo
     dialog = _open_import_dialog(page)
     _wait_for_catalog(page)
     expect(_entry(page, "bsb").locator("[data-github-translation-installed='bsb']")).to_be_visible()
-    dialog.locator("[data-github-import-confirm]").check()
-
+    # The lawful-use confirmation is remembered for the rest of this session.
     _entry(page, "darby").locator('button[data-github-translation-import="darby"]').click()
     page.wait_for_function(
         "() => document.querySelector('[data-github-import-status]')?.textContent?.includes('not well-formed')"
@@ -371,10 +449,8 @@ def test_unverified_source_import_uses_pinned_url_and_keeps_license_metadata(
     _wait_for_catalog(page)
     csb = _entry(page, "csb")
     csb_button = csb.locator('button[data-github-translation-import="csb"]')
-    expect(csb_button).to_be_disabled()
-    dialog.locator("[data-github-import-confirm]").check()
     expect(csb_button).to_be_enabled()
-    csb_button.click()
+    _accept_first_import(page, dialog, "csb")
 
     page.wait_for_function(
         "() => document.querySelector('[data-github-import-status]')?.textContent?.includes('was imported and is available')"
@@ -435,7 +511,6 @@ def test_direct_github_import_reports_storage_failure(page, public_app_base_url)
     open_home(page, public_app_base_url)
     dialog = _open_import_dialog(page)
     _wait_for_catalog(page)
-    dialog.locator("[data-github-import-confirm]").check()
     page.evaluate(
         """
         () => {
@@ -445,7 +520,7 @@ def test_direct_github_import_reports_storage_failure(page, public_app_base_url)
         }
         """
     )
-    _entry(page, "bsb").locator('button[data-github-translation-import="bsb"]').click()
+    _accept_first_import(page, dialog, "bsb")
     page.wait_for_function(
         "() => document.querySelector('[data-github-import-status]')?.textContent?.includes('not enough storage')"
     )
@@ -479,24 +554,16 @@ def test_rapid_clicks_and_close_reopen_do_not_duplicate_or_delete_imports(
     open_home(page, public_app_base_url)
     dialog = _open_import_dialog(page)
     _wait_for_catalog(page)
-    dialog.locator("[data-github-import-confirm]").check()
     bsb_button = _entry(page, "bsb").locator('button[data-github-translation-import="bsb"]')
     expect(bsb_button).to_be_enabled()
 
-    page.evaluate(
-        """
-        () => {
-          const button = document.querySelector(
-            '[data-github-translation-id="bsb"] button[data-github-translation-import="bsb"]'
-          );
-          const fire = () => button.dispatchEvent(
-            new MouseEvent("click", {bubbles: true, cancelable: true})
-          );
-          fire();
-          fire();
-        }
-        """
-    )
+    # The first import shows the lawful-use confirmation before downloading.
+    bsb_button.click()
+    consent = dialog.locator("[data-github-import-consent]")
+    expect(consent).to_be_visible()
+    consent.locator("[data-github-import-confirm]").check()
+    consent.locator("[data-github-import-confirm-continue]").click()
+    expect(consent).to_be_hidden()
     deadline = time.time() + 10
     while not requests and time.time() < deadline:
         page.wait_for_timeout(50)
@@ -528,16 +595,33 @@ def test_rapid_clicks_and_close_reopen_do_not_duplicate_or_delete_imports(
     )
     assert stored == {"dataset": False, "api": False}
 
-    # Reopen and import once. A held response can then complete normally.
+    # Reopen after the session acknowledgement and fire rapid clicks.
     held.clear()
     dialog = _open_import_dialog(page)
     _wait_for_catalog(page)
-    dialog.locator("[data-github-import-confirm]").check()
-    _entry(page, "bsb").locator('button[data-github-translation-import="bsb"]').click()
+    page.evaluate(
+        """
+        () => {
+          const button = document.querySelector(
+            '[data-github-translation-id="bsb"] button[data-github-translation-import="bsb"]'
+          );
+          const fire = () => button.dispatchEvent(
+            new MouseEvent("click", {bubbles: true, cancelable: true})
+          );
+          fire();
+          fire();
+        }
+        """
+    )
     deadline = time.time() + 10
-    while not held and time.time() < deadline:
+    while len(requests) < 2 and time.time() < deadline:
         page.wait_for_timeout(50)
     assert len(requests) == 2
+    assert requests == [
+        _pinned_url("EnglishBereanBible.xml"),
+        _pinned_url("EnglishBereanBible.xml"),
+    ]
+    assert dialog.get_attribute("data-github-import-busy") == "true"
     held[0].fulfill(
         status=200,
         headers={
@@ -594,10 +678,7 @@ def test_multi_tab_import_lock_blocks_a_second_concurrent_download(
         open_home(page_one, public_app_base_url)
         dialog_one = _open_import_dialog(page_one)
         _wait_for_catalog(page_one)
-        dialog_one.locator("[data-github-import-confirm]").check()
-        _entry(page_one, "bsb").locator(
-            'button[data-github-translation-import="bsb"]'
-        ).click()
+        _accept_first_import(page_one, dialog_one, "bsb")
         deadline = time.time() + 10
         while not held and time.time() < deadline:
             page_one.wait_for_timeout(50)
@@ -606,10 +687,7 @@ def test_multi_tab_import_lock_blocks_a_second_concurrent_download(
         open_home(page_two, public_app_base_url)
         dialog_two = _open_import_dialog(page_two)
         _wait_for_catalog(page_two)
-        dialog_two.locator("[data-github-import-confirm]").check()
-        _entry(page_two, "bsb").locator(
-            'button[data-github-translation-import="bsb"]'
-        ).click()
+        _accept_first_import(page_two, dialog_two, "bsb")
         page_two.wait_for_function(
             "() => document.querySelector('[data-github-import-status]')?.textContent?.includes('another tab')"
         )
@@ -662,8 +740,7 @@ def test_imported_translation_reads_offline_and_stays_device_local(
     open_home(page, public_app_base_url)
     dialog = _open_import_dialog(page)
     _wait_for_catalog(page)
-    dialog.locator("[data-github-import-confirm]").check()
-    _entry(page, "bsb").locator('button[data-github-translation-import="bsb"]').click()
+    _accept_first_import(page, dialog, "bsb")
     page.wait_for_function(
         "() => document.querySelector('[data-github-import-status]')?.textContent?.includes('was imported and is available')"
     )
@@ -712,6 +789,126 @@ def test_imported_translation_reads_offline_and_stays_device_local(
         other_context.close()
 
 
+@pytest.mark.parametrize(
+    "width,height",
+    [
+        (320, 568),
+        (375, 667),
+        (390, 844),
+        (430, 932),
+        (1280, 900),
+    ],
+)
+def test_import_bible_modal_respects_viewport_safe_areas_and_touch_targets(
+    page, public_app_base_url, artifacts_dir, width, height
+):
+    open_home(page, public_app_base_url)
+    set_viewport(page, width, height, width < 600)
+    page.evaluate(
+        "() => document.querySelector('[data-testid=\"translation-import-button\"]').click()"
+    )
+    dialog = page.locator("[data-translation-import-dialog]")
+    expect(dialog).to_be_visible()
+    _wait_for_catalog(page)
+
+    expect(dialog.locator("[data-github-import-section]")).to_be_visible()
+    expect(dialog.get_by_label("Search translations")).to_be_visible()
+    expect(dialog.locator(".translation-github-entry").first).to_be_visible()
+
+    modal_box = dialog.locator(".translation-selector").bounding_box()
+    assert modal_box is not None, "modal must have a layout box"
+    assert modal_box["x"] >= 0, modal_box
+    assert modal_box["x"] + modal_box["width"] <= width + 1, modal_box
+    assert modal_box["y"] >= 0, modal_box
+    assert modal_box["y"] + modal_box["height"] <= height + 1, modal_box
+
+    geometry = page.evaluate(
+        """
+        () => {
+          const dialog = document.querySelector('[data-translation-import-dialog]');
+          const modal = dialog.querySelector('.translation-selector');
+          const body = dialog.querySelector('[data-translation-import-body]');
+          const list = dialog.querySelector('[data-github-import-list]');
+          const dock = document.querySelector('.app-dock');
+          const selectors = [
+            '[data-close-translation-import]',
+            '[data-translation-import-tab="github"]',
+            '[data-translation-import-tab="manual"]',
+            '[data-github-import-search]',
+            '[data-github-translation-id="bsb"] button',
+            '[data-github-translation-id="bsb"] summary',
+          ];
+          const heights = {};
+          for (const selector of selectors) {
+            const element = dialog.querySelector(selector);
+            heights[selector] = element ? element.getBoundingClientRect().height : 0;
+          }
+          return {
+            scrollWidth: document.documentElement.scrollWidth,
+            clientWidth: document.documentElement.clientWidth,
+            modalScrollWidth: modal.scrollWidth,
+            modalClientWidth: modal.clientWidth,
+            bodyOverflowY: getComputedStyle(body).overflowY,
+            listOverflowY: getComputedStyle(list).overflowY,
+            listScrollHeight: list.scrollHeight,
+            listClientHeight: list.clientHeight,
+            overlayZIndex: Number(getComputedStyle(dialog).zIndex),
+            dockZIndex: dock ? Number(getComputedStyle(dock).zIndex) : 0,
+            heights,
+          };
+        }
+        """
+    )
+    assert geometry["scrollWidth"] <= geometry["clientWidth"], geometry
+    assert geometry["modalScrollWidth"] <= geometry["modalClientWidth"], geometry
+    assert geometry["bodyOverflowY"] in {"auto", "scroll"}, geometry
+    assert geometry["listOverflowY"] == "visible", geometry
+    assert geometry["listScrollHeight"] <= geometry["listClientHeight"] + 1, geometry
+    assert geometry["overlayZIndex"] > geometry["dockZIndex"], geometry
+    for selector, element_height in geometry["heights"].items():
+        assert element_height >= 44, (selector, element_height)
+
+    # The close button stays visible while the single scrolling body moves.
+    page.evaluate(
+        "() => { const body = document.querySelector('[data-translation-import-body]'); body.scrollTop = body.scrollHeight; }"
+    )
+    close_box = dialog.locator("[data-close-translation-import]").first.bounding_box()
+    assert close_box is not None
+    assert close_box["y"] >= 0 and close_box["y"] + close_box["height"] <= height, close_box
+    page.evaluate(
+        "() => { document.querySelector('[data-translation-import-body]').scrollTop = 0; }"
+    )
+    capture_screenshot(
+        page, artifacts_dir / f"import-bible-github-{width}x{height}.png"
+    )
+
+    # The session confirmation panel fits the same viewport and has its own close button.
+    _entry(page, "bsb").locator('button[data-github-translation-import="bsb"]').click()
+    consent = dialog.locator("[data-github-import-consent]")
+    expect(consent).to_be_visible()
+    consent_box = consent.locator(".translation-import-consent-panel").bounding_box()
+    assert consent_box is not None
+    assert consent_box["x"] >= 0 and consent_box["x"] + consent_box["width"] <= width + 1
+    assert consent_box["y"] >= 0 and consent_box["y"] + consent_box["height"] <= height + 1
+    expect(consent.locator("[data-github-import-disclaimer]")).to_have_text(DISCLAIMER)
+    expect(consent.locator("[data-github-import-confirm]")).to_be_visible()
+    capture_screenshot(
+        page, artifacts_dir / f"import-bible-consent-{width}x{height}.png"
+    )
+    consent.locator("[data-close-github-import-consent]").first.click()
+    expect(consent).to_be_hidden()
+
+    # The manual upload tab stays usable at every width.
+    dialog.locator("[data-translation-import-tab='manual']").click()
+    expect(dialog.locator("[data-translation-import-manual]")).to_be_visible()
+    expect(dialog.locator("[data-translation-import-manual] button[type='submit']")).to_be_visible()
+    capture_screenshot(
+        page, artifacts_dir / f"import-bible-manual-{width}x{height}.png"
+    )
+    dialog.locator("[data-close-translation-import]").first.click()
+    expect(dialog).to_be_hidden()
+
+
 def test_manual_xml_import_remains_device_local(page, public_app_base_url):
     manual_xml = """
     <XMLBIBLE biblename="Manual Test" language="en">
@@ -725,6 +922,8 @@ def test_manual_xml_import_remains_device_local(page, public_app_base_url):
     open_home(page, public_app_base_url)
     dialog = _open_import_dialog(page)
     _wait_for_catalog(page)
+    dialog.locator("[data-translation-import-tab='manual']").click()
+    expect(dialog.locator("[data-translation-import-manual]")).to_be_visible()
 
     dialog.locator("[data-translation-import-name]").fill("Manual Test Bible")
     dialog.locator("[data-translation-import-file]").set_input_files(

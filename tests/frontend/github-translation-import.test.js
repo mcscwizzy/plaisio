@@ -316,10 +316,17 @@ test("provenance, duplicate handling, and dataset validation preserve source att
   );
 });
 
-test("Import Bible dialog keeps the manual flow and adds the GitHub flow", () => {
+test("Import Bible dialog tabs the GitHub and manual flows and keeps metadata in details", () => {
   assert.equal(htmxSource.includes("data-translation-import-manual"), true);
   assert.equal(htmxSource.includes("Import Your Own XML File"), true);
   assert.equal(htmxSource.includes("Import from GitHub"), true);
+  assert.equal(htmxSource.includes("data-translation-import-tab"), true);
+  assert.equal(htmxSource.includes("setTranslationImportTab"), true);
+  assert.equal(htmxSource.includes("data-github-import-consent"), true);
+  assert.equal(htmxSource.includes("githubImportAcknowledged"), true);
+  assert.equal(htmxSource.includes("translation-github-details"), true);
+  assert.equal(htmxSource.includes("translation-github-abbreviation"), true);
+  assert.equal(htmxSource.includes("translation-github-attribution"), true);
   assert.equal(htmxSource.includes("translation-github-icon"), true);
   assert.equal(
     htmxSource.includes('https://github.com/Beblia/Holy-Bible-XML-Format'),
@@ -336,7 +343,7 @@ test("Import Bible dialog keeps the manual flow and adds the GitHub flow", () =>
   assert.equal(htmxSource.includes("Unverified source"), false);
   assert.equal(htmxSource.includes("status.textContent = \"Unverified\";"), false);
   assert.equal(htmxSource.includes("Direct import is not enabled"), false);
-  assert.equal(htmxSource.includes("button.disabled = busy || !confirmed;"), true);
+  assert.equal(htmxSource.includes("button.disabled = busy;"), true);
   assert.equal(htmxSource.includes("parseDeviceTranslationXml"), true);
   assert.equal(htmxSource.includes("offlineDb.cacheApiResponse(offlineDataUrl, payload)"), true);
   assert.equal(htmxSource.includes("classifyExistingRecord"), true);
@@ -351,10 +358,10 @@ test("Import Bible dialog keeps the manual flow and adds the GitHub flow", () =>
 
 test("shell loads the GitHub import helper and caches the catalog metadata", () => {
   const helperIndex = indexTemplate.indexOf(
-    "<script src=\"{{ static_asset('/github-translation-import.js') }}?v=20261226translations2\" defer></script>",
+    "<script src=\"{{ static_asset('/github-translation-import.js') }}?v=20261227translations1\" defer></script>",
   );
   const htmxIndex = indexTemplate.indexOf(
-    "<script src=\"{{ static_asset('/htmx-lite.js') }}?v=20261227lx4\" defer></script>",
+    "<script src=\"{{ static_asset('/htmx-lite.js') }}?v=20261227lx4final1\" defer></script>",
   );
   assert.ok(helperIndex > 0 && htmxIndex > 0 && helperIndex < htmxIndex);
   assert.equal(

@@ -1773,7 +1773,7 @@ def test_translation_comparison_mobile_layout_back_navigation_and_focus(driver, 
         return originalFetch(input, init);
       };
     """})
-    HomePage(driver, wait, base_url).open().wait_loaded()
+    page = HomePage(driver, wait, base_url).open().wait_loaded()
     wait.until(lambda _driver: driver.execute_script("return Boolean(window.BHFStudySelection);"))
     selection = {
         "book": "John", "chapter": 4, "translation": "kjv", "selectedVerses": [4],
@@ -1825,7 +1825,7 @@ def test_translation_comparison_mobile_layout_back_navigation_and_focus(driver, 
     assert layout["verseNumbers"] == [4]
     assert layout["heading"].startswith("KJV")
 
-    driver.find_element(By.CSS_SELECTOR, "[data-companion-back]").click()
+    page.click("[data-companion-back]")
     wait.until(
         lambda _driver: driver.execute_script(
             "return window.BHFStudyCompanion.getState().resource === null;"

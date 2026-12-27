@@ -32,9 +32,40 @@ be installed or imported first.
 ## Import Bible Dialog
 
 Open **Import Bible** from the reader toolbar, the mobile translation controls,
-or the library settings panel. The dialog has two sections.
+or the library settings panel. The dialog has two tabs and opens on **From
+GitHub** by default. The manual XML upload is in the **Upload XML** tab.
 
-### 1. Import Your Own XML File
+On mobile, the dialog is a bottom sheet with a persistent close button, one
+scrolling body, iOS safe-area padding, and 44px minimum touch targets. The app
+dock sits behind the dialog overlay.
+
+### 1. From GitHub (default tab)
+
+This tab lists English XML sources from the third-party
+[Beblia/Holy-Bible-XML-Format](https://github.com/Beblia/Holy-Bible-XML-Format)
+repository. The search field and translation list show immediately.
+
+- Each compact row shows the abbreviation, the full name, and an **Import**
+  button or its installed state.
+- Expand **Details** on a row to see "Source: GitHub · Third-party resource",
+  edition, copyright, attribution, source file name, pinned source revision,
+  and the **View source file** link.
+- **Source details** holds the GitHub icon, the repository link, and the
+  third-party source note.
+- The footer reads: "Imported translations are stored on this device only."
+- Unverified sources show an **Import** button too, and their licensing status
+  stays internal metadata.
+
+Before the first GitHub import in a browser session, PLAISIO shows a
+confirmation panel with the full disclaimer: "PLAISIO supports XML imports but
+does not endorse, host, distribute, or provide support for third-party
+translation resources; users are responsible for obtaining translations
+lawfully." The panel also requires the confirmation: "I confirm that I have the
+right to use the translation I import on this device." After the user confirms,
+later GitHub imports in the same session do not repeat the panel. PLAISIO does
+not present unverified sources as officially licensed.
+
+### 2. Upload XML
 
 This is the manual, device-local import path.
 
@@ -48,28 +79,6 @@ The browser parses the XML and stores the normalized dataset in IndexedDB. No
 XML bytes or parsed text are sent to the PLAISIO server. The imported
 translation appears in the available translations list, becomes selectable in
 the reader, and remains device-local.
-
-### 2. Import from GitHub
-
-This section lists English XML sources from the third-party
-[Beblia/Holy-Bible-XML-Format](https://github.com/Beblia/Holy-Bible-XML-Format)
-repository. The section shows:
-
-- A GitHub icon and a link to the repository.
-- The disclaimer: "PLAISIO supports XML imports but does not endorse, host,
-  distribute, or provide support for third-party translation resources; users
-  are responsible for obtaining translations lawfully."
-- A required confirmation checkbox: "I confirm that I have the right to use the
-  translation I import on this device."
-- A searchable, scrollable list of English translations. Each entry shows the
-  abbreviation, display name, "Source: GitHub · Third-party resource", its
-  copyright or attribution metadata where available, and either an **Import**
-  button or its installed state. Unverified sources show an **Import** button
-  too, and their licensing status stays internal metadata.
-- The footer: "Imported translations are stored on this device only."
-
-Import buttons stay disabled until the lawful-use confirmation is checked.
-PLAISIO does not present unverified sources as officially licensed.
 
 ## GitHub Catalog and Eligibility
 
@@ -119,8 +128,8 @@ file is the Matthew Bible, a composite of Tyndale and Coverdale texts. See the
 
 ## Direct GitHub Import Flow
 
-When the user acknowledges the lawful-use confirmation and selects **Import**
-for any listed translation:
+When the user confirms the lawful-use panel and selects **Import** for any
+listed translation:
 
 1. The browser downloads the pinned XML file directly from
    `raw.githubusercontent.com`. PLAISIO does not use a backend proxy.

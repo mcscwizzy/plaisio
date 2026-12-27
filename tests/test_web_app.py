@@ -1108,7 +1108,7 @@ class WebAssetTests(unittest.TestCase):
         self.assertIn(".word-study-source-word", style)
         self.assertIn('html[data-theme="dark"] .word-study-fact span', style)
         self.assertIn(".translation-selector-overlay {\n  position: fixed;", style)
-        self.assertIn("z-index: 1000;", style)
+        self.assertIn("z-index: 10050;", style)
         self.assertIn("align-items: center;", style)
         self.assertIn("body.translation-selector-open", style)
         self.assertIn(".translation-import-field", style)
@@ -1330,9 +1330,8 @@ class WebAppTests(unittest.TestCase):
         )
 
         self.assertEqual(response["status"], 200)
-        self.assertIn('href="/static/style.css?v=20261227lx4"', response["body"])
-        self.assertIn('src="/static/htmx-lite.js?v=20261227lx4"', response["body"])
-        self.assertIn('src="/static/lexicon-workspace.js?v=20261226lx3final1"', response["body"])
+        self.assertIn('href="/static/style.css?v=20261227lx4final1"', response["body"])
+        self.assertIn('src="/static/htmx-lite.js?v=20261227lx4final1"', response["body"])
         self.assertIn('src="/static/reader-appearance.js?v=20261225reader2"', response["body"])
         self.assertIn('src="/static/htmx-study-panels.js?v=20261219personalstudy1"', response["body"])
         self.assertIn('src="/static/reader-gesture.js?v=20261225reader1"', response["body"])
@@ -1341,8 +1340,7 @@ class WebAppTests(unittest.TestCase):
         self.assertIn('<optgroup label="Old Testament">', response["body"])
         self.assertIn('<optgroup label="New Testament">', response["body"])
         self.assertIn("@import url(\"./styles/reader.css?v=20261225reader2\");", Path("bhf_web/static/style.css").read_text(encoding="utf-8"))
-        self.assertIn("@import url(\"./styles/workspace.css?v=20261226translations2\");", Path("bhf_web/static/style.css").read_text(encoding="utf-8"))
-        self.assertIn("@import url(\"./styles/lexicon.css?v=20261227lx4\");", Path("bhf_web/static/style.css").read_text(encoding="utf-8"))
+        self.assertIn("@import url(\"./styles/workspace.css?v=20261227translations1\");", Path("bhf_web/static/style.css").read_text(encoding="utf-8"))
         self.assertIn('src="/static/companion-context.js?v=20261218discoveryfix1"', response["body"])
         self.assertIn('src="/static/companion-context-controller.js?v=20261219research2"', response["body"])
         self.assertIn('src="/static/companion-discoveries.js?v=20261224phase6f1"', response["body"])
@@ -1408,13 +1406,11 @@ class WebAppTests(unittest.TestCase):
         self.assertIn('/static/reader-navigation.js', service_worker["body"])
         self.assertIn('/static/reader-navigation.js?v=20261219passagenav1', service_worker["body"])
         self.assertIn('/static/reader-selection.js', service_worker["body"])
-        self.assertIn('/static/style.css?v=20261227lx4', service_worker["body"])
-        self.assertIn('/static/styles/lexicon.css?v=20261227lx4', service_worker["body"])
-        self.assertIn('/static/lexicon-workspace.js?v=20261226lx3final1', service_worker["body"])
+        self.assertIn('/static/style.css?v=20261227lx4final1', service_worker["body"])
         self.assertIn('/static/styles/companion.css?v=20261224phase6f1', service_worker["body"])
         self.assertIn('/static/research-trail-reader.js?v=20261224safari1', service_worker["body"])
         self.assertIn('/static/htmx-study-panels.js?v=20261219personalstudy1', service_worker["body"])
-        self.assertIn('/static/htmx-lite.js?v=20261227lx4', service_worker["body"])
+        self.assertIn('/static/htmx-lite.js?v=20261227lx4final1', service_worker["body"])
         self.assertIn('/static/companion-context.js', service_worker["body"])
         self.assertIn('/static/companion-context-controller.js', service_worker["body"])
         self.assertIn('/static/saved-passage-state.js', service_worker["body"])
@@ -1473,7 +1469,7 @@ class WebAppTests(unittest.TestCase):
         for path, version in sorted(versioned):
             self.assertIn(f'"/static{path}?v={version}"', service_worker)
 
-        self.assertIn('const CACHE_VERSION = "v83"', service_worker)
+        self.assertIn('const CACHE_VERSION = "v84"', service_worker)
         for obsolete in (
             "phase5d5",
             "/static/style.css?v=20261221nav1",
