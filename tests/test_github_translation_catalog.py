@@ -120,7 +120,7 @@ def test_catalog_copy_matches_required_ui_text():
     assert catalog["third_party_label"] == "Source: GitHub · Third-party resource"
 
 
-def test_only_verified_public_domain_sources_are_enabled():
+def test_catalog_retains_public_domain_verification_metadata():
     catalog = _load_catalog()
     eligible = {
         entry["id"]
@@ -136,6 +136,7 @@ def test_only_verified_public_domain_sources_are_enabled():
             assert entry["expected_maximum_verse_count"] >= 31200
         else:
             assert entry["import_eligibility"] == "unverified"
+            assert entry["eligibility_reason"].strip()
     for protected_id in ("niv", "esv", "csb", "nasb", "lsb", "nlt"):
         entry = next(item for item in catalog["translations"] if item["id"] == protected_id)
         assert entry["import_eligibility"] == "unverified"
@@ -167,9 +168,13 @@ def test_static_route_serves_the_catalog_and_shell_loads_the_helper():
     assert index.status_code == 200
     body = index.text
     helper_position = body.find("github-translation-import.js")
-    htmx_position = body.find("htmx-lite.js?v=20261226translations1")
+    htmx_position = body.find("htmx-lite.js?v=20261226translations2")
     assert helper_position != -1 and htmx_position != -1
     assert helper_position < htmx_position
-    assert DISCLAIMER in (ROOT / "bhf_web/static/htmx-lite.js").read_text(encoding="utf-8")
-    assert CONFIRMATION in (ROOT / "bhf_web/static/htmx-lite.js").read_text(encoding="utf-8")
-    assert FOOTER in (ROOT / "bhf_web/static/htmx-lite.js").read_text(encoding="utf-8")
+    htmx_source = (ROOT / "bhf_web/static/htmx-lite.js").read_text(encoding="utf-8")
+    assert DISCLAIMER in htmx_source
+    assert CONFIRMATION in htmx_source
+    assert FOOTER in htmx_source
+    assert 'importButton.textContent = "Import";' in htmx_source
+    assert "Unverified source" not in htmx_source
+    assert "Direct import is not enabled" not in htmx_source

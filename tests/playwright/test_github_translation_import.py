@@ -105,8 +105,17 @@ def test_import_bible_dialog_renders_github_catalog_disclaimer_and_search(page, 
     expect(csb.locator(".translation-github-meta")).to_have_text(
         "Source: GitHub · Third-party resource"
     )
-    expect(csb.locator("[data-github-translation-unverified='csb']")).to_be_visible()
-    expect(csb.locator("button[data-github-translation-import]")).to_have_count(0)
+    expect(csb).to_have_attribute("data-github-import-eligibility", "unverified")
+    expect(csb.locator("[data-github-translation-unverified]")).to_have_count(0)
+    expect(csb).not_to_contain_text("Unverified")
+    expect(csb).not_to_contain_text("Direct import is not enabled")
+    expect(csb.locator(".translation-github-copyright")).to_contain_text(
+        "Holman Bible Publishers"
+    )
+    csb_button = csb.locator('button[data-github-translation-import="csb"]')
+    expect(csb_button).to_be_visible()
+    expect(csb_button).to_have_text("Import")
+    expect(csb_button).to_be_disabled()
     expect(csb.locator("a")).to_have_attribute(
         "href",
         f"{REPOSITORY_URL}/blob/{REVISION}/EnglishCSBBible.xml",
@@ -118,13 +127,15 @@ def test_import_bible_dialog_renders_github_catalog_disclaimer_and_search(page, 
     expect(import_button).to_be_disabled()
     expect(_entry(page, "asv").locator("[data-github-translation-installed='asv']")).to_be_visible()
     expect(_entry(page, "kjv").locator("[data-github-translation-installed='kjv']")).to_be_visible()
-    assert dialog.locator("button[data-github-translation-import]").count() == 4
+    assert dialog.locator("button[data-github-translation-import]").count() == 26
 
     confirm = dialog.locator("[data-github-import-confirm]")
     confirm.check()
     expect(import_button).to_be_enabled()
+    expect(csb_button).to_be_enabled()
     confirm.uncheck()
     expect(import_button).to_be_disabled()
+    expect(csb_button).to_be_disabled()
 
     search = dialog.get_by_label("Search translations")
     search.fill("ESV")
@@ -333,6 +344,80 @@ def test_direct_github_import_stores_provenance_handles_failures_and_can_be_remo
     assert removed == {"dataset": False, "api": False}
     expect(page.locator("[data-reader-translation]")).not_to_have_value("bsb")
     selector.locator("[data-close-translation-selector]").click()
+
+
+def test_unverified_source_import_uses_pinned_url_and_keeps_license_metadata(
+    page, public_app_base_url
+):
+    requests = []
+
+    def handle_download(route):
+        requests.append(route.request.url)
+        if route.request.url == _pinned_url("EnglishCSBBible.xml"):
+            route.fulfill(
+                status=200,
+                headers={
+                    "Content-Type": "text/plain; charset=utf-8",
+                    "Access-Control-Allow-Origin": "*",
+                },
+                body=SYNTHETIC_XML,
+            )
+            return
+        route.abort("failed")
+
+    page.route(RAW_PATTERN, handle_download)
+    open_home(page, public_app_base_url)
+    dialog = _open_import_dialog(page)
+    _wait_for_catalog(page)
+    csb = _entry(page, "csb")
+    csb_button = csb.locator('button[data-github-translation-import="csb"]')
+    expect(csb_button).to_be_disabled()
+    dialog.locator("[data-github-import-confirm]").check()
+    expect(csb_button).to_be_enabled()
+    csb_button.click()
+
+    page.wait_for_function(
+        "() => document.querySelector('[data-github-import-status]')?.textContent?.includes('was imported and is available')"
+    )
+    expect(dialog.locator("[data-github-import-status]")).to_have_attribute(
+        "data-tone", "success"
+    )
+    expect(csb.locator("[data-github-translation-installed='csb']")).to_be_visible()
+    assert requests == [_pinned_url("EnglishCSBBible.xml")]
+
+    stored = page.evaluate(
+        """
+        async () => {
+          const record = await window.BHFOfflineDB.get("translations", "csb");
+          const payload = record?.payload || {};
+          const dataset = payload.dataset || {};
+          const offlineChapter = await window.BHFOfflineDB.readApiResponse(
+            "/api/bible/John/1?translation=csb"
+          );
+          return {
+            installation: payload.installation || {},
+            translation: dataset.translation || {},
+            offlineVerse: offlineChapter?.verses?.[0]?.text || "",
+          };
+        }
+        """
+    )
+    assert stored["installation"]["device_local"] is True
+    assert stored["installation"]["third_party"] is True
+    assert stored["installation"]["origin"] == "github_import"
+    assert stored["installation"]["source_url"] == _pinned_url("EnglishCSBBible.xml")
+    assert stored["installation"]["source_revision"] == REVISION
+    assert stored["installation"]["import_eligibility"] == "unverified"
+    assert stored["translation"]["third_party"] is True
+    assert stored["translation"]["source_url"] == _pinned_url("EnglishCSBBible.xml")
+    assert stored["translation"]["source_revision"] == REVISION
+    assert stored["translation"]["import_eligibility"] == "unverified"
+    assert stored["translation"]["eligibility_reason"]
+    assert "Holman Bible Publishers" in stored["translation"]["copyright"]
+    assert "Holman Bible Publishers" in stored["translation"]["attribution"]
+    assert "licensed" not in stored["translation"]["license"].lower()
+    assert stored["offlineVerse"] == SYNTHETIC_MARKER
+    expect(page.locator("[data-reader-translation]")).to_have_value("csb")
 
 
 def test_direct_github_import_reports_storage_failure(page, public_app_base_url):

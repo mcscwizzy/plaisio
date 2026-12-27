@@ -18,10 +18,10 @@ const SHELL_ASSETS = [
 const STATIC_ASSETS = [
   // Versioned shell assets. Keep these aligned with templates/index.html,
   // templates/offline.html, the CSS @import list, and the web manifest.
-  "/static/style.css?v=20261226translations1",
+  "/static/style.css?v=20261226translations2",
   "/static/styles/theme.css?v=20261219brand1",
   "/static/styles/layout.css?v=20261219brand1",
-  "/static/styles/workspace.css?v=20261226translations1",
+  "/static/styles/workspace.css?v=20261226translations2",
   "/static/styles/maps.css?v=20260813b",
   "/static/styles/utilities.css?v=20261221nav1",
   "/static/styles/companion.css?v=20261224phase6f1",
@@ -40,8 +40,8 @@ const STATIC_ASSETS = [
   "/static/reader-navigation.js?v=20261219passagenav1",
   "/static/theme-init.js?v=phase6d1",
   "/static/runtime-config.js?v=phase6d1",
-  "/static/github-translation-import.js?v=20261226translations1",
-  "/static/htmx-lite.js?v=20261226translations1",
+  "/static/github-translation-import.js?v=20261226translations2",
+  "/static/htmx-lite.js?v=20261226translations2",
   "/static/study-recommendations.js?v=20261007a",
   "/static/companion-context.js?v=20261218discoveryfix1",
   "/static/companion-context-controller.js?v=20261219research2",
