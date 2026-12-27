@@ -103,6 +103,9 @@ RUN chmod +x /app/scripts/docker-entrypoint.sh \
         --redistribution-status "CC BY 4.0 attribution required; combined dataset under CC BY-SA 4.0 with composite attribution and changes notice (see framework/lexical/database/DATA-LICENSE.md)" \
     && python -m framework.lexical.tools.build_word_forms \
         --database /app/.bhf-seed/lexicon.sqlite \
+    && python -m framework.lexical.tools.logical_hash \
+        --database /app/.bhf-seed/lexicon.sqlite \
+        --stamp \
     && python -m framework.lexical.tools.validate_lexicon --strict /app/.bhf-seed/lexicon.sqlite \
     && python -m framework.lexical.tools.smoke_lexicon --database /app/.bhf-seed/lexicon.sqlite \
     && rm -rf /tmp/bhf-lexical-sources /tmp/bhf-commentary \

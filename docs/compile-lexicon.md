@@ -29,7 +29,7 @@ import OSHB verse map + exhaustive KJV coverage rows
 build word_forms
         |
         v
-validate --strict + smoke + coverage report + logical hash
+validate --strict + smoke + coverage report + stamp dataset identity
         |
         v
 gzip -n -9 -> framework/lexical/database/lexicon.sqlite.gz
@@ -84,7 +84,14 @@ python3 -m framework.lexical.tools.build_lexicon_database \
   --greek sources/openscriptures/strongs/greek/StrongsGreekDictionaryXML_1.4/strongsgreek.xml \
   --hebrew-revision 21c9add13bc727d3a951361778e97e3ff7afd1ce \
   --greek-revision 0acd2f251c2d35ff8db2dece4e0593979d3ac223 \
-  --output framework/lexical/database/lexicon.sqlite
+  --output framework/lexical/database/lexicon.sqlite \
+  --hebrew-license "CC BY 4.0" \
+  --hebrew-license-url https://creativecommons.org/licenses/by/4.0/ \
+  --hebrew-redistribution-status "Redistribution allowed with attribution; underlying BDB/Strong's text public domain" \
+  --greek-license "Public Domain -- Copy Freely (strongsgreek.xml XML prologue); XML e-text prepared by Ulrik Petersen" \
+  --greek-license-url "https://github.com/openscriptures/strongs/blob/0acd2f251c2d35ff8db2dece4e0593979d3ac223/greek/StrongsGreekDictionaryXML_1.4/strongsgreek.xml" \
+  --greek-attribution "Strong's Exhaustive Concordance (1890) by James Strong; XML e-text prepared by Ulrik Petersen (Open Scriptures strongs)" \
+  --greek-redistribution-status "Public domain XML text per prologue; upstream repository build script GPL 3.0 is not imported"
 ```
 
 ## Import Hebrew/Aramaic tokens
@@ -216,8 +223,15 @@ python3 -m framework.lexical.tools.smoke_lexicon \
 python3 -m framework.lexical.tools.coverage_report \
   --database framework/lexical/database/lexicon.sqlite
 python3 -m framework.lexical.tools.logical_hash \
-  --database framework/lexical/database/lexicon.sqlite
+  --database framework/lexical/database/lexicon.sqlite \
+  --stamp
 ```
+
+The `--stamp` step writes the logical dataset SHA-256 to the
+`dataset_logical_sha256` metadata row. That row is excluded from the logical
+hash, so stamping does not change the digest it stores. Runtime initialization
+compares it with `lexicon.manifest.json` and replaces an outdated runtime
+database even when its schema version is unchanged.
 
 Expected full-database shape (schema version 4):
 

@@ -195,14 +195,20 @@ def read_oshb_osis(path: str | Path) -> list[dict[str, Any]]:
     return rows
 
 
-def read_oshb_osis_dir(path: str | Path) -> list[dict[str, Any]]:
+def oshb_osis_source_files(path: str | Path) -> list[Path]:
     directory = Path(path)
     if not directory.is_dir():
         raise NotADirectoryError(f"OSHB OSIS directory not found: {directory}")
+    return [
+        file_path
+        for file_path in sorted(directory.glob("*.xml"))
+        if file_path.name != "VerseMap.xml"
+    ]
+
+
+def read_oshb_osis_dir(path: str | Path) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
-    for file_path in sorted(directory.glob("*.xml")):
-        if file_path.name == "VerseMap.xml":
-            continue
+    for file_path in oshb_osis_source_files(path):
         rows.extend(read_oshb_osis(file_path))
     return rows
 
@@ -246,12 +252,16 @@ def read_morphgnt(path: str | Path) -> list[dict[str, Any]]:
     return rows
 
 
-def read_morphgnt_dir(path: str | Path) -> list[dict[str, Any]]:
+def morphgnt_source_files(path: str | Path) -> list[Path]:
     directory = Path(path)
     if not directory.is_dir():
         raise NotADirectoryError(f"MorphGNT directory not found: {directory}")
+    return sorted(directory.glob("*-morphgnt.txt"))
+
+
+def read_morphgnt_dir(path: str | Path) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
-    for file_path in sorted(directory.glob("*-morphgnt.txt")):
+    for file_path in morphgnt_source_files(path):
         rows.extend(read_morphgnt(file_path))
     return rows
 
@@ -815,13 +825,13 @@ def main(argv: list[str] | None = None) -> int:
         source_files.append(str(path))
     for path in args.oshb_osis_dir:
         verse_words.extend(read_oshb_osis_dir(path))
-        source_files.append(str(path))
+        source_files.extend(str(file_path) for file_path in oshb_osis_source_files(path))
     for path in args.morphgnt:
         verse_words.extend(read_morphgnt(path))
         source_files.append(str(path))
     for path in args.morphgnt_dir:
         verse_words.extend(read_morphgnt_dir(path))
-        source_files.append(str(path))
+        source_files.extend(str(file_path) for file_path in morphgnt_source_files(path))
 
     counts = import_verse_tokens(
         args.database,

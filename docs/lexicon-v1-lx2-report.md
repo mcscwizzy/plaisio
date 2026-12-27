@@ -5,15 +5,20 @@ It uses [`lexicon-v1-readiness-audit.md`](lexicon-v1-readiness-audit.md) as the
 baseline authority and does not change CKL scholarly content, research
 discovery, or private translation storage.
 
-> **Current status (2026-12-26 remediation):** the local blockers identified in
-the acceptance review below were addressed on `feature/lexicon-v1-readiness`.
-> The schema is now v4, Greek mapping identity is compatibility-guarded, the
-> verse map has explicit full-coverage states, the generated dataset carries a
-> CC BY-SA 4.0 composite license/attribution notice, and the archive footprint
-> and logical hash were measured and recorded. The branch was not pushed, LX3
-> was not started, and hosted Vercel preview/cold-start behavior remains
-> unverified. See **Remediation update** and **Acceptance status after
-> remediation** below; the earlier review is retained as historical record.
+> **Current status (2026-12-26 final LX2 acceptance checkpoint):** the local
+> blockers identified in the acceptance review below were addressed on
+> `feature/lexicon-v1-readiness`, including the final checkpoint: source
+> hashing excludes Git metadata and uses deterministic relative paths over
+> imported files; runtime initialization rejects same-schema outdated datasets
+> using the packaged manifest; regression tests cover both behaviors; and the
+> rebuilt packaged archive and independently built Docker seed now produce the
+> exact same logical SHA-256
+> (`83d9fedead281f3f4942389f18ef4e2bb1388ac718192b95cba9acd612d094a4`) across all
+> tables. The branch remains a draft PR to `preview`; LX3 was not started, and
+> the hosted Vercel preview remains protected by Vercel Authentication and
+> could not be probed without authorized Vercel access. See the
+> **Final LX2 acceptance checkpoint (2026-12-26)** section below; earlier
+> review and remediation sections are retained as historical record.
 
 ## Implementation summary
 
@@ -897,6 +902,122 @@ has a draft PR targeting `preview`; the Vercel preview deployed successfully
 but its protected runtime could not be probed without Vercel authentication.
 No merge into `preview` or `master` occurred and LX3 was not started.
 
+## Final LX2 acceptance checkpoint (2026-12-26)
+
+This checkpoint completed the remaining LX2 acceptance items on
+`feature/lexicon-v1-readiness` in the dedicated lexicon worktree. The
+research worktree, CKL scholarly content, NE-9C curation records, and NE-10
+passage bridge records were not changed; LX3 was not started; no merge into
+`preview` or `master` occurred.
+
+### 1. Source hashing fix
+
+`framework/lexical/provenance.py::hash_source_paths()` now excludes `.git`
+metadata (both standalone `.git` files and `.git` directories), deduplicates
+resolved files, and hashes deterministic relative POSIX paths with file
+contents instead of only basenames or absolute checkout paths. Importers pass
+only the content they import:
+
+- `import_verse_tokens.py` OSHB import hashes the 39 sorted `wlc/*.xml` files
+  that are actually imported and excludes `VerseMap.xml` (imported separately
+  by `import_verse_map.py`). The OSHB source hash changed from
+  `f35577d705fe61781e017a3fd25a5d925d82872d80d0a48b492e8fb035431b72` to
+  `3542cf0d13ab920d226cbf8f367f685e249806a28c7282cf460639325eeed8fa`.
+- `import_verse_tokens.py` MorphGNT import hashes only the 27 sorted
+  `*-morphgnt.txt` files. The MorphGNT source hash changed from
+  `152fb11583c364712fe967f6e6987246c48fb9abcfd5de053f228f927b908b92` to
+  `3a111a90f4d1ae2099298d05c904f5ce437901aee621ca4f817ef7068833ebe1`.
+  This removes the clone-specific `.git` metadata difference between local and
+  Docker builds.
+- MACULA Greek hashes its 30 imported `*.xml` files; single-file dictionary and
+  VerseMap hashes are unchanged (`614194a2aa15b6fe0b615c26a3818c85ccdbc1ffc81ed2145ed24395554ec2eb`,
+  `6193947f84f5250ab64881774846a8720933bafc077984e310da472b538dae2c`,
+  `f91561aeed1c25728136383a470461d18c48fbd9b140f9113c96e9fea5bd8dbb`,
+  `d36522478b46d900940d2e2d149d76ba1906d247d0c48ebb44eb588f02a99269`).
+
+A regression test creates two checkouts with different absolute prefixes and
+`.git` metadata, verifies identical source hashes, verifies that changing
+`.git/HEAD` does not change the hash, and verifies that swapped relative file
+paths change the hash.
+
+### 2. Manifest-based stale dataset detection
+
+`logical_hash --stamp` writes the logical dataset SHA-256 to the
+`dataset_logical_sha256` row in `lexical_metadata`. That row is excluded from
+`compute_logical_hash()` so stamping does not change the digest it stores.
+`lexicon.manifest.json` records the same `logical_sha256`. Runtime
+initialization reads the manifest next to the packaged archive and rejects an
+existing runtime database when its stamped identity is missing or differs from
+the manifest, even when schema version, tables, and `PRAGMA integrity_check`
+would otherwise accept it. A missing manifest keeps the previous fallback
+behavior. Extraction also verifies the extracted archive against the manifest
+before atomically replacing the runtime file.
+
+Tests cover the matching stamp, logical-hash independence from the identity
+row, rejection and replacement of a same-schema stale runtime database, a
+runtime database missing the identity row, and rejection of an archive whose
+stamp does not match the manifest. On the real packaged archive and manifest,
+first local materialization took 2.5237 s and a forced same-schema stale
+replacement took 2.6717 s (both include full SQLite `integrity_check`); both
+the stamp and full logical hash matched the manifest.
+
+### 3. Rebuilt dataset, archive, and manifest
+
+Rebuilt with the exact pinned-source commands and license flags used by the
+`Dockerfile` (all five pinned checkouts, including MACULA Greek at
+`8423afe47b9e8f24b7772e808af45c7159a6fe7e`):
+
+| Artifact / measure | Value |
+| --- | --- |
+| `lexicon.sqlite.gz` bytes | 61,009,773 |
+| Archive SHA-256 | `b82d0ee1be387d28eb8709e0f5a9d097f9a561a0eafc34a25cf40ca2bf480c40` |
+| Expanded `lexicon.sqlite` bytes | 315,953,152 |
+| Expanded SHA-256 | `ddb7d11ff30479e6e4c6f4ba4a772bfb6a8881cb32ba63ebab3ca3070fe9392c` |
+| Compression ratio | 0.1931 |
+| Logical SHA-256 | `83d9fedead281f3f4942389f18ef4e2bb1388ac718192b95cba9acd612d094a4` |
+| Schema version | 4 |
+| Logical data rows | 14,197 entries, 444,339 verse words, 136,361 word forms, 31,178 verse mappings, 742 classifications, 12 coverage gaps, 11 sources, 5 logical metadata rows |
+| Runtime identity rows | 1 `dataset_logical_sha256` metadata row (excluded from the logical hash) |
+
+Strict validation passed: 14,197 entries, 11 sources, 444,339 verse words,
+136,361 word forms, 0 unresolved Strong's, 89 unresolved lemmas (89 lemma-only
+source gaps), and status counts 573,853 resolved / 6,629
+`prefix_or_particle` / 218 `source_gap`. Smoke checks passed 2/2. The archive
+decompresses to the exact logical hash in the manifest.
+
+### 4. Docker parity and verification
+
+Docker image `bhf-lx2-acceptance:final`
+(`sha256:a869ecdfb94b51fc1f2fc9f6330161a6633ccd568fe3bf4f27c6e988d2efe0a3`,
+1,256,976,360 bytes) built successfully from the updated `Dockerfile`, which
+now stamps the dataset identity after `build_word_forms`. The independently
+built seed `/app/.bhf-seed/lexicon.sqlite` has the exact same logical SHA-256
+as the packaged archive (`83d9fedead281f3f4942389f18ef4e2bb1388ac718192b95cba9acd612d094a4`),
+the same `dataset_logical_sha256` stamp, and matching hashes/row counts for all
+eight logical tables (`lexical_entries`, `lexical_sources`, `lexical_metadata`,
+`verse_words`, `word_forms`, `verse_map`,
+`lexical_mapping_classifications`, `lexical_coverage_gaps`). Container
+validation and smoke checks passed with the same counts and 2/2 smoke
+results. This resolves the earlier Docker logical-hash difference, which was
+caused by MorphGNT directory hashing including `.git` metadata.
+
+### 5. Local regression and validation runs
+
+- `python -m pytest -q tests/test_lexicon_lx2.py` -> **20 passed**.
+- `python -m pytest -q tests/test_lexicon_lx2.py tests/test_lexical_engine.py
+  tests/test_study_actions.py tests/canonical_library/test_lexicon.py
+  tests/test_vercel_packaging.py tests/test_vercel_startup.py
+  tests/test_vercel_ckl_index.py` -> **94 passed, 1 warning, 10 subtests
+  passed**.
+- `node --test tests/frontend/*.test.js` -> **313 passed**.
+- `python tools/validate.py framework/` -> **OK — 94 module(s) valid**.
+- `git diff --check` clean; generated `.sqlite` remains ignored; only the
+  licensed `.gz` archive and manifest are tracked in `database/`.
+
+GitHub checks for the final checkpoint commit are reported on draft PR #131;
+possible hosted preview verification remains blocked as described in the
+limitations below. Vercel deployment protection was not disabled or weakened.
+
 ## Remaining limitations and external checks
 
 1. **Hosted Vercel runtime verification**: the preview deployment is Ready, but
@@ -905,12 +1026,13 @@ No merge into `preview` or `master` occurred and LX3 was not started.
    until an authorized Vercel session, bypass token, or unprotected preview is
    available. Local archive extraction, memory, `/tmp` headroom, function
    bundle size, and Vercel-mode tests are verified.
-2. **Docker reproducibility**: the post-remediation image build and strict
-   validation passed; its logical hash differs from the packaged archive only
-   in `lexical_sources` because MorphGNT directory `content_hash` includes
-   clone-specific `.git` metadata. Byte-for-byte reproducibility also needs a
-   pinned base image and dependency lock; excluding `.git` from source-directory
-   hashing is a recommended follow-up.
+2. **Docker reproducibility**: resolved for logical data parity. The final
+   image build (`bhf-lx2-acceptance:final`) and packaged archive now match on
+   logical SHA-256, all logical tables, the dataset identity stamp, strict
+   validation, and smoke checks. Byte-for-byte image/database reproducibility
+   still depends on the upstream `python:3.12-slim` base image and dependency
+   resolution over time; the database logical hash is now deterministic across
+   build environments.
 3. **Browser/CI coverage**: browser, Playwright, and WebKit suites were not run
    locally (the UI was not visually inspected). GitHub `GUI tests` was still in
    progress at report update; local targeted Python and frontend tests pass.

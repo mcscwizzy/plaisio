@@ -6,6 +6,7 @@ import os
 import re
 import logging
 import gzip
+import json
 import shutil
 import sqlite3
 import tempfile
@@ -19,6 +20,7 @@ except ImportError:  # pragma: no cover - non-POSIX fallback
     fcntl = None  # type: ignore[assignment]
 
 from .models import LexicalEntry
+from .provenance import DATASET_LOGICAL_SHA256_KEY
 from .repository import LexicalRepository
 from .schema import SCHEMA_VERSION
 
@@ -44,12 +46,35 @@ _VERIFIED_RUNTIME_DATABASES: set[tuple[str, int, int]] = set()
 _VERIFIED_RUNTIME_LOCK = threading.Lock()
 
 
-def _runtime_database_is_usable(path: Path) -> bool:
+def _expected_dataset_logical_sha256(archive_path: Path) -> str | None:
+    """Read the packaged dataset identity from the manifest next to an archive."""
+
+    manifest_path = archive_path.with_name("lexicon.manifest.json")
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(manifest, dict):
+        return None
+    expected = str(manifest.get("logical_sha256") or "").strip()
+    return expected or None
+
+
+def _runtime_database_is_usable(
+    path: Path,
+    *,
+    expected_dataset_sha256: str | None = None,
+) -> bool:
     """Verify an existing runtime database without trusting only its header."""
 
     try:
         stat = path.stat()
-        verification_key = (str(path), int(stat.st_mtime_ns), int(stat.st_size))
+        verification_key = (
+            str(path),
+            int(stat.st_mtime_ns),
+            int(stat.st_size),
+            expected_dataset_sha256 or "",
+        )
         with _VERIFIED_RUNTIME_LOCK:
             if verification_key in _VERIFIED_RUNTIME_DATABASES:
                 return True
@@ -66,6 +91,16 @@ def _runtime_database_is_usable(path: Path) -> bool:
             }
             if not _REQUIRED_RUNTIME_TABLES.issubset(tables):
                 return False
+            if expected_dataset_sha256:
+                row = connection.execute(
+                    "SELECT value FROM lexical_metadata WHERE key = ?",
+                    (DATASET_LOGICAL_SHA256_KEY,),
+                ).fetchone()
+                if (
+                    row is None
+                    or str(row[0] or "").strip() != expected_dataset_sha256
+                ):
+                    return False
             integrity = str(
                 connection.execute("PRAGMA integrity_check").fetchone()[0]
             )
@@ -98,6 +133,8 @@ def _materialize_lexical_database(
     archive_path: Path,
     runtime_dir: Path,
     runtime_path: Path,
+    *,
+    expected_dataset_sha256: str | None = None,
 ) -> Path:
     """Extract, verify, and atomically replace the runtime database."""
 
@@ -109,7 +146,10 @@ def _materialize_lexical_database(
         if fcntl is not None:
             lock_handle = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
             fcntl.flock(lock_handle, fcntl.LOCK_EX)
-        if _runtime_database_is_usable(runtime_path):
+        if _runtime_database_is_usable(
+            runtime_path,
+            expected_dataset_sha256=expected_dataset_sha256,
+        ):
             return runtime_path
         # Remove the stale/corrupt file first so the temporary extraction
         # never overlaps the old and new databases in a 500 MB /tmp budget.
@@ -127,7 +167,10 @@ def _materialize_lexical_database(
             temporary.flush()
             os.fsync(temporary.fileno())
         extracted_path = Path(temporary_path)
-        if not _runtime_database_is_usable(extracted_path):
+        if not _runtime_database_is_usable(
+            extracted_path,
+            expected_dataset_sha256=expected_dataset_sha256,
+        ):
             raise ValueError(
                 f"Extracted lexical database failed integrity verification: {archive_path}"
             )
@@ -170,12 +213,24 @@ def bundled_lexical_database_path() -> Path:
         or ("/tmp/bhf-data" if os.environ.get("VERCEL") else ".bhf-data")
     )
     runtime_path = runtime_dir / packaged_path.name
-    if _runtime_database_is_usable(runtime_path):
+    expected_dataset_sha256 = _expected_dataset_logical_sha256(archive_path)
+    if _runtime_database_is_usable(
+        runtime_path,
+        expected_dataset_sha256=expected_dataset_sha256,
+    ):
         return runtime_path
     with _EXTRACTION_LOCK:
-        if _runtime_database_is_usable(runtime_path):
+        if _runtime_database_is_usable(
+            runtime_path,
+            expected_dataset_sha256=expected_dataset_sha256,
+        ):
             return runtime_path
-        return _materialize_lexical_database(archive_path, runtime_dir, runtime_path)
+        return _materialize_lexical_database(
+            archive_path,
+            runtime_dir,
+            runtime_path,
+            expected_dataset_sha256=expected_dataset_sha256,
+        )
 
 
 def lexical_database_build_command(database_path: str | Path = DEFAULT_LEXICAL_DATABASE_PATH) -> str:

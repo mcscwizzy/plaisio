@@ -35,7 +35,11 @@ from framework.lexical.tools.import_verse_map import (
     read_verse_map,
 )
 from framework.lexical.tools.import_verse_tokens import import_verse_tokens
-from framework.lexical.tools.logical_hash import compute_logical_hash
+from framework.lexical.provenance import DATASET_LOGICAL_SHA256_KEY, hash_source_paths
+from framework.lexical.tools.logical_hash import (
+    compute_logical_hash,
+    stamp_dataset_identity,
+)
 from framework.lexical.tools.validate_lexicon import validate_database
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -1289,6 +1293,164 @@ def test_logical_hash_is_independent_of_volatile_build_timestamps(tmp_path: Path
         connection.close()
     third = compute_logical_hash(database)
     assert third["logical_sha256"] != first["logical_sha256"]
+
+
+def test_logical_hash_excludes_runtime_dataset_identity_metadata(tmp_path: Path):
+    hebrew, _ = _hebrew_fixture(tmp_path)
+    database = tmp_path / "lexicon.sqlite"
+    build_lexicon_database(
+        hebrew=hebrew,
+        output=database,
+        hebrew_revision="a" * 40,
+    )
+    before = compute_logical_hash(database)
+    stamped = stamp_dataset_identity(database)
+    assert stamped == before["logical_sha256"]
+    connection = sqlite3.connect(database)
+    try:
+        value = connection.execute(
+            "SELECT value FROM lexical_metadata WHERE key = ?",
+            (DATASET_LOGICAL_SHA256_KEY,),
+        ).fetchone()[0]
+    finally:
+        connection.close()
+    assert value == stamped
+    after = compute_logical_hash(database)
+    assert after["logical_sha256"] == before["logical_sha256"]
+    assert after["tables"]["lexical_metadata"] == before["tables"]["lexical_metadata"]
+
+
+def test_hash_source_paths_is_reproducible_without_git_metadata(tmp_path: Path):
+    first = tmp_path / "checkout-a" / "wlc"
+    second = tmp_path / "different-root" / "nested" / "wlc"
+    first.mkdir(parents=True)
+    second.mkdir(parents=True)
+    files = {
+        "Gen.xml": "<osis><verse osisID=\"Gen.1.1\" /></osis>",
+        "Exod.xml": "<osis><verse osisID=\"Exod.1.1\" /></osis>",
+    }
+    for name, content in files.items():
+        (first / name).write_text(content, encoding="utf-8")
+        (second / name).write_text(content, encoding="utf-8")
+    for checkout in (first, second):
+        (checkout / ".git").mkdir()
+        (checkout / ".git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+        (checkout / ".git" / "config").write_text("[remote]\n", encoding="utf-8")
+
+    first_files = [first / name for name in files]
+    second_files = [second / name for name in files]
+    first_hash = hash_source_paths(first_files)
+    second_hash = hash_source_paths(second_files)
+    assert first_hash == second_hash
+    # Directory hashing must exclude .git metadata and keep relative paths.
+    assert hash_source_paths([first]) == first_hash
+    # Changing Git metadata must not change the source content hash.
+    (first / ".git" / "HEAD").write_text("different commit\n", encoding="utf-8")
+    assert hash_source_paths([first]) == first_hash
+    assert hash_source_paths(first_files) == first_hash
+    # Relative path content participates in the hash, not only the file name.
+    (first / "Gen.xml").write_text(files["Exod.xml"], encoding="utf-8")
+    (first / "Exod.xml").write_text(files["Gen.xml"], encoding="utf-8")
+    assert hash_source_paths(first_files) != first_hash
+
+
+def test_runtime_replaces_same_schema_outdated_dataset_using_packaged_manifest(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    packaged_database, archive, runtime_dir = _write_extractable_archive(tmp_path)
+    manifest_path = archive.with_name("lexicon.manifest.json")
+    _install_extraction_paths(monkeypatch, packaged_database, archive, runtime_dir)
+    runtime_path = runtime_dir / "lexicon.sqlite"
+    runtime_dir.mkdir(parents=True)
+
+    # Same schema version, required tables, and integrity, but outdated dataset.
+    _write_extractable_database(runtime_path)
+    connection = sqlite3.connect(runtime_path)
+    try:
+        connection.execute(
+            "INSERT INTO lexical_metadata (key, value) VALUES (?, ?)",
+            (DATASET_LOGICAL_SHA256_KEY, "stale-dataset-hash"),
+        )
+        connection.commit()
+    finally:
+        connection.close()
+
+    manifest_path.write_text(
+        json.dumps(
+            {
+                "schema_version": SCHEMA_VERSION,
+                "logical_sha256": "new-dataset-hash",
+            }
+        ),
+        encoding="utf-8",
+    )
+    # The packaged archive itself must match the manifest before it can replace
+    # a stale runtime database.
+    with pytest.raises(ValueError, match="failed integrity verification"):
+        bundled_lexical_database_path()
+    assert not runtime_path.exists()
+
+    # Stamp the packaged database with the manifest identity and rebuild the
+    # archive.  The outdated same-schema runtime database must be replaced.
+    source_database = tmp_path / "source.sqlite"
+    _write_extractable_database(source_database)
+    manifest_path.write_text(
+        json.dumps(
+            {
+                "schema_version": SCHEMA_VERSION,
+                "logical_sha256": stamp_dataset_identity(source_database),
+            }
+        ),
+        encoding="utf-8",
+    )
+    archive.write_bytes(gzip.compress(source_database.read_bytes(), mtime=0))
+    _write_extractable_database(runtime_path)
+    connection = sqlite3.connect(runtime_path)
+    try:
+        connection.execute(
+            "INSERT INTO lexical_metadata (key, value) VALUES (?, ?)",
+            (DATASET_LOGICAL_SHA256_KEY, "stale-dataset-hash"),
+        )
+        connection.commit()
+    finally:
+        connection.close()
+
+    recovered = bundled_lexical_database_path()
+    assert recovered == runtime_path
+    connection = sqlite3.connect(runtime_path)
+    try:
+        value = connection.execute(
+            "SELECT value FROM lexical_metadata WHERE key = ?",
+            (DATASET_LOGICAL_SHA256_KEY,),
+        ).fetchone()[0]
+        assert value != "stale-dataset-hash"
+        assert value == json.loads(manifest_path.read_text(encoding="utf-8"))["logical_sha256"]
+    finally:
+        connection.close()
+
+    # A runtime database that lacks the identity row is also rejected as stale.
+    lexical_service._VERIFIED_RUNTIME_DATABASES.clear()
+    connection = sqlite3.connect(runtime_path)
+    try:
+        connection.execute(
+            "DELETE FROM lexical_metadata WHERE key = ?",
+            (DATASET_LOGICAL_SHA256_KEY,),
+        )
+        connection.commit()
+    finally:
+        connection.close()
+    recovered = bundled_lexical_database_path()
+    assert recovered == runtime_path
+    connection = sqlite3.connect(runtime_path)
+    try:
+        value = connection.execute(
+            "SELECT value FROM lexical_metadata WHERE key = ?",
+            (DATASET_LOGICAL_SHA256_KEY,),
+        ).fetchone()[0]
+        assert value == json.loads(manifest_path.read_text(encoding="utf-8"))["logical_sha256"]
+    finally:
+        connection.close()
 
 
 def test_packaged_corpus_kjv_and_asv_versification_coverage(packaged_database: Path):

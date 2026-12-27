@@ -199,7 +199,7 @@ def import_greek_strongs(
                     source_url,
                     resolved_revision,
                     now,
-                    ";".join(str(path) for path in directory.glob("*.xml")),
+                    ";".join(source_files),
                     license_url,
                     redistribution_status,
                     content_hash,

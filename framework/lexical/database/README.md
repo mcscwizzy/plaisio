@@ -22,7 +22,11 @@ classifications, explicit coverage gaps, and source provenance rows.
 Reproducible archive metadata is recorded in [lexicon.manifest.json](lexicon.manifest.json),
 including archive and expanded SHA-256 values, byte sizes, row counts,
 pinned revisions, and the logical data SHA-256 (computed independently of
-surrogate IDs, timestamps, and local source paths).
+surrogate IDs, timestamps, local source paths, and the runtime dataset
+identity row). Stamp the database with `logical_hash --stamp` so its
+`dataset_logical_sha256` metadata row matches the manifest. Runtime
+initialization reads the packaged manifest and replaces a runtime database
+whose identity does not match, even when its schema version is unchanged.
 
 A locally materialized `lexicon.sqlite` in this directory is ignored by Git. If
 it is absent, `framework.lexical.service.bundled_lexical_database_path()`
@@ -52,8 +56,8 @@ gzip -n -9 -c framework/lexical/database/lexicon.sqlite \
   > framework/lexical/database/lexicon.sqlite.gz
 ```
 
-After replacing the archive, regenerate SHA-256 values, row counts, and the
-logical hash in `lexicon.manifest.json` using
+After stamping and replacing the archive, regenerate SHA-256 values, row counts,
+and the logical hash in `lexicon.manifest.json` using
 `python -m framework.lexical.tools.logical_hash --database <expanded-db>`
 plus archive and expanded hashes. Commit `DATA-LICENSE.md` and the license,
 attribution, and change notices with the archive.

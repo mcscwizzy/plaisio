@@ -14,6 +14,8 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
+from ..provenance import DATASET_LOGICAL_SHA256_KEY
+
 LOGICAL_TABLES: tuple[tuple[str, tuple[str, ...], tuple[str, ...]], ...] = (
     (
         "lexical_entries",
@@ -120,11 +122,22 @@ def compute_logical_hash(database_path: str | Path) -> dict[str, Any]:
                 f"SELECT {select_columns} FROM \"{table}\" ORDER BY {order_sql}"
             )
             row_count = 0
+            metadata_key_index = (
+                stable_columns.index("key")
+                if table == "lexical_metadata" and "key" in stable_columns
+                else None
+            )
             while True:
                 batch = cursor.fetchmany(5000)
                 if not batch:
                     break
                 for row in batch:
+                    if (
+                        metadata_key_index is not None
+                        and str(row[metadata_key_index] or "")
+                        == DATASET_LOGICAL_SHA256_KEY
+                    ):
+                        continue
                     payload = [row[column] for column in stable_columns]
                     table_digest.update(
                         json.dumps(
@@ -163,12 +176,54 @@ def compute_logical_hash(database_path: str | Path) -> dict[str, Any]:
     }
 
 
+def stamp_dataset_identity(database_path: str | Path) -> str:
+    """Store the logical dataset SHA-256 in ``lexical_metadata``.
+
+    The identity row is excluded from the logical hash, so writing it does not
+    change the digest it stores.  Runtime initialization compares this row with
+    the packaged ``lexicon.manifest.json`` to reject outdated databases even
+    when their schema version is unchanged.
+    """
+
+    path = Path(database_path)
+    logical_sha256 = str(compute_logical_hash(path)["logical_sha256"])
+    connection = sqlite3.connect(path)
+    try:
+        with connection:
+            table = connection.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'lexical_metadata'"
+            ).fetchone()
+            if table is None:
+                raise ValueError(f"lexical database has no lexical_metadata table: {path}")
+            connection.execute(
+                """
+                INSERT INTO lexical_metadata (key, value)
+                VALUES (?, ?)
+                ON CONFLICT(key) DO UPDATE SET value = excluded.value
+                """,
+                (DATASET_LOGICAL_SHA256_KEY, logical_sha256),
+            )
+    finally:
+        connection.close()
+    return logical_sha256
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--database", required=True, type=Path)
     parser.add_argument("--output", type=Path, default=None)
     parser.add_argument("--json", action="store_true")
+    parser.add_argument(
+        "--stamp",
+        action="store_true",
+        help=(
+            "Write the logical dataset SHA-256 to lexical_metadata "
+            "(excluded from the logical hash) for runtime manifest checks."
+        ),
+    )
     args = parser.parse_args(argv)
+    if args.stamp:
+        stamp_dataset_identity(args.database)
     result = compute_logical_hash(args.database)
     if args.output is not None:
         args.output.write_text(
