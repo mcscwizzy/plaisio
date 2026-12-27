@@ -771,10 +771,17 @@
 }
 
 .alignment-state-badge[data-alignment-state="ambiguous_match"],
+.alignment-state-badge[data-alignment-state="unknown_match"],
 .alignment-state-badge[data-alignment-state="no_equivalent"],
 .alignment-state-badge[data-alignment-state="omitted"],
 .alignment-state-badge[data-alignment-state="unresolved"] {
   border-style: dashed;
+}
+
+.alignment-unknown-section,
+.alignment-omitted-section,
+.alignment-supplied-section {
+  margin-top: 12px;
 }
 
 .alignment-state-badge[data-alignment-state="verified_alignment"],
@@ -907,7 +914,8 @@
   font-style: italic;
 }
 
-.translation-comparison-supplied {
+.translation-comparison-supplied,
+.translation-comparison-unknown {
   margin: 0;
   padding-left: 18px;
   color: var(--page-muted);

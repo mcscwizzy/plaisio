@@ -16,7 +16,7 @@
 })(typeof window !== "undefined" ? window : globalThis, function () {
   "use strict";
 
-  const ENGINE_VERSION = "lx4-1";
+  const ENGINE_VERSION = "lx4-2";
   const AMBIGUITY_THRESHOLD = 0.08;
   const ORDER_WEIGHT = 0.04;
   const CONFIDENCE_NOTE =
@@ -26,9 +26,10 @@
     verified_alignment: "Verified alignment",
     possible_match: "Possible match",
     ambiguous_match: "Ambiguous match",
-    no_equivalent: "No equivalent",
-    omitted: "Omitted or supplied word",
-    supplied: "Omitted or supplied word",
+    unknown_match: "Unknown match",
+    no_equivalent: "No verified equivalent",
+    omitted: "Verified omission",
+    supplied: "Verified supplied word",
     unresolved: "Unresolved source gap",
   });
 
@@ -39,12 +40,14 @@
       "One probable lexical candidate matched. Confirm it before treating it as the intended token.",
     ambiguous_match:
       "More than one lexical candidate remains plausible. Choose the intended token; PLAISIO does not select one silently.",
+    unknown_match:
+      "No heuristic candidate matched. The association is unknown; it is not a verified omission or supplied word.",
     no_equivalent:
-      "No source rendering or gloss matched. The wording may be supplied or rendered outside the recorded source renderings.",
+      "The source edition records no lexical equivalent for this reference.",
     omitted:
-      "No source rendering matched for this original-language token. It may be omitted or rendered differently in this translation.",
+      "A verified edition mapping records this original-language token as omitted in this translation.",
     supplied:
-      "No original-language token matched this translation word. The translation may supply it.",
+      "A verified edition mapping records this translation word as supplied.",
     unresolved:
       "The token has a recorded source gap or unresolved lexical identity; no definition was invented.",
   });
@@ -53,6 +56,7 @@
     verified_edition_mapping: "Verified edition-specific mapping",
     probable_lexical_candidate: "Probable lexical candidate (heuristic)",
     user_confirmed: "User-confirmed association",
+    unknown_match: "Unknown match (not verified)",
   });
 
   const FUNCTION_WORDS = new Set([
@@ -594,6 +598,69 @@
     };
   }
 
+  function editionMappingState(mapping) {
+    const raw = String(
+      mapping?.state || mapping?.relationship || mapping?.kind || mapping?.type || "",
+    ).toLowerCase();
+    if (mapping?.omitted === true || ["omitted", "omission", "token_omission"].includes(raw)) {
+      return "omitted";
+    }
+    if (mapping?.supplied === true || ["supplied", "supplied_word", "supply"].includes(raw)) {
+      return "supplied";
+    }
+    return "aligned";
+  }
+
+  function mappingEvidence(mapping, label) {
+    return {
+      type: "verified_edition_mapping",
+      label: label || `Verified edition mapping from ${mapping?.edition || mapping?.source || "recorded edition source"}.`,
+      value: 1,
+      source: mapping?.source || "verified_edition_mapping",
+    };
+  }
+
+  function isImportedTranslationEntry(entry) {
+    if (!entry || typeof entry !== "object") return false;
+    const installMode = String(entry.install_mode || entry.availability || "").toLowerCase();
+    const origin = String(entry.origin || "").toLowerCase();
+    const versification = String(entry.versification_status || "").toLowerCase();
+    return entry.device_local === true
+      || installMode === "device_local"
+      || entry.private_local_install === true
+      || entry.third_party === true
+      || origin === "github_import"
+      || versification === "unverified";
+  }
+
+  function versificationAssumptionForTranslation(input) {
+    const entry = input?.translationEntry && typeof input.translationEntry === "object"
+      ? input.translationEntry
+      : {};
+    if (!isImportedTranslationEntry(entry)) return null;
+    const translationId = String(input?.translationId || entry.id || "").toLowerCase() || null;
+    const abbreviation = String(entry.abbreviation || "").trim();
+    const name = String(entry.name || "").trim();
+    const label = abbreviation && name && abbreviation.toLowerCase() !== name.toLowerCase()
+      ? `${abbreviation} — ${name}`
+      : (name || abbreviation || (translationId ? translationId.toUpperCase() : "Imported translation"));
+    const assumedReference = input?.reference || null;
+    return {
+      status: "unverified",
+      translation_id: translationId,
+      translation_label: label,
+      assumed_reference: assumedReference,
+      assumption: "direct_reference_mapping_unverified",
+      notice:
+        `Versification has not been verified for imported translation ${label}. `
+        + "PLAISIO assumes that its book order and verse numbers map directly to the source "
+        + "Hebrew, Aramaic, and Greek token references"
+        + (assumedReference ? ` for ${assumedReference}` : "")
+        + ". Psalm titles, merged verses, and other numbering differences may not align. "
+        + "This is an explicit verse mapping assumption, not a verified edition mapping.",
+    };
+  }
+
   function alignVerse(input) {
     const tokens = Array.isArray(input?.tokens) ? input.tokens : [];
     const translationText = String(input?.translationText || "");
@@ -601,6 +668,22 @@
     const editionMappings = Array.isArray(input?.editionMappings) ? input.editionMappings : [];
     const tokenCount = tokens.length;
     const wordCount = words.length;
+    const verifiedSuppliedByWord = new Map();
+    for (const mapping of editionMappings) {
+      if (editionMappingState(mapping) !== "supplied" || !Array.isArray(mapping?.word_indices)) continue;
+      for (const rawIndex of mapping.word_indices) {
+        const index = Number(rawIndex);
+        if (!Number.isInteger(index) || index < 0 || index >= wordCount) continue;
+        if (!verifiedSuppliedByWord.has(index)) {
+          verifiedSuppliedByWord.set(index, {
+            source: mapping.source || "verified_edition_mapping",
+            edition: mapping.edition || "",
+            phrase: mapping.phrase || "",
+            evidence: mappingEvidence(mapping, `Verified edition mapping records “${words[index]?.raw || "this word"}” as supplied in this translation.`),
+          });
+        }
+      }
+    }
 
     const tokenResults = tokens.map((token, tokenIndex) => {
       const rawMatches = matchRenderingsForToken(token, tokenIndex, words);
@@ -647,43 +730,53 @@
         };
       });
       // Apply explicit verified edition mappings when a caller supplies them.
-      for (const mapping of editionMappings) {
-        if (
-          mapping
+      // Unmatched heuristic candidates are never converted into verified
+      // omissions or supplied words.
+      const tokenMappings = editionMappings.filter(
+        (mapping) => mapping
           && Number(mapping.token_position) === Number(token.position)
-          && (mapping.token_reference || token.token_reference || "") === (token.token_reference || mapping.token_reference || "")
-          && Array.isArray(mapping.word_indices)
-        ) {
-          matches.unshift({
-            token_index: tokenIndex,
-            token_positions: [Number(token.position || 0)],
-            token_references: token.token_reference ? [token.token_reference] : [],
-            word_indices: mapping.word_indices.map(Number),
-            matched_text: mapping.word_indices
-              .map((index) => words[Number(index)]?.raw || "")
-              .join(" "),
-            phrase: mapping.phrase || "",
-            source: "verified_edition_mapping",
-            raw_rendering: mapping.phrase || "",
-            match_kind: "verified_edition_mapping",
-            exact: true,
-            lexical_score: 1,
-            order_score: 0,
-            score: 1,
-            multiword: mapping.word_indices.length > 1,
-            reordered: false,
-            association_type: "verified_edition_mapping",
-            state: "verified_alignment",
-            evidence: [
-              {
-                type: "verified_edition_mapping",
-                label: `Verified edition mapping from ${mapping.edition || "recorded edition source"}.`,
-                value: 1,
-                source: mapping.source || "verified_edition_mapping",
-              },
-            ],
-          });
+          && (mapping.token_reference || token.token_reference || "") === (token.token_reference || mapping.token_reference || ""),
+      );
+      let verifiedOmission = null;
+      for (const mapping of tokenMappings) {
+        const mappingState = editionMappingState(mapping);
+        if (mappingState === "omitted") {
+          if (!verifiedOmission) {
+            verifiedOmission = {
+              source: mapping.source || "verified_edition_mapping",
+              edition: mapping.edition || "",
+              reason: mapping.reason || "verified_edition_mapping_omission",
+              evidence: mappingEvidence(
+                mapping,
+                `Verified edition mapping from ${mapping.edition || "recorded edition source"} records this token as omitted.`,
+              ),
+            };
+          }
+          continue;
         }
+        if (mappingState !== "aligned" || !Array.isArray(mapping.word_indices)) continue;
+        matches.unshift({
+          token_index: tokenIndex,
+          token_positions: [Number(token.position || 0)],
+          token_references: token.token_reference ? [token.token_reference] : [],
+          word_indices: mapping.word_indices.map(Number),
+          matched_text: mapping.word_indices
+            .map((index) => words[Number(index)]?.raw || "")
+            .join(" "),
+          phrase: mapping.phrase || "",
+          source: "verified_edition_mapping",
+          raw_rendering: mapping.phrase || "",
+          match_kind: "verified_edition_mapping",
+          exact: true,
+          lexical_score: 1,
+          order_score: 0,
+          score: 1,
+          multiword: mapping.word_indices.length > 1,
+          reordered: false,
+          association_type: "verified_edition_mapping",
+          state: "verified_alignment",
+          evidence: [mappingEvidence(mapping)],
+        });
       }
       matches.sort((left, right) => {
         if (right.score !== left.score) return right.score - left.score;
@@ -698,26 +791,25 @@
           match.state = "verified_alignment";
         }
       }
-      let state = "no_equivalent";
-      let stateDetail = STATE_DESCRIPTIONS.no_equivalent;
+      let state = "unknown_match";
+      let stateDetail = STATE_DESCRIPTIONS.unknown_match;
       let omissionReason = null;
+      let unknownReason = null;
       if (String(token?.resolution_status || "").toLowerCase() === "source_gap") {
         state = "unresolved";
         stateDetail = STATE_DESCRIPTIONS.unresolved;
+      } else if (verifiedOmission) {
+        state = "omitted";
+        stateDetail = STATE_DESCRIPTIONS.omitted;
+        omissionReason = verifiedOmission.reason;
       } else if (!matches.length) {
-        if (token?.unrepresented_in_english === true) {
-          state = "omitted";
-          stateDetail = STATE_DESCRIPTIONS.omitted;
-          omissionReason = "source_rendering_unrepresented_in_english";
-        } else if (tokenIsOmittable(token)) {
-          state = "omitted";
-          stateDetail = STATE_DESCRIPTIONS.omitted;
-          omissionReason = "function_word_without_rendering_match";
-        } else {
-          state = "no_equivalent";
-          stateDetail = STATE_DESCRIPTIONS.no_equivalent;
-          omissionReason = "no_rendering_match";
-        }
+        state = "unknown_match";
+        stateDetail = STATE_DESCRIPTIONS.unknown_match;
+        unknownReason = token?.unrepresented_in_english === true
+          ? "source_rendering_unrepresented_in_english"
+          : (tokenIsOmittable(token)
+            ? "function_word_without_heuristic_match"
+            : "no_rendering_match");
       } else {
         const topLexical = Math.max(...matches.map((match) => match.lexical_score));
         const plausible = matches.filter(
@@ -745,7 +837,12 @@
         state,
         state_label: STATE_LABELS[state] || state,
         state_detail: stateDetail,
+        verified_omission: Boolean(verifiedOmission),
         omission_reason: omissionReason,
+        unknown_reason: unknownReason,
+        verified_mapping: verifiedOmission
+          ? {source: verifiedOmission.source, edition: verifiedOmission.edition, evidence: verifiedOmission.evidence}
+          : null,
         matches,
         best_match: matches[0] || null,
       };
@@ -768,11 +865,14 @@
       index: word.index,
       raw: word.raw,
       normalized: word.normalized,
-      state: "supplied",
-      state_label: STATE_LABELS.supplied,
+      state: "unknown_match",
+      state_label: STATE_LABELS.unknown_match,
       candidate_token_indices: [],
       candidate_token_positions: [],
       ambiguous: false,
+      supplied: false,
+      verified_supplied: false,
+      unknown_match: true,
     }));
     for (const tokenResult of tokenResults) {
       for (const match of tokenResult.matches) {
@@ -787,17 +887,34 @@
       }
     }
     for (const wordModel of wordsModel) {
-      if (wordModel.candidate_token_indices.length) {
+      const verifiedSupplied = verifiedSuppliedByWord.get(wordModel.index);
+      if (verifiedSupplied) {
+        wordModel.state = "supplied";
+        wordModel.state_label = STATE_LABELS.supplied;
+        wordModel.supplied = true;
+        wordModel.verified_supplied = true;
+        wordModel.unknown_match = false;
+        wordModel.verified_mapping = {
+          source: verifiedSupplied.source,
+          edition: verifiedSupplied.edition,
+          phrase: verifiedSupplied.phrase,
+          evidence: verifiedSupplied.evidence,
+        };
+      } else if (wordModel.candidate_token_indices.length) {
         wordModel.state = wordModel.candidate_token_indices.length > 1
           ? "ambiguous_match"
           : "possible_match";
         wordModel.state_label = STATE_LABELS[wordModel.state];
         wordModel.ambiguous = wordModel.candidate_token_indices.length > 1;
         wordModel.supplied = false;
+        wordModel.verified_supplied = false;
+        wordModel.unknown_match = false;
       } else {
-        wordModel.state = "supplied";
-        wordModel.state_label = STATE_LABELS.supplied;
-        wordModel.supplied = true;
+        wordModel.state = "unknown_match";
+        wordModel.state_label = STATE_LABELS.unknown_match;
+        wordModel.supplied = false;
+        wordModel.verified_supplied = false;
+        wordModel.unknown_match = true;
       }
     }
 
@@ -812,9 +929,11 @@
           matched_text: "",
           state: tokenResult.state,
           state_label: tokenResult.state_label,
-          association_type: "probable_lexical_candidate",
+          association_type: tokenResult.verified_omission ? "verified_edition_mapping" : "unknown_match",
+          verified_omission: Boolean(tokenResult.verified_omission),
+          unknown_reason: tokenResult.unknown_reason || null,
           score: 0,
-          evidence: [],
+          evidence: tokenResult.verified_mapping?.evidence ? [tokenResult.verified_mapping.evidence] : [],
         });
         continue;
       }
@@ -842,9 +961,11 @@
       matched_tokens: tokenResults.filter((item) => item.state === "possible_match" || item.state === "ambiguous_match" || item.state === "verified_alignment").length,
       ambiguous_tokens: tokenResults.filter((item) => item.state === "ambiguous_match").length,
       omitted_tokens: tokenResults.filter((item) => item.state === "omitted").length,
+      unknown_match_tokens: tokenResults.filter((item) => item.state === "unknown_match").length,
       no_equivalent_tokens: tokenResults.filter((item) => item.state === "no_equivalent").length,
       unresolved_tokens: tokenResults.filter((item) => item.state === "unresolved").length,
-      supplied_words: wordsModel.filter((item) => item.supplied).length,
+      supplied_words: wordsModel.filter((item) => item.verified_supplied).length,
+      unknown_match_words: wordsModel.filter((item) => item.state === "unknown_match").length,
       reordered_tokens: tokenResults.filter((item) => item.best_match?.reordered).length,
       multiword_tokens: tokenResults.filter((item) => item.best_match?.multiword).length,
     };
@@ -852,6 +973,11 @@
     return {
       engine_version: ENGINE_VERSION,
       translation_word_count: wordCount,
+      versification_assumption: versificationAssumptionForTranslation({
+        translationId: input?.translationId,
+        translationEntry: input?.translationEntry,
+        reference: input?.reference,
+      }),
       words: wordsModel,
       tokens: tokenResults,
       links,
@@ -1059,7 +1185,14 @@
     const selectionText = String(input?.selectionText || "").trim();
     const editionMappings = Array.isArray(input?.editionMappings) ? input.editionMappings : [];
     const selectionWords = tokenizeEnglish(selectionText);
-    const model = alignVerse({tokens, translationText, editionMappings});
+    const model = alignVerse({
+      tokens,
+      translationText,
+      editionMappings,
+      translationId: input?.translationId,
+      translationEntry: input?.translationEntry,
+      reference: input?.reference,
+    });
     const verseWords = model.words.length
       ? model.words.map((word) => ({index: word.index, raw: word.raw, normalized: word.normalized}))
       : [];
@@ -1145,9 +1278,17 @@
       statusLabel = STATE_LABELS.no_equivalent;
       message = "Select an English word or phrase to align with original-language tokens.";
     } else if (!ranked.length) {
-      status = "no_equivalent";
-      statusLabel = STATE_LABELS.no_equivalent;
-      message = "No original-language token has a verified source rendering or gloss match for this selection. It may be a supplied word or translated with wording outside the recorded source renderings.";
+      const selectedVerifiedSupplied = selectionIndices.length > 0
+        && selectionIndices.every((index) => usedModel.words[index]?.verified_supplied === true);
+      if (selectedVerifiedSupplied) {
+        status = "supplied";
+        statusLabel = STATE_LABELS.supplied;
+        message = "A verified edition mapping records this selected word as supplied in this translation.";
+      } else {
+        status = "unknown_match";
+        statusLabel = STATE_LABELS.unknown_match;
+        message = "No lexical candidate matched this selection. The match is unknown: PLAISIO has not verified that the word is supplied by the translator or uses wording outside the recorded source renderings.";
+      }
     } else {
       const top = ranked[0];
       const plausible = ranked.filter(
@@ -1188,22 +1329,29 @@
       status,
       status_label: statusLabel,
       message,
-      requires_confirmation: status !== "verified_alignment" && selectionWords.length > 0,
+      requires_confirmation: status !== "verified_alignment" && status !== "supplied" && selectionWords.length > 0,
       association_type: status === "verified_alignment"
         ? "verified_edition_mapping"
-        : "probable_lexical_candidate",
-      association_label: status === "verified_alignment"
+        : (status === "unknown_match"
+          ? "unknown_match"
+          : (status === "supplied" ? "verified_edition_mapping" : "probable_lexical_candidate")),
+      association_label: status === "verified_alignment" || status === "supplied"
         ? ASSOCIATION_LABELS.verified_edition_mapping
-        : ASSOCIATION_LABELS.probable_lexical_candidate,
+        : (status === "unknown_match"
+          ? ASSOCIATION_LABELS.unknown_match
+          : ASSOCIATION_LABELS.probable_lexical_candidate),
       confidence_note: CONFIDENCE_NOTE,
+      versification_assumption: model.versification_assumption,
       candidates: ranked,
       verse_alignments: usedModel,
       tokens: tokens.map((token, index) => ({
         ...tokenSummary(token),
         token_index: index,
-        state: usedModel.tokens[index]?.state || "no_equivalent",
-        state_label: usedModel.tokens[index]?.state_label || STATE_LABELS.no_equivalent,
+        state: usedModel.tokens[index]?.state || "unknown_match",
+        state_label: usedModel.tokens[index]?.state_label || STATE_LABELS.unknown_match,
+        verified_omission: Boolean(usedModel.tokens[index]?.verified_omission),
         omission_reason: usedModel.tokens[index]?.omission_reason || null,
+        unknown_reason: usedModel.tokens[index]?.unknown_reason || null,
       })),
     };
   }
@@ -1225,6 +1373,9 @@
     parseGlossPhrases,
     transliterationAliases,
     tokenRenderings,
+    editionMappingState,
+    isImportedTranslationEntry,
+    versificationAssumptionForTranslation,
     alignVerse,
     candidateTokensForSelection,
     renderTokenPhrase,

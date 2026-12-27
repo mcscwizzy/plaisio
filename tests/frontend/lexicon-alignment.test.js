@@ -53,7 +53,7 @@ test("Genesis 1:1 aligns bara/create and gives multiword bereshit a phrase candi
   assert.equal(asv.candidates.some((candidate) => candidate.strongs_number === "H8064"), true);
 });
 
-test("Genesis 1:1 marks direct-object particles omitted and keeps token identities", () => {
+test("Genesis 1:1 keeps direct-object particle matches unknown rather than verified omissions", () => {
   const entry = realCase("Genesis 1:1");
   const model = engine.alignVerse({
     tokens: entry.payload.tokens,
@@ -61,8 +61,11 @@ test("Genesis 1:1 marks direct-object particles omitted and keeps token identiti
   });
   const particles = model.tokens.filter((item) => item.token.strongs_number === "H853");
   assert.equal(particles.length, 2);
-  assert.equal(particles[0].state, "omitted");
-  assert.equal(particles[0].omission_reason, "function_word_without_rendering_match");
+  assert.equal(particles[0].state, "unknown_match");
+  assert.equal(particles[0].state_label, "Unknown match");
+  assert.equal(particles[0].omission_reason, null);
+  assert.equal(particles[0].verified_omission, false);
+  assert.equal(particles[0].unknown_reason, "function_word_without_heuristic_match");
   // The second direct-object particle carries a conjunction prefix, so the
   // client pipeline records a probable match for "and" without claiming it is verified.
   assert.equal(particles[1].state, "possible_match");
@@ -189,29 +192,42 @@ test("John 3:16 supports reordered multiword renderings and irregular gave", () 
   assert.equal(asvGod.candidates[0].token_positions[0], 5);
 });
 
-test("omitted Greek articles, supplied English words, textual variants, and unresolved tokens stay explicit", () => {
+test("unmatched Greek articles and English words are unknown matches, not verified omissions or supplied words", () => {
   const omitted = engine.alignVerse({
     tokens: fixture.synthetic.omitted_articles.tokens,
     translationText: fixture.synthetic.omitted_articles.translationText,
   });
   const articles = omitted.tokens.filter((item) => item.token.strongs_number === "G3588");
   assert.equal(articles.length, 5);
-  assert.equal(articles.every((item) => item.state === "omitted"), true);
+  assert.equal(articles.every((item) => item.state === "unknown_match"), true);
+  assert.equal(articles.every((item) => item.state_label === "Unknown match"), true);
+  assert.equal(articles.every((item) => item.verified_omission === false), true);
+  assert.equal(articles.every((item) => item.omission_reason === null), true);
 
   const variant = engine.alignVerse({
     tokens: fixture.synthetic.variant_and_supplied.tokens,
     translationText: fixture.synthetic.variant_and_supplied.translationText,
   });
-  assert.equal(variant.words.find((word) => word.raw === "truly").supplied, true);
-  assert.equal(variant.words.find((word) => word.raw === "formed").supplied, true);
+  for (const raw of ["truly", "formed"]) {
+    const word = variant.words.find((item) => item.raw === raw);
+    assert.equal(word.state, "unknown_match");
+    assert.equal(word.state_label, "Unknown match");
+    assert.equal(word.supplied, false);
+    assert.equal(word.verified_supplied, false);
+    assert.equal(word.unknown_match, true);
+  }
+  assert.equal(variant.summary.supplied_words, 0);
+  assert.equal(variant.summary.unknown_match_words, 2);
   const formed = engine.candidateTokensForSelection({
     tokens: fixture.synthetic.variant_and_supplied.tokens,
     translationText: fixture.synthetic.variant_and_supplied.translationText,
     selectionText: "formed",
   });
-  assert.equal(formed.status, "no_equivalent");
+  assert.equal(formed.status, "unknown_match");
+  assert.equal(formed.status_label, "Unknown match");
   assert.equal(formed.candidates.length, 0);
-  assert.match(formed.message, /supplied word|outside the recorded source renderings/i);
+  assert.match(formed.message, /match is unknown|has not verified/i);
+  assert.doesNotMatch(formed.message, /is a supplied word|verified supplied/i);
 
   const unresolvedModel = engine.alignVerse({
     tokens: fixture.synthetic.unresolved_and_explicit_mapping.tokens,
@@ -274,8 +290,9 @@ test("unmapped verses and edition gaps return explicit gaps without invented tok
     selectionText: "went",
   });
   assert.equal(selectionResult.candidates.length, 0);
-  assert.equal(selectionResult.status, "no_equivalent");
-  assert.match(selectionResult.message, /No original-language token|source rendering/i);
+  assert.equal(selectionResult.status, "unknown_match");
+  assert.equal(selectionResult.status_label, "Unknown match");
+  assert.match(selectionResult.message, /match is unknown|lexical candidate/i);
 });
 
 test("selection works without verse text by matching the selected English words", () => {
@@ -288,4 +305,151 @@ test("selection works without verse text by matching the selected English words"
   assert.equal(result.candidates[0].strongs_number, "G3439");
   assert.equal(result.candidates[0].matched_text, "only begotten");
   assert.equal(result.requires_confirmation, true);
+});
+
+
+test("verified omission and verified supplied words are distinct from unknown heuristic matches", () => {
+  const tokens = fixture.synthetic.variant_and_supplied.tokens;
+  const translationText = fixture.synthetic.variant_and_supplied.translationText;
+  const baseline = engine.alignVerse({tokens, translationText});
+  const formed = baseline.tokens.find((item) => item.token.strongs_number === "H1254");
+  assert.equal(formed.state, "unknown_match");
+  assert.equal(formed.verified_omission, false);
+  assert.equal(formed.omission_reason, null);
+  assert.equal(baseline.summary.omitted_tokens, 0);
+  assert.equal(baseline.summary.unknown_match_tokens, 2);
+
+  const verifiedOmission = engine.alignVerse({
+    tokens,
+    translationText,
+    editionMappings: [{
+      token_position: 2,
+      token_reference: "Genesis 1:1",
+      state: "omitted",
+      edition: "Synthetic verified edition",
+      source: "synthetic_verified_mapping",
+      reason: "verified_test_omission",
+    }],
+  });
+  const omitted = verifiedOmission.tokens.find((item) => item.token.strongs_number === "H1254");
+  assert.equal(omitted.state, "omitted");
+  assert.equal(omitted.state_label, "Verified omission");
+  assert.equal(omitted.verified_omission, true);
+  assert.equal(omitted.omission_reason, "verified_test_omission");
+  assert.equal(verifiedOmission.summary.omitted_tokens, 1);
+  assert.equal(verifiedOmission.summary.unknown_match_tokens, 1);
+  assert.equal(omitted.best_match, null);
+  assert.equal(verifiedOmission.links.some((link) => link.state === "omitted" && link.verified_omission === true && link.association_type === "verified_edition_mapping"), true);
+
+  const verifiedSupplied = engine.alignVerse({
+    tokens,
+    translationText,
+    editionMappings: [{
+      word_indices: [4],
+      state: "supplied",
+      edition: "Synthetic verified edition",
+      source: "synthetic_verified_mapping",
+    }],
+  });
+  const supplied = verifiedSupplied.words.find((word) => word.raw === "formed");
+  assert.equal(supplied.state, "supplied");
+  assert.equal(supplied.state_label, "Verified supplied word");
+  assert.equal(supplied.supplied, true);
+  assert.equal(supplied.verified_supplied, true);
+  assert.equal(verifiedSupplied.summary.supplied_words, 1);
+  assert.equal(verifiedSupplied.summary.unknown_match_words, 1);
+
+  const suppliedSelection = engine.candidateTokensForSelection({
+    tokens,
+    translationText,
+    selectionText: "formed",
+    editionMappings: [{
+      word_indices: [4],
+      state: "supplied",
+      edition: "Synthetic verified edition",
+    }],
+  });
+  assert.equal(suppliedSelection.status, "supplied");
+  assert.equal(suppliedSelection.status_label, "Verified supplied word");
+
+  const flaggedToken = {
+    position: 1,
+    token_reference: "Synthetic 1:1",
+    language: "hebrew",
+    surface_form: "אֵת",
+    strongs_number: "H0001",
+    unrepresented_in_english: true,
+    short_definition: "",
+    renderings: [],
+  };
+  const flagged = engine.alignVerse({tokens: [flaggedToken], translationText: "and the earth"});
+  assert.equal(flagged.tokens[0].state, "unknown_match");
+  assert.equal(flagged.tokens[0].verified_omission, false);
+  assert.equal(flagged.tokens[0].omission_reason, null);
+  assert.equal(flagged.tokens[0].unknown_reason, "source_rendering_unrepresented_in_english");
+  assert.equal(flagged.summary.omitted_tokens, 0);
+});
+
+test("imported translations declare unverified versification assumptions explicitly", () => {
+  const importedEntry = {
+    id: "device-local-lx4-test",
+    abbreviation: "DLX4",
+    name: "Device Local LX4 Test",
+    device_local: true,
+    third_party: false,
+    origin: "manual_xml",
+    versification_status: "unverified",
+  };
+  const assumption = engine.versificationAssumptionForTranslation({
+    translationId: "device-local-lx4-test",
+    translationEntry: importedEntry,
+    reference: "Psalms 51:1",
+  });
+  assert.equal(assumption.status, "unverified");
+  assert.equal(assumption.translation_id, "device-local-lx4-test");
+  assert.equal(assumption.assumed_reference, "Psalms 51:1");
+  assert.equal(assumption.assumption, "direct_reference_mapping_unverified");
+  assert.match(assumption.notice, /Versification has not been verified/i);
+  assert.match(assumption.notice, /assumes that its book order and verse numbers map directly/i);
+  assert.match(assumption.notice, /Psalm titles, merged verses/i);
+  assert.match(assumption.notice, /not a verified edition mapping/i);
+  assert.equal(engine.isImportedTranslationEntry(importedEntry), true);
+  assert.equal(
+    engine.versificationAssumptionForTranslation({
+      translationId: "kjv",
+      translationEntry: {id: "kjv", abbreviation: "KJV", name: "King James Version", installed: true},
+    }),
+    null,
+  );
+  const githubEntry = {
+    id: "web",
+    abbreviation: "WEB",
+    name: "World English Bible",
+    device_local: true,
+    third_party: true,
+    origin: "github_import",
+  };
+  assert.equal(
+    engine.versificationAssumptionForTranslation({translationId: "web", translationEntry: githubEntry}).status,
+    "unverified",
+  );
+  const entry = realCase("Psalms 51:1");
+  const model = engine.alignVerse({
+    tokens: entry.payload.tokens,
+    translationText: entry.translations.kjv,
+    translationId: importedEntry.id,
+    translationEntry: importedEntry,
+    reference: "Psalms 51:1",
+  });
+  assert.equal(model.versification_assumption.status, "unverified");
+  assert.match(model.versification_assumption.notice, /mercy|Psalms 51:1/);
+  const selectionResult = engine.candidateTokensForSelection({
+    tokens: entry.payload.tokens,
+    translationText: entry.translations.kjv,
+    selectionText: "mercy",
+    translationId: importedEntry.id,
+    translationEntry: importedEntry,
+    reference: "Psalms 51:1",
+  });
+  assert.equal(selectionResult.versification_assumption.status, "unverified");
 });

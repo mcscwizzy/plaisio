@@ -27,6 +27,44 @@ pytestmark = [pytest.mark.playwright]
 SENTINEL_TRANSLATION_TEXT = "PRIVATE-SENTINEL-LX4-TRANSLATION-9f4c"
 SENTINEL_SELECTED_PHRASE = "Word was with God"
 
+GITHUB_RAW_PATTERN = "https://raw.githubusercontent.com/Beblia/Holy-Bible-XML-Format/**"
+GITHUB_REVISION = "61622da8959f66266a977e50effd9534e9093384"
+
+
+def _github_pinned_url(filename: str) -> str:
+    return f"https://raw.githubusercontent.com/Beblia/Holy-Bible-XML-Format/{GITHUB_REVISION}/{filename}"
+
+
+def _github_alignment_xml(sentinel: str) -> str:
+    """66-book synthetic XML that satisfies the BSB catalog size checks."""
+    parts = [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        '<bible translation="Synthetic GitHub Alignment Test" status="Public Domain test fixture">',
+        '<testament name="Old">',
+    ]
+    for book in range(1, 67):
+        parts.append(f'<book number="{book}">')
+        parts.append('<chapter number="1">')
+        for verse in range(1, 471):
+            if book == 1 and verse == 1:
+                text = (
+                    "In the beginning God created the heaven and the earth. "
+                    + sentinel
+                )
+            elif book == 43 and verse == 1:
+                text = (
+                    "In the beginning was the Word, and the Word was with God, "
+                    "and the Word was God."
+                )
+            else:
+                text = "Synthetic test text."
+            parts.append(f'<verse number="{verse}">{text}</verse>')
+        parts.append("</chapter>")
+        parts.append("</book>")
+    parts.append("</testament>")
+    parts.append("</bible>")
+    return "".join(parts)
+
 
 def _select_text_in_active_verse(page, phrase: str, verse: int = 1) -> None:
     page.evaluate(
@@ -84,9 +122,17 @@ def _open_word_study(page) -> None:
 
 
 def _import_manual_device_translation(page, name: str, xml: str) -> None:
-    page.locator('[data-testid="translation-import-button"]').click()
+    button = page.locator('[data-testid="translation-import-button"]')
+    if button.is_visible():
+        button.click()
+    else:
+        page.evaluate(
+            "() => document.querySelector('[data-testid=\"translation-import-button\"]')?.click()"
+        )
     dialog = page.locator("[data-translation-import-dialog]")
     expect(dialog).to_be_visible()
+    dialog.locator("[data-translation-import-tab='manual']").click()
+    expect(dialog.locator("[data-translation-import-manual]")).to_be_visible()
     dialog.locator("[data-translation-import-name]").fill(name)
     dialog.locator("[data-translation-import-file]").set_input_files(
         {
@@ -97,6 +143,33 @@ def _import_manual_device_translation(page, name: str, xml: str) -> None:
     )
     dialog.locator("[data-translation-import-confirm]").check()
     dialog.locator("[data-translation-import-manual] button[type='submit']").click()
+    expect(dialog).to_be_hidden()
+
+
+def _import_github_bsb(page, xml: str) -> None:
+    button = page.locator('[data-testid="translation-import-button"]')
+    if button.is_visible():
+        button.click()
+    else:
+        page.evaluate(
+            "() => document.querySelector('[data-testid=\"translation-import-button\"]')?.click()"
+        )
+    dialog = page.locator("[data-translation-import-dialog]")
+    expect(dialog).to_be_visible()
+    page.wait_for_function(
+        "() => document.querySelectorAll('[data-github-import-list] .translation-github-entry').length === 28"
+    )
+    entry = page.locator('[data-github-translation-id="bsb"]')
+    entry.locator('button[data-github-translation-import="bsb"]').click()
+    consent = dialog.locator("[data-github-import-consent]")
+    expect(consent).to_be_visible()
+    consent.locator("[data-github-import-confirm]").check()
+    consent.locator("[data-github-import-confirm-continue]").click()
+    expect(consent).to_be_hidden()
+    page.wait_for_function(
+        "() => document.querySelector('[data-github-import-status]')?.textContent?.includes('was imported and is available')"
+    )
+    dialog.locator("[data-close-translation-import]").first.click()
     expect(dialog).to_be_hidden()
 
 
@@ -259,6 +332,21 @@ def test_private_translation_alignment_and_comparison_keep_sentinels_client_side
     expect(page.locator('[data-testid="translation-select"]')).to_have_value(
         "device-local-lx4-test"
     )
+    stored = page.evaluate(
+        """
+        async () => {
+          const record = await window.BHFOfflineDB.get("translations", "device-local-lx4-test");
+          const payload = record?.payload || {};
+          return {
+            installation: payload.installation || {},
+            translation: payload.dataset?.translation || {},
+          };
+        }
+        """
+    )
+    assert stored["installation"]["versification_status"] == "unverified"
+    assert stored["translation"]["versification_status"] == "unverified"
+    assert "assumed to map directly" in stored["installation"]["versification_note"]
     select_passage(page, "John", 1)
     _select_text_in_active_verse(page, SENTINEL_SELECTED_PHRASE, verse=1)
     _open_word_study(page)
@@ -269,6 +357,15 @@ def test_private_translation_alignment_and_comparison_keep_sentinels_client_side
     expect(result.locator("[data-alignment-candidate]").first).to_contain_text("G3056")
     expect(result).to_contain_text("Client-side alignment")
     expect(result).to_contain_text("Word was with God")
+    assumption = result.locator("[data-alignment-versification-assumption]")
+    expect(assumption).to_be_visible()
+    expect(assumption).to_contain_text("Versification has not been verified")
+    expect(assumption).to_contain_text("assumes that its book order and verse numbers map directly")
+    expect(assumption).to_contain_text("not a verified edition mapping")
+    expect(result.locator("[data-alignment-unknown-words]")).to_contain_text(
+        "does not treat them as verified supplied words"
+    )
+    expect(result.locator("[data-alignment-omitted]")).to_have_count(0)
 
     # All matching happened locally. Every lexicon request is a reference-only
     # GET; no privately imported text or selected phrase appears in any URL,
@@ -311,6 +408,14 @@ def test_private_translation_alignment_and_comparison_keep_sentinels_client_side
     assert table.locator('td[data-comparison-alignment-state]').count() > 3
     assert alignment_section.locator('[data-comparison-alignment-state="ambiguous_match"]').count() >= 1
     assert "not verified edition-specific mappings" in alignment_section.inner_text()
+    comparison_assumption = alignment_section.locator(
+        '[data-comparison-versification-assumption="device-local-lx4-test"]'
+    )
+    expect(comparison_assumption).to_be_visible()
+    expect(comparison_assumption).to_contain_text("Versification has not been verified")
+    expect(comparison_assumption).to_contain_text(
+        "assumes that its book order and verse numbers map directly"
+    )
 
     for request in requests:
         dump = _request_dump(request)
@@ -371,3 +476,182 @@ def test_verse_tokens_response_is_bounded_and_reference_only(page, public_app_ba
     for forbidden in ("translation_text", "selected_text", "selected_word", "translation_xml"):
         assert forbidden not in serialized
     assert body["alignment"]["verified_edition_mappings"] == []
+
+
+def test_mobile_manual_import_alignment_comparison_and_privacy(
+    page, public_app_base_url, artifacts_dir
+):
+    mobile_xml = f"""
+    <XMLBIBLE biblename="Device Local Mobile LX4" language="en">
+      <BIBLEBOOK bnumber="43" bname="John">
+        <CHAPTER cnumber="1">
+          <VERS vnumber="1">In the beginning was the Word, and the Word was with God, and the Word was God. sanctuary {SENTINEL_TRANSLATION_TEXT}</VERS>
+        </CHAPTER>
+      </BIBLEBOOK>
+    </XMLBIBLE>
+    """.strip()
+    set_viewport(page, 390, 844, True)
+    requests = []
+    page.on("request", lambda request: requests.append(request))
+    open_home(page, public_app_base_url)
+    _import_manual_device_translation(page, "Device Local Mobile LX4", mobile_xml)
+    expect(page.locator('[data-testid="translation-select"]')).to_have_value(
+        "device-local-mobile-lx4"
+    )
+    select_passage(page, "John", 1)
+    page.wait_for_function(
+        "marker => document.querySelector('#chapter-reader')?.textContent?.includes(marker)",
+        arg=SENTINEL_TRANSLATION_TEXT,
+    )
+    _select_text_in_active_verse(page, SENTINEL_SELECTED_PHRASE, verse=1)
+    _open_word_study(page)
+
+    panel = page.locator("#lexicon-panel")
+    result = panel.locator("[data-alignment-result]")
+    expect(result).to_be_visible(timeout=30000)
+    expect(result.locator("[data-alignment-candidate]").first).to_contain_text("G3056")
+    expect(result.locator("[data-alignment-versification-assumption]")).to_contain_text(
+        "Versification has not been verified"
+    )
+    expect(result.locator("[data-alignment-versification-assumption]")).to_contain_text(
+        "assumes that its book order and verse numbers map directly"
+    )
+    expect(result.locator("[data-alignment-unknown-words]")).to_contain_text(
+        "sanctuary"
+    )
+    expect(result.locator("[data-alignment-unknown-words]")).to_contain_text(
+        "does not treat them as verified supplied words"
+    )
+    expect(result.locator("[data-alignment-omitted]")).to_have_count(0)
+    metrics = page.evaluate(
+        "() => ({scrollWidth: document.documentElement.scrollWidth, clientWidth: document.documentElement.clientWidth})"
+    )
+    assert metrics["scrollWidth"] <= metrics["clientWidth"] + 1, metrics
+
+    page.evaluate("() => window.BHFStudyCompanion.openResource('translation_comparison')")
+    comparison = page.locator(".translation-comparison")
+    expect(comparison).to_be_visible(timeout=30000)
+    alignment_section = comparison.locator('[data-comparison-alignment="true"]')
+    expect(alignment_section).to_be_visible(timeout=30000)
+    comparison_assumption = alignment_section.locator(
+        '[data-comparison-versification-assumption="device-local-mobile-lx4"]'
+    )
+    expect(comparison_assumption).to_be_visible()
+    expect(comparison_assumption).to_contain_text("Versification has not been verified")
+    table = alignment_section.locator('[data-comparison-alignment-verse="1"]')
+    expect(table).to_be_visible()
+    expect(table).to_contain_text("λόγος")
+    expect(table).to_contain_text("G3056")
+    unknown_words = alignment_section.locator(
+        '[data-comparison-unknown-translation="device-local-mobile-lx4"]'
+    )
+    expect(unknown_words).to_be_visible()
+    expect(unknown_words).to_contain_text("sanctuary")
+    expect(unknown_words).to_contain_text("not verified supplied")
+    assert alignment_section.locator("[data-comparison-supplied-translation]").count() == 0
+
+    for request in requests:
+        dump = _request_dump(request)
+        assert SENTINEL_TRANSLATION_TEXT not in dump
+        assert SENTINEL_SELECTED_PHRASE not in dump
+        assert "<XMLBIBLE" not in dump
+        assert "translation_xml" not in dump
+        if "/api/lexicon/verse-tokens" in request.url:
+            assert request.method == "GET"
+            assert not (request.post_data or "")
+            parsed = urlparse(request.url)
+            params = dict(part.split("=", 1) for part in parsed.query.split("&") if "=" in part)
+            assert set(params) == {"book", "chapter", "verse"}, request.url
+
+
+def test_github_imported_translation_alignment_comparison_and_privacy(
+    page, public_app_base_url
+):
+    github_sentinel = f"{SENTINEL_TRANSLATION_TEXT}-GITHUB"
+    github_xml = _github_alignment_xml(github_sentinel)
+
+    def handle_download(route):
+        if route.request.url == _github_pinned_url("EnglishBereanBible.xml"):
+            route.fulfill(
+                status=200,
+                headers={
+                    "Content-Type": "text/plain; charset=utf-8",
+                    "Access-Control-Allow-Origin": "*",
+                },
+                body=github_xml,
+            )
+            return
+        route.abort("failed")
+
+    requests = []
+    page.on("request", lambda request: requests.append(request))
+    page.route(GITHUB_RAW_PATTERN, handle_download)
+    open_home(page, public_app_base_url)
+    _import_github_bsb(page, github_xml)
+    expect(page.locator('[data-testid="translation-select"]')).to_have_value("bsb")
+
+    stored = page.evaluate(
+        """
+        async () => {
+          const record = await window.BHFOfflineDB.get("translations", "bsb");
+          const payload = record?.payload || {};
+          return {
+            installation: payload.installation || {},
+            translation: payload.dataset?.translation || {},
+          };
+        }
+        """
+    )
+    assert stored["installation"]["device_local"] is True
+    assert stored["installation"]["third_party"] is True
+    assert stored["installation"]["origin"] == "github_import"
+    assert stored["installation"]["versification_status"] == "unverified"
+    assert stored["translation"]["versification_status"] == "unverified"
+
+    select_passage(page, "Genesis", 1)
+    page.wait_for_function(
+        "marker => document.querySelector('#chapter-reader')?.textContent?.includes(marker)",
+        arg=github_sentinel,
+    )
+    _select_text_in_active_verse(page, "created", verse=1)
+    _open_word_study(page)
+    panel = page.locator("#lexicon-panel")
+    result = panel.locator("[data-alignment-result]")
+    expect(result).to_be_visible(timeout=30000)
+    expect(result.locator("[data-alignment-candidate]").first).to_contain_text("H1254")
+    assumption = result.locator("[data-alignment-versification-assumption]")
+    expect(assumption).to_contain_text("Versification has not been verified")
+    expect(assumption).to_contain_text("BSB")
+    expect(assumption).to_contain_text("assumes that its book order and verse numbers map directly")
+    expect(result.locator("[data-alignment-unknown-words]")).to_contain_text(
+        "does not treat them as verified supplied words"
+    )
+    expect(result.locator("[data-alignment-omitted]")).to_have_count(0)
+
+    page.evaluate("() => window.BHFStudyCompanion.openResource('translation_comparison')")
+    comparison = page.locator(".translation-comparison")
+    expect(comparison).to_be_visible(timeout=30000)
+    alignment_section = comparison.locator('[data-comparison-alignment="true"]')
+    expect(alignment_section).to_be_visible(timeout=30000)
+    comparison_assumption = alignment_section.locator(
+        '[data-comparison-versification-assumption="bsb"]'
+    )
+    expect(comparison_assumption).to_be_visible()
+    expect(comparison_assumption).to_contain_text("Versification has not been verified")
+    table = alignment_section.locator('[data-comparison-alignment-verse="1"]')
+    expect(table).to_be_visible()
+    expect(table).to_contain_text("H1254")
+    expect(table).to_contain_text("Unknown match")
+    assert alignment_section.locator('[data-comparison-alignment-state="unknown_match"]').count() >= 1
+
+    for request in requests:
+        dump = _request_dump(request)
+        assert github_sentinel not in dump
+        assert "PRIVATE-SENTINEL-LX4-TRANSLATION" not in dump
+        assert "<bible" not in dump
+        if "/api/lexicon/verse-tokens" in request.url:
+            assert request.method == "GET"
+            assert not (request.post_data or "")
+            parsed = urlparse(request.url)
+            params = dict(part.split("=", 1) for part in parsed.query.split("&") if "=" in part)
+            assert set(params) == {"book", "chapter", "verse"}, request.url

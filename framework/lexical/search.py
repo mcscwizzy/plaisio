@@ -1018,6 +1018,12 @@ class LexicalSearchService:
             "alignment": {
                 "mode": "translation_independent_client_side",
                 "verified_edition_mappings": [],
+                "imported_translation_versification_assumption": (
+                    "Imported translations (manual XML or GitHub XML) have no verified "
+                    "versification mapping. The client assumes their book order and verse "
+                    "numbers map directly to the source token references and shows this "
+                    "assumption explicitly. It is not a verified edition mapping."
+                ),
                 "note": (
                     "Original-language token metadata only. English matching runs in the "
                     "browser against the selected translation text. Candidate suggestions "

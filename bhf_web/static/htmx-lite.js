@@ -4480,6 +4480,9 @@ function deviceTranslationEntry(record) {
     repository_url: translation.repository_url || installation.repository_url || "",
     imported_at: translation.imported_at || installation.imported_at || "",
     copyright: translation.license || "",
+    versification_status: translation.versification_status || installation.versification_status || "unverified",
+    versification_note: translation.versification_note || installation.versification_note
+      || "Book order and verse numbers are assumed to map directly to the source Hebrew, Aramaic, and Greek token references; versification is not verified.",
     created_date: record.cachedAt || "",
     device_local: true,
     private_local_install: true,
@@ -4960,6 +4963,8 @@ function parseDeviceTranslationXml(
     source_note: provenance
       ? `Imported from GitHub. Third-party resource stored on this device only. Source revision ${provenance.source_revision}.`
       : "Device-only XML import. This file stays on your device.",
+    versification_status: "unverified",
+    versification_note: "Book order and verse numbers are assumed to map directly to the source Hebrew, Aramaic, and Greek token references; versification is not verified.",
     ...(provenance
       ? {
           third_party: true,
@@ -4988,6 +4993,8 @@ function parseDeviceTranslationXml(
       offline_supported: true,
       private_local_install: true,
       device_local: true,
+      versification_status: "unverified",
+      versification_note: "Book order and verse numbers are assumed to map directly to the source Hebrew, Aramaic, and Greek token references; versification is not verified.",
       ...(provenance
         ? {
             third_party: true,
@@ -6975,13 +6982,43 @@ function renderAlignmentTokenCard(token, options = {}) {
   `;
 }
 
+function alignmentTranslationContext(studyAction) {
+  const translationId = alignmentTranslationIdForAction(studyAction);
+  let translationEntry = translationCatalogEntry(translationId);
+  if (
+    !translationEntry
+    && currentChapter?.translation
+    && String(currentChapter.translation.id || "").toLowerCase() === translationId
+  ) {
+    translationEntry = currentChapter.translation;
+  }
+  return {translationId, translationEntry};
+}
+
+function renderAlignmentVersificationAssumption(selectionResult, payload, studyAction) {
+  const engine = window.BHFLexiconAlignment;
+  const {translationId, translationEntry} = alignmentTranslationContext(studyAction);
+  const assumption = selectionResult?.versification_assumption
+    || engine.versificationAssumptionForTranslation?.({
+      translationId,
+      translationEntry,
+      reference: payload?.reference,
+    });
+  if (!assumption) return "";
+  return `<p class="alignment-versification-notice" data-alignment-versification-assumption data-versification-status="${escapeHtml(assumption.status || "unverified")}">${escapeHtml(assumption.notice)}</p>`;
+}
+
 function renderAlignmentCandidates(payload, studyAction, translationText) {
   const engine = window.BHFLexiconAlignment;
   const selectedText = String(studyAction.selectedText || "").trim();
+  const {translationId, translationEntry} = alignmentTranslationContext(studyAction);
   const selectionResult = engine.candidateTokensForSelection({
     tokens: payload.tokens || [],
     translationText,
     selectionText: selectedText,
+    translationId,
+    translationEntry,
+    reference: payload.reference,
   });
   const versification = payload.versification || {};
   const candidates = Array.isArray(selectionResult.candidates) ? selectionResult.candidates : [];
@@ -6989,6 +7026,7 @@ function renderAlignmentCandidates(payload, studyAction, translationText) {
     ? `“${selectedText}”`
     : (studyAction.selectedWord?.surfaceForm ? `“${studyAction.selectedWord.surfaceForm}”` : "selection");
   const translationLabel = String(studyAction.sourceTranslation || alignmentTranslationIdForAction(studyAction) || "selected translation").toUpperCase();
+  const versificationAssumption = renderAlignmentVersificationAssumption(selectionResult, payload, studyAction);
   const notice = versification.notice
     ? `<p class="alignment-versification-notice" data-alignment-versification-notice>${escapeHtml(versification.notice)}</p>`
     : "";
@@ -7029,11 +7067,18 @@ function renderAlignmentCandidates(payload, studyAction, translationText) {
         `;
       }).join("")
     : "";
-  const suppliedWords = (selectionResult.verse_alignments?.words || [])
-    .filter((word) => word.supplied)
+  const wordModels = selectionResult.verse_alignments?.words || [];
+  const suppliedWords = wordModels
+    .filter((word) => word.verified_supplied || word.state === "supplied")
+    .map((word) => word.raw);
+  const unknownWords = wordModels
+    .filter((word) => word.state === "unknown_match")
     .map((word) => word.raw);
   const omittedTokens = (payload.tokens || []).filter((token, index) =>
-    selectionResult.tokens?.[index]?.state === "omitted");
+    selectionResult.tokens?.[index]?.state === "omitted"
+      || selectionResult.tokens?.[index]?.verified_omission === true);
+  const unknownTokens = (payload.tokens || []).filter((token, index) =>
+    selectionResult.tokens?.[index]?.state === "unknown_match");
   const manualTokensHtml = (payload.tokens || []).length
     ? `
       <details class="alignment-manual-tokens" data-alignment-manual-tokens>
@@ -7071,16 +7116,18 @@ function renderAlignmentCandidates(payload, studyAction, translationText) {
       </header>
       <section class="alignment-selection-summary">
         <p><strong>Selected English selection:</strong> ${escapeHtml(selectionLabel)} in ${escapeHtml(translationLabel)} · ${escapeHtml(payload.reference || `${studyAction.book} ${studyAction.chapter}:${studyAction.verseStart}`)}</p>
-        <p class="alignment-status-summary" data-alignment-status-label data-alignment-status="${escapeHtml(selectionResult.status || "")}"><strong>${escapeHtml(selectionResult.status_label || engine.STATE_LABELS.no_equivalent || "No equivalent")}</strong> — ${escapeHtml(selectionResult.message || "")}</p>
-        ${notice}${gaps}
+        <p class="alignment-status-summary" data-alignment-status-label data-alignment-status="${escapeHtml(selectionResult.status || "")}"><strong>${escapeHtml(selectionResult.status_label || engine.STATE_LABELS.unknown_match || "Unknown match")}</strong> — ${escapeHtml(selectionResult.message || "")}</p>
+        ${notice}${versificationAssumption}${gaps}
         <p class="alignment-confidence-note">${escapeHtml(engine.CONFIDENCE_NOTE)}</p>
         ${sourceAttribution}
       </section>
       ${unavailableTokens}
       ${emptyMessage}
       ${candidatesHtml ? `<section class="alignment-candidates-section"><h3>Candidate original-language tokens</h3><p>PLAISIO does not select among plausible lexical identities. Confirm the intended token or token set to open its lexical entry or concordance.</p><ol class="alignment-candidate-list">${candidatesHtml}</ol></section>` : ""}
-      ${omittedTokens.length ? `<section class="alignment-omitted-section" data-alignment-omitted><h3>Omitted or unmatched tokens</h3><p>${escapeHtml(omittedTokens.length)} original-language token${omittedTokens.length === 1 ? "" : "s"} had no matching English word in this translation. They may be omitted or rendered differently.</p></section>` : ""}
-      ${suppliedWords.length ? `<section class="alignment-supplied-section" data-alignment-supplied><h3>Supplied or unmatched English words</h3><p>These English words had no lexical match in the verse token model: ${escapeHtml(suppliedWords.join(", "))}. They may be supplied by the translator or use wording outside the recorded source renderings.</p></section>` : ""}
+      ${omittedTokens.length ? `<section class="alignment-omitted-section" data-alignment-omitted data-alignment-verified-omissions><h3>Verified omissions</h3><p>${escapeHtml(omittedTokens.length)} original-language token${omittedTokens.length === 1 ? "" : "s"} ${omittedTokens.length === 1 ? "is" : "are"} recorded as omitted by a verified edition mapping. Heuristic non-matches are not listed here.</p></section>` : ""}
+      ${unknownTokens.length ? `<section class="alignment-unknown-section" data-alignment-unknown-tokens><h3>Unknown match for original-language tokens</h3><p>${escapeHtml(unknownTokens.length)} original-language token${unknownTokens.length === 1 ? "" : "s"} had no heuristic candidate in this translation: ${escapeHtml(unknownTokens.map((token) => `${token.surface_form || token.lemma || "token"}${token.strongs_number ? ` (${token.strongs_number})` : ""}`).join(", "))}. Their English rendering is unknown; PLAISIO does not treat them as verified omissions.</p></section>` : ""}
+      ${unknownWords.length ? `<section class="alignment-unknown-section" data-alignment-unknown-words><h3>Unmatched English words (unknown match)</h3><p>These English words had no heuristic candidate in the verse token model: ${escapeHtml(unknownWords.join(", "))}. PLAISIO does not treat them as verified supplied words.</p></section>` : ""}
+      ${suppliedWords.length ? `<section class="alignment-supplied-section" data-alignment-supplied data-alignment-verified-supplied><h3>Verified supplied words</h3><p>A verified edition mapping records these English words as supplied in this translation: ${escapeHtml(suppliedWords.join(", "))}.</p></section>` : ""}
       ${manualTokensHtml}
     </article>
   `;
@@ -7104,6 +7151,7 @@ function renderAlignmentConfirmation(panel, payload, selection, tokens, evidence
     badge: engine.ASSOCIATION_LABELS.user_confirmed,
     badgeState: "user_confirmed",
   })).join("");
+  const versificationAssumption = renderAlignmentVersificationAssumption(null, payload, selection);
   latestAlignmentSelection = {selection, payload, tokens: tokenList};
   panel.innerHTML = `
     <article class="answer deterministic-study-result word-study-result lexicon-alignment-result" data-deterministic-study-result data-alignment-confirmed data-testid="alignment-confirmed">
@@ -7118,6 +7166,7 @@ function renderAlignmentConfirmation(panel, payload, selection, tokens, evidence
         </div>
       </header>
       <p class="alignment-confirmed-note">${escapeHtml(evidenceLabel || "You confirmed this association. It is recorded as a user-confirmed association, not a verified edition-specific mapping.")}</p>
+      ${versificationAssumption}
       <div class="alignment-candidate-tokens">${cards}</div>
       <div class="alignment-confirmed-nav">
         ${actionButtons}
@@ -7217,10 +7266,14 @@ async function requestAlignedWordStudy(studyAction, options = {}) {
       "Could not load original-language tokens.",
     );
     const translationText = await loadAlignmentVerseText(studyAction, verseNumber);
+    const {translationId, translationEntry} = alignmentTranslationContext(studyAction);
     const selectionResult = window.BHFLexiconAlignment.candidateTokensForSelection({
       tokens: payload.tokens || [],
       translationText,
       selectionText: String(studyAction.selectedText || "").trim(),
+      translationId,
+      translationEntry,
+      reference: payload.reference,
     });
     latestAlignmentResult = {payload, studyAction: {...studyAction}, translationText, selectionResult};
     if (answerPanel) {

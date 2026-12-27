@@ -226,6 +226,11 @@ def test_verse_tokens_endpoint_accepts_only_reference_and_is_cacheable(client):
     assert payload["reference"] == "Genesis 1:1"
     assert payload["tokens"][0]["strongs_number"] == "H7225"
     assert "source renderings" in payload["alignment"]["note"].lower()
+    assumption = payload["alignment"]["imported_translation_versification_assumption"]
+    assert "Imported translations" in assumption
+    assert "no verified versification mapping" in assumption
+    assert "book order and verse numbers map directly" in assumption
+    assert "not a verified edition mapping" in assumption
     assert "translation_text" not in payload
     assert "selected_text" not in payload
 

@@ -1476,8 +1476,23 @@
         alignmentSection.append(alignmentHeading);
         const alignmentNote = document.createElement("p");
         alignmentNote.className = "translation-comparison-alignment-note";
-        alignmentNote.textContent = "All English matching runs in your browser from the original-language token data and each installed translation. Cells show probable lexical candidates, not verified edition-specific mappings. States distinguish possible matches, ambiguous matches, omitted tokens, multiword renderings, and reordered renderings.";
+        alignmentNote.textContent = "All English matching runs in your browser from the original-language token data and each installed translation. Cells show probable lexical candidates, not verified edition-specific mappings. States distinguish possible matches, ambiguous matches, unknown matches, verified omissions, multiword renderings, and reordered renderings.";
         alignmentSection.append(alignmentNote);
+        translations.forEach((entry) => {
+          const id = String(entry.id || "").toLowerCase();
+          const assumption = window.BHFLexiconAlignment.versificationAssumptionForTranslation?.({
+            translationId: id,
+            translationEntry: entry,
+            reference: `${selection.book} ${Number(selection.chapter)}`,
+          });
+          if (!assumption) return;
+          const assumptionLine = document.createElement("p");
+          assumptionLine.className = "translation-comparison-alignment-notice";
+          assumptionLine.dataset.comparisonVersificationAssumption = id;
+          assumptionLine.dataset.versificationStatus = assumption.status || "unverified";
+          assumptionLine.textContent = assumption.notice;
+          alignmentSection.append(assumptionLine);
+        });
         const alignmentVerseNumbers = (hasVerseSelection
           ? selectedVerses
           : (selection.startVerse ? [Number(selection.startVerse)] : []))
@@ -1520,7 +1535,13 @@
             translations.forEach((entry) => {
               const id = String(entry.id || "").toLowerCase();
               const text = verseTextByTranslation.get(id)?.get(Number(verseNumber)) || "";
-              models.set(id, window.BHFLexiconAlignment.alignVerse({tokens, translationText: text}));
+              models.set(id, window.BHFLexiconAlignment.alignVerse({
+                tokens,
+                translationText: text,
+                translationId: id,
+                translationEntry: entry,
+                reference: verseReference,
+              }));
             });
             const tableWrapper = document.createElement("div");
             tableWrapper.className = "translation-comparison-alignment-table-wrap";
@@ -1575,24 +1596,9 @@
                 const cell = document.createElement("td");
                 const matches = Array.isArray(tokenResult?.matches) ? tokenResult.matches : [];
                 const best = tokenResult?.best_match || null;
-                let state = "no_equivalent";
-                let stateLabel = window.BHFLexiconAlignment.STATE_LABELS.no_equivalent;
-                if (best) {
-                  state = tokenResult.state || "possible_match";
-                  stateLabel = window.BHFLexiconAlignment.STATE_LABELS[state] || state;
-                } else if (tokenResult?.state === "omitted") {
-                  state = "omitted";
-                  stateLabel = window.BHFLexiconAlignment.STATE_LABELS.omitted;
-                } else if (tokenResult?.state === "no_equivalent") {
-                  state = "no_equivalent";
-                  stateLabel = window.BHFLexiconAlignment.STATE_LABELS.no_equivalent;
-                } else if (tokenResult?.state === "unresolved") {
-                  state = "unresolved";
-                  stateLabel = window.BHFLexiconAlignment.STATE_LABELS.unresolved;
-                } else if (tokenResult?.state === "ambiguous_match") {
-                  state = "ambiguous_match";
-                  stateLabel = window.BHFLexiconAlignment.STATE_LABELS.ambiguous_match;
-                }
+                let state = tokenResult?.state || "unknown_match";
+                if (!best && state === "possible_match") state = "unknown_match";
+                const stateLabel = window.BHFLexiconAlignment.STATE_LABELS[state] || state;
                 cell.dataset.comparisonAlignmentState = state;
                 const badge = document.createElement("span");
                 badge.className = "alignment-state-badge";
@@ -1629,7 +1635,9 @@
                   missing.className = "translation-comparison-missing";
                   missing.textContent = tokenResult?.state === "unresolved"
                     ? "Unresolved lexical identity; no definition was invented."
-                    : "No English word matched this token in this translation. It may be omitted, supplied differently, or rendered outside the recorded source renderings.";
+                    : (tokenResult?.verified_omission || tokenResult?.state === "omitted"
+                      ? "Verified omission recorded by an edition mapping."
+                      : "No English word matched this token by lexical heuristics. The match is unknown; omission is not verified.");
                   cell.append(missing);
                 }
                 row.append(cell);
@@ -1641,17 +1649,31 @@
             alignmentSection.append(tableWrapper);
             const suppliedList = document.createElement("ul");
             suppliedList.className = "translation-comparison-supplied";
+            const unknownList = document.createElement("ul");
+            unknownList.className = "translation-comparison-unknown";
             translations.forEach((entry) => {
               const id = String(entry.id || "").toLowerCase();
               const model = models.get(id);
-              const supplied = (model?.words || []).filter((word) => word.supplied).map((word) => word.raw);
-              if (!supplied.length) return;
+              const supplied = (model?.words || [])
+                .filter((word) => word.verified_supplied || word.state === "supplied")
+                .map((word) => word.raw);
+              if (supplied.length) {
+                const item = document.createElement("li");
+                item.dataset.comparisonSuppliedTranslation = id;
+                item.textContent = `${entry.abbreviation || id.toUpperCase()}: verified supplied words — ${supplied.join(", ")}`;
+                suppliedList.append(item);
+              }
+              const unknown = (model?.words || [])
+                .filter((word) => word.state === "unknown_match")
+                .map((word) => word.raw);
+              if (!unknown.length) return;
               const item = document.createElement("li");
-              item.dataset.comparisonSuppliedTranslation = id;
-              item.textContent = `${entry.abbreviation || id.toUpperCase()}: supplied or unmatched English words — ${supplied.join(", ")}`;
-              suppliedList.append(item);
+              item.dataset.comparisonUnknownTranslation = id;
+              item.textContent = `${entry.abbreviation || id.toUpperCase()}: unmatched English words (unknown match; not verified supplied) — ${unknown.join(", ")}`;
+              unknownList.append(item);
             });
             if (suppliedList.children.length) alignmentSection.append(suppliedList);
+            if (unknownList.children.length) alignmentSection.append(unknownList);
           } catch (error) {
             if (error?.name === "AbortError") throw error;
             if (requestSequence !== sequence) return;

@@ -1341,10 +1341,12 @@ class WebAppTests(unittest.TestCase):
         self.assertIn('<optgroup label="New Testament">', response["body"])
         self.assertIn("@import url(\"./styles/reader.css?v=20261225reader2\");", Path("bhf_web/static/style.css").read_text(encoding="utf-8"))
         self.assertIn("@import url(\"./styles/workspace.css?v=20261227translations1\");", Path("bhf_web/static/style.css").read_text(encoding="utf-8"))
+        self.assertIn("@import url(\"./styles/lexicon.css?v=20261227lx4final1\");", Path("bhf_web/static/style.css").read_text(encoding="utf-8"))
+        self.assertIn('src="/static/lexicon-alignment.js?v=20261227lx4final1"', response["body"])
         self.assertIn('src="/static/companion-context.js?v=20261218discoveryfix1"', response["body"])
         self.assertIn('src="/static/companion-context-controller.js?v=20261219research2"', response["body"])
         self.assertIn('src="/static/companion-discoveries.js?v=20261224phase6f1"', response["body"])
-        self.assertIn('src="/static/resource-router.js?v=20261227lx4"', response["body"])
+        self.assertIn('src="/static/resource-router.js?v=20261227lx4final1"', response["body"])
         self.assertIn('src="/static/companion-history.js?v=20261224safari1"', response["body"])
         self.assertIn('src="/static/study-companion.js?v=20261227lx4"', response["body"])
         self.assertIn('src="/static/unified-research-library.js?v=20261224phase6f1"', response["body"])
@@ -1407,6 +1409,8 @@ class WebAppTests(unittest.TestCase):
         self.assertIn('/static/reader-navigation.js?v=20261219passagenav1', service_worker["body"])
         self.assertIn('/static/reader-selection.js', service_worker["body"])
         self.assertIn('/static/style.css?v=20261227lx4final1', service_worker["body"])
+        self.assertIn('/static/styles/lexicon.css?v=20261227lx4final1', service_worker["body"])
+        self.assertIn('/static/lexicon-alignment.js?v=20261227lx4final1', service_worker["body"])
         self.assertIn('/static/styles/companion.css?v=20261224phase6f1', service_worker["body"])
         self.assertIn('/static/research-trail-reader.js?v=20261224safari1', service_worker["body"])
         self.assertIn('/static/htmx-study-panels.js?v=20261219personalstudy1', service_worker["body"])
@@ -1469,7 +1473,7 @@ class WebAppTests(unittest.TestCase):
         for path, version in sorted(versioned):
             self.assertIn(f'"/static{path}?v={version}"', service_worker)
 
-        self.assertIn('const CACHE_VERSION = "v84"', service_worker)
+        self.assertIn('const CACHE_VERSION = "v85"', service_worker)
         for obsolete in (
             "phase5d5",
             "/static/style.css?v=20261221nav1",

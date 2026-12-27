@@ -308,7 +308,7 @@ test("updated reader assets and offline cache keys stay aligned", () => {
   assert.match(template, /static_asset\('\/reader-gesture\.js'\) \}\}\?v=20261225reader1/);
   assert.match(template, /static_asset\('\/htmx-lite\.js'\) \}\}\?v=20261227lx4final1/);
   assert.match(styleCss, /styles\/reader\.css\?v=20261225reader2/);
-  assert.match(workerSource, /const CACHE_VERSION = "v84"/);
+  assert.match(workerSource, /const CACHE_VERSION = "v85"/);
   for (const asset of [
     "/static/style.css?v=20261227lx4final1",
     "/static/styles/reader.css?v=20261225reader2",

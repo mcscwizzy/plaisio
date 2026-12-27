@@ -94,10 +94,13 @@ test("translation comparison performs matching in the browser and sends only ref
   }
   // Comparison explicitly labels uncertainty, missing, multiword, and reordered states.
   assert.match(comparisonBody, /STATE_LABELS/);
-  assert.match(comparisonBody, /"possible_match"/);
-  assert.match(comparisonBody, /STATE_LABELS\.ambiguous_match/);
-  assert.match(comparisonBody, /STATE_LABELS\.omitted/);
+  assert.match(comparisonBody, /unknown_match/);
+  assert.match(comparisonBody, /versificationAssumptionForTranslation/);
+  assert.match(comparisonBody, /comparisonVersificationAssumption/);
   assert.match(comparisonBody, /No English word matched this token/);
+  assert.match(comparisonBody, /omission is not verified/);
+  assert.match(comparisonBody, /Verified omission/);
+  assert.match(comparisonBody, /unknown match; not verified supplied/);
   assert.match(comparisonBody, /Multiword rendering/);
   assert.match(comparisonBody, /Reordered rendering/);
 });
@@ -114,4 +117,38 @@ test("device-local deterministic study payload stripping remains present for pri
   assert.match(payloadBody, /lemma: deviceLocalSource \? ""/);
   assert.match(payloadBody, /query: deviceLocalSource/);
   assert.ok(SENTINEL_TEXT.length > 10 && SENTINEL_WORD.length > 10);
+});
+
+
+test("reader alignment renders imported-translation versification assumptions and keeps unknown matches separate", () => {
+  const renderBody = functionBody(
+    htmxSource,
+    "function renderAlignmentCandidates",
+    "function renderAlignmentConfirmation",
+  );
+  assert.match(renderBody, /alignmentTranslationContext/);
+  assert.match(renderBody, /renderAlignmentVersificationAssumption/);
+  const assumptionBody = functionBody(
+    htmxSource,
+    "function renderAlignmentVersificationAssumption",
+    "function renderAlignmentCandidates",
+  );
+  assert.match(assumptionBody, /versificationAssumptionForTranslation/);
+  assert.match(assumptionBody, /data-alignment-versification-assumption/);
+  assert.match(renderBody, /data-alignment-unknown-tokens/);
+  assert.match(renderBody, /data-alignment-unknown-words/);
+  assert.match(renderBody, /not treat them as verified omissions/);
+  assert.match(renderBody, /not treat them as verified supplied words/);
+  const requestBody = functionBody(
+    htmxSource,
+    "async function requestAlignedWordStudy",
+    "async function requestDeterministicStudyAction",
+  );
+  assert.match(requestBody, /translationEntry,/);
+  assert.match(requestBody, /reference: payload.reference/);
+  // The token request still carries only reference parameters after the merge.
+  assert.match(
+    requestBody,
+    /\/api\/lexicon\/verse-tokens\?book=\$\{encodeURIComponent\(book\)\}&chapter=\$\{encodeURIComponent\(chapter\)\}&verse=\$\{encodeURIComponent\(verseNumber\)\}/,
+  );
 });

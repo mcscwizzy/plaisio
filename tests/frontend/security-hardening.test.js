@@ -184,7 +184,7 @@ test("service worker precache contains the hardened shell modules and no private
   worker.listeners.get("install")({ waitUntil: (promise) => { installPromise = promise; } });
   await installPromise;
 
-  assert.equal(CURRENT_CACHE_VERSION, "v84");
+  assert.equal(CURRENT_CACHE_VERSION, "v85");
   assert.ok(CURRENT_SHELL_CACHE.length > 0);
   assert.ok(CURRENT_STATIC_CACHE.length > 0);
   assert.match(workerSource, /"\/static\/theme-init\.js"/);
@@ -207,7 +207,7 @@ test("research shell assets use refreshed cache keys so stale Safari and PWA cac
     "/static/narrative-explorer.js?v=20261225researchcat1",
     "/static/unified-research-library.js?v=20261224phase6f1",
     "/static/research-trail-reader.js?v=20261224safari1",
-    "/static/resource-router.js?v=20261227lx4",
+    "/static/resource-router.js?v=20261227lx4final1",
     "/static/companion-discoveries.js?v=20261224phase6f1",
     "/static/study-companion.js?v=20261227lx4",
   ]) {
@@ -235,7 +235,7 @@ test("research shell assets use refreshed cache keys so stale Safari and PWA cac
     "/narrative-explorer.js": "20261225researchcat1",
     "/unified-research-library.js": "20261224phase6f1",
     "/research-trail-reader.js": "20261224safari1",
-    "/resource-router.js": "20261227lx4",
+    "/resource-router.js": "20261227lx4final1",
     "/companion-discoveries.js": "20261224phase6f1",
     "/study-companion.js": "20261227lx4",
   };

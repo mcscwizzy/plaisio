@@ -534,6 +534,8 @@ def _import_manual_device_translation(page, name: str, xml: str) -> None:
     page.locator('[data-testid="translation-import-button"]').click()
     dialog = page.locator("[data-translation-import-dialog]")
     expect(dialog).to_be_visible()
+    dialog.locator("[data-translation-import-tab='manual']").click()
+    expect(dialog.locator("[data-translation-import-manual]")).to_be_visible()
     dialog.locator("[data-translation-import-name]").fill(name)
     dialog.locator("[data-translation-import-file]").set_input_files(
         {
@@ -712,8 +714,12 @@ def test_word_study_and_concordance_with_github_imported_translation(
     page.wait_for_function(
         "() => document.querySelectorAll('[data-github-import-list] .translation-github-entry').length === 28"
     )
-    dialog.locator("[data-github-import-confirm]").check()
     dialog.locator('button[data-github-translation-import="bsb"]').click()
+    consent = dialog.locator("[data-github-import-consent]")
+    expect(consent).to_be_visible()
+    consent.locator("[data-github-import-confirm]").check()
+    consent.locator("[data-github-import-confirm-continue]").click()
+    expect(consent).to_be_hidden()
     page.wait_for_function(
         "() => document.querySelector('[data-github-import-status]')?.textContent?.includes('was imported and is available')"
     )
