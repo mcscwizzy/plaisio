@@ -354,7 +354,7 @@ test("shell loads the GitHub import helper and caches the catalog metadata", () 
     "<script src=\"{{ static_asset('/github-translation-import.js') }}?v=20261226translations2\" defer></script>",
   );
   const htmxIndex = indexTemplate.indexOf(
-    "<script src=\"{{ static_asset('/htmx-lite.js') }}?v=20261226lx3final2\" defer></script>",
+    "<script src=\"{{ static_asset('/htmx-lite.js') }}?v=20261227lx4\" defer></script>",
   );
   assert.ok(helperIndex > 0 && htmxIndex > 0 && helperIndex < htmxIndex);
   assert.equal(

@@ -1,4 +1,4 @@
-const CACHE_VERSION = "v82";
+const CACHE_VERSION = "v83";
 const SHELL_CACHE = `bhf-shell-${CACHE_VERSION}`;
 const STATIC_CACHE = `bhf-static-${CACHE_VERSION}`;
 // Shell-only release. Keep the existing offline API and pack responses.
@@ -18,7 +18,7 @@ const SHELL_ASSETS = [
 const STATIC_ASSETS = [
   // Versioned shell assets. Keep these aligned with templates/index.html,
   // templates/offline.html, the CSS @import list, and the web manifest.
-  "/static/style.css?v=20261226lx3final2",
+  "/static/style.css?v=20261227lx4",
   "/static/styles/theme.css?v=20261219brand1",
   "/static/styles/layout.css?v=20261219brand1",
   "/static/styles/workspace.css?v=20261226translations2",
@@ -27,7 +27,7 @@ const STATIC_ASSETS = [
   "/static/styles/companion.css?v=20261224phase6f1",
   "/static/styles/discoveries.css?v=20261219brand1",
   "/static/styles/reader.css?v=20261225reader2",
-  "/static/styles/lexicon.css?v=20261226lx3final1",
+  "/static/styles/lexicon.css?v=20261227lx4",
   "/static/offline/db.js?v=20261219brand1",
   "/static/study-vault.js?v=20261219brand1",
   "/static/api/backend-routing.js?v=20260822a",
@@ -35,14 +35,15 @@ const STATIC_ASSETS = [
   "/static/htmx-status.js?v=20260820a",
   "/static/htmx-study-panels.js?v=20261219personalstudy1",
   "/static/htmx-search.js?v=20261225reader2",
-  "/static/reader-selection.js?v=20261219passagenav1",
+  "/static/reader-selection.js?v=20261227lx4",
   "/static/reader-gesture.js?v=20261225reader1",
   "/static/reader-appearance.js?v=20261225reader2",
   "/static/reader-navigation.js?v=20261219passagenav1",
   "/static/theme-init.js?v=phase6d1",
   "/static/runtime-config.js?v=phase6d1",
   "/static/github-translation-import.js?v=20261226translations2",
-  "/static/htmx-lite.js?v=20261226lx3final2",
+  "/static/lexicon-alignment.js?v=20261227lx4",
+  "/static/htmx-lite.js?v=20261227lx4",
   "/static/lexicon-workspace.js?v=20261226lx3final1",
   "/static/study-recommendations.js?v=20261007a",
   "/static/companion-context.js?v=20261218discoveryfix1",
@@ -55,11 +56,11 @@ const STATIC_ASSETS = [
   "/static/narrative-explorer.js?v=20261225researchcat1",
   "/static/unified-research-library.js?v=20261224phase6f1",
   "/static/research-trail-reader.js?v=20261224safari1",
-  "/static/resource-router.js?v=20261226lx3final1",
+  "/static/resource-router.js?v=20261227lx4",
   "/static/companion-discoveries.js?v=20261224phase6f1",
   "/static/companion-locations.js?v=20261026a",
   "/static/companion-places-locations.js?v=20261221nav1",
-  "/static/study-companion.js?v=20261226lx3final1",
+  "/static/study-companion.js?v=20261227lx4",
   "/static/commentary.js?v=20261030a",
   "/static/pwa.js?v=20260806a",
   "/static/maps/MapPanel.js?v=20261225reader2",
@@ -88,6 +89,7 @@ const STATIC_ASSETS = [
   "/static/offline/db.js",
   "/static/study-vault.js",
   "/static/github-translation-import.js",
+  "/static/lexicon-alignment.js",
   "/static/htmx-lite.js",
   "/static/lexicon-workspace.js",
   "/static/htmx-study-panels.js",

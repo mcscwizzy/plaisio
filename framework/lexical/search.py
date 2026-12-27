@@ -19,6 +19,7 @@ from framework.canonical_library.lexicon_normalization import (
     transliteration_aliases,
 )
 
+from .renderings import load_rendering_index, renderings_for_token
 from .repository import LexicalRepository
 
 SUPPORTED_LANGUAGES = ("hebrew", "aramaic", "greek")
@@ -112,6 +113,11 @@ _MAX_QUERY_LENGTH = 120
 _MAX_PAGE_SIZE = 50
 _MAX_PAGE = 10000
 _MAX_WORD_FORMS = 50
+_MAX_VERSE_TOKENS = 200
+_MAX_CHAPTER = 200
+_MAX_VERSE = 200
+_MAX_DEFINITION_CHARS = 1200
+_MAX_SHORT_DEFINITION_CHARS = 400
 
 
 class LexicalSearchError(ValueError):
@@ -662,6 +668,388 @@ class LexicalSearchService:
     # ------------------------------------------------------------------
     # Internals
     # ------------------------------------------------------------------
+    # ------------------------------------------------------------------
+    # Verse token payload for translation-independent alignment (LX4)
+    # ------------------------------------------------------------------
+    def verse_tokens(
+        self,
+        book: str,
+        chapter: object,
+        verse: object,
+        *,
+        token_limit: int = _MAX_VERSE_TOKENS,
+    ) -> dict[str, Any]:
+        """Return bounded original-language token metadata for one verse.
+
+        The endpoint accepts only a Scripture reference.  It never accepts or
+        returns translation text, selected English words, or private imported
+        translation content.  English references are resolved through the
+        verified LX2 ``verse_map``; merged or split mappings are reported
+        explicitly instead of being forced into one verse.
+        """
+
+        self._ensure_available()
+        canonical_book = _normalize_book(book)
+        try:
+            chapter_number = int(chapter)
+            verse_number = int(verse)
+        except (TypeError, ValueError) as exc:
+            raise LexicalSearchError(
+                "Chapter and verse must be integers.", code="invalid_reference"
+            ) from exc
+        if (
+            chapter_number < 1
+            or chapter_number > _MAX_CHAPTER
+            or verse_number < 1
+            or verse_number > _MAX_VERSE
+        ):
+            raise LexicalSearchError(
+                "Chapter and verse are outside the supported reference range.",
+                code="invalid_reference",
+            )
+        limit = max(1, min(int(token_limit or _MAX_VERSE_TOKENS), _MAX_VERSE_TOKENS))
+        requested_reference = f"{canonical_book} {chapter_number}:{verse_number}"
+        rows = self.repository.resolve_english_verse(canonical_book, chapter_number, verse_number)
+
+        mappings: list[dict[str, Any]] = []
+        token_references: list[tuple[int, int]] = []
+        seen_token_refs: set[tuple[int, int]] = set()
+        relationships: set[str] = set()
+        mapping_types: set[str] = set()
+        reasons: list[str] = []
+        for row in rows:
+            relationship = str(row.get("relationship") or "").strip()
+            mapping_type = str(row.get("mapping_type") or "").strip()
+            reason = str(row.get("reason") or "").strip()
+            if relationship:
+                relationships.add(relationship)
+            if mapping_type:
+                mapping_types.add(mapping_type)
+            token_chapter = row.get("token_chapter")
+            token_verse = row.get("token_verse")
+            if token_chapter in (None, "") or token_verse in (None, ""):
+                continue
+            token_chapter_int = int(token_chapter)
+            token_verse_int = int(token_verse)
+            token_reference = f"{canonical_book} {token_chapter_int}:{token_verse_int}"
+            mappings.append(
+                {
+                    "token_reference": token_reference,
+                    "token_book": canonical_book,
+                    "token_chapter": token_chapter_int,
+                    "token_verse": token_verse_int,
+                    "token_part": row.get("token_part") or None,
+                    "english_reference": requested_reference,
+                    "english_part": row.get("english_part") or None,
+                    "relationship": relationship or None,
+                    "mapping_type": mapping_type or None,
+                    "mapping_origin": row.get("mapping_origin") or None,
+                    "source": row.get("source") or None,
+                    "reason": reason or None,
+                }
+            )
+            if relationship not in {"no_equivalent", "token_only", "ambiguous", "unverified"} and (
+                token_chapter_int,
+                token_verse_int,
+            ) not in seen_token_refs:
+                seen_token_refs.add((token_chapter_int, token_verse_int))
+                token_references.append((token_chapter_int, token_verse_int))
+            if reason:
+                reasons.append(reason)
+
+        status = "mapped"
+        notices: list[str] = []
+        if not rows:
+            status = "unmapped"
+            notices.append(
+                f"No verified original-language versification mapping exists for {requested_reference}."
+            )
+        elif "no_equivalent" in relationships or "none" in mapping_types:
+            edition_gap = any(reason.startswith("edition_gap") for reason in reasons)
+            status = "edition_gap" if edition_gap else "no_equivalent"
+            token_references = []
+            reason_text = f": {'; '.join(sorted(set(reasons)))}." if reasons else "."
+            notices.append(
+                f"{requested_reference} has no equivalent original-language verse"
+                + reason_text
+                + " No tokens were supplied; alignment is unavailable for this reference."
+            )
+        elif relationships & {"ambiguous", "unverified"}:
+            status = "ambiguous"
+            token_references = []
+            notices.append(
+                f"{requested_reference} has an explicit ambiguous versification mapping. "
+                "Choose an original-language reference manually; tokens are not guessed."
+            )
+        elif not token_references:
+            status = "unmapped"
+            notices.append(
+                f"No original-language token verse is available for {requested_reference}."
+            )
+        else:
+            references_text = ", ".join(
+                f"{canonical_book} {token_chapter}:{token_verse}"
+                for token_chapter, token_verse in token_references
+            )
+            has_partial = any(
+                str(row.get("token_part") or "").strip()
+                or str(row.get("english_part") or "").strip()
+                or str(row.get("relationship") or "") == "partial"
+                for row in rows
+            )
+            if len(token_references) > 1:
+                status = "merged" if "merged" in relationships else "split"
+                notices.append(
+                    f"{requested_reference} maps to more than one original-language verse "
+                    f"({references_text}). Tokens from each mapped verse are listed with their "
+                    "own reference; this is an edition versification difference."
+                )
+            elif "merged" in relationships:
+                status = "merged"
+                notices.append(
+                    f"{requested_reference} is merged into {references_text} in the "
+                    "original-language versification."
+                )
+            elif has_partial:
+                status = "partial"
+                notices.append(
+                    f"{requested_reference} has a partial versification mapping to "
+                    f"{references_text}."
+                )
+
+        can_align = status in {"mapped", "merged", "split", "partial"} and bool(token_references)
+        coverage_gaps: list[dict[str, Any]] = []
+        if token_references:
+            for token_chapter, token_verse in token_references:
+                coverage_gaps.extend(
+                    self.repository.lookup_coverage_gaps(
+                        book=canonical_book,
+                        chapter=token_chapter,
+                        verse=token_verse,
+                    )
+                )
+            if coverage_gaps and status not in {"no_equivalent", "edition_gap"}:
+                status = "edition_gap"
+                can_align = bool(
+                    self.repository.count_passage_words(
+                        canonical_book,
+                        token_references[0][0],
+                        token_references[0][1],
+                        token_references[0][1],
+                    )
+                )
+                notices.append(
+                    f"{requested_reference} has a source edition coverage gap: "
+                    + "; ".join(sorted({str(gap.get("reason") or "edition gap") for gap in coverage_gaps}))
+                    + ". Any returned tokens are not a complete verse."
+                )
+
+        token_payloads: list[dict[str, Any]] = []
+        truncated = False
+        renderings_index: dict[str, dict[str, Any]] | None = None
+        if token_references and (
+            status != "edition_gap" or (status == "edition_gap" and can_align)
+        ):
+            renderings_index = load_rendering_index()
+            source_rows: list[dict[str, Any]] = []
+            entry_cache: dict[int, dict[str, Any] | None] = {}
+            for token_chapter, token_verse in token_references:
+                source_rows.extend(
+                    self.repository.connection.execute(
+                        """
+                        SELECT *
+                        FROM verse_words
+                        WHERE book = ? AND chapter = ? AND verse = ?
+                        ORDER BY word_position, language, source_word_id
+                        """,
+                        (canonical_book, token_chapter, token_verse),
+                    ).fetchall()
+                )
+            for base_row in source_rows:
+                if len(token_payloads) >= limit:
+                    truncated = True
+                    break
+                row = dict(base_row)
+                entry_id = row.get("lexicon_entry_id")
+                entry: dict[str, Any] | None = None
+                if entry_id is not None:
+                    entry_key = int(entry_id)
+                    if entry_key not in entry_cache:
+                        entry_cache[entry_key] = self._verse_entry(
+                            "WHERE e.id = ?", (entry_key,)
+                        )
+                    entry = entry_cache[entry_key]
+                if entry is None and row.get("strongs_number"):
+                    entry = self._verse_entry(
+                        "WHERE e.strongs_number = ? AND e.language = ? ORDER BY e.id LIMIT 1",
+                        (row.get("strongs_number"), row.get("language")),
+                    )
+                    if entry is None:
+                        entry = self._verse_entry(
+                            "WHERE e.strongs_number = ? ORDER BY e.id LIMIT 1",
+                            (row.get("strongs_number"),),
+                        )
+                strongs = str(row.get("strongs_number") or "")
+                rendering_record = renderings_for_token(strongs, index=renderings_index)
+                token_chapter_int = int(row["chapter"])
+                token_verse_int = int(row["verse"])
+                token_reference = f"{canonical_book} {token_chapter_int}:{token_verse_int}"
+                language = str(row.get("language") or "")
+                source_name = str(row.get("source") or (entry or {}).get("source") or "")
+                source_meta = self._source_for_name(source_name)
+                entry_payload = None
+                if entry:
+                    entry_source = self._source_for_name(str(entry.get("source") or ""))
+                    entry_payload = {
+                        "id": entry.get("id"),
+                        "language": entry.get("language"),
+                        "strongs_number": entry.get("strongs_number") or None,
+                        "lemma": entry.get("lemma"),
+                        "transliteration": entry.get("transliteration") or None,
+                        "part_of_speech": entry.get("part_of_speech") or None,
+                        "short_definition": entry.get("short_definition") or None,
+                        "source": entry.get("source"),
+                        "license": entry.get("license"),
+                        "attribution": entry_source.get("attribution") or entry.get("attribution"),
+                        "entry_endpoint": f"/api/lexicon/entries/{entry.get('id')}",
+                    }
+                token_payloads.append(
+                    {
+                        "position": int(row.get("word_position") or 0),
+                        "token_reference": token_reference,
+                        "token_book": canonical_book,
+                        "token_chapter": token_chapter_int,
+                        "token_verse": token_verse_int,
+                        "language": language,
+                        "language_label": LANGUAGE_LABELS.get(language, language.title()),
+                        "orientation": "rtl" if language in {"hebrew", "aramaic"} else "ltr",
+                        "surface_form": row.get("surface_form") or "",
+                        "lemma": row.get("lemma") or "",
+                        "transliteration": row.get("transliteration") or None,
+                        "strongs_number": strongs or None,
+                        "morphology_code": row.get("morphology_code") or None,
+                        "morphology": _json_object(row.get("morphology_json")),
+                        "resolution_status": row.get("resolution_status") or None,
+                        "resolution_reason": row.get("resolution_reason") or None,
+                        "source": source_name or None,
+                        "strongs_source": row.get("strongs_source") or None,
+                        "lemma_compatibility": row.get("lemma_compatibility") or None,
+                        "part_of_speech": (entry or {}).get("part_of_speech") or None,
+                        "short_definition": _clip(
+                            (entry or {}).get("short_definition")
+                            or (entry or {}).get("definition")
+                            or "",
+                            _MAX_SHORT_DEFINITION_CHARS,
+                        )
+                        or None,
+                        "definition": _clip(
+                            (entry or {}).get("definition") or "",
+                            _MAX_DEFINITION_CHARS,
+                        )
+                        or None,
+                        "renderings": rendering_record["renderings"],
+                        "renderings_source": rendering_record["source"],
+                        "unrepresented_in_english": rendering_record["unrepresented_in_english"],
+                        "lexical_entry": entry_payload,
+                        "source_license": source_meta.get("license") or (entry or {}).get("license"),
+                        "source_attribution": source_meta.get("attribution")
+                        or (entry or {}).get("attribution"),
+                    }
+                )
+
+        token_reference_labels = [
+            {
+                "reference": f"{canonical_book} {token_chapter}:{token_verse}",
+                "book": canonical_book,
+                "chapter": token_chapter,
+                "verse": token_verse,
+            }
+            for token_chapter, token_verse in token_references
+        ]
+        sources: list[dict[str, Any]] = []
+        seen_sources: set[str] = set()
+        for token in token_payloads:
+            for source_name in (
+                token.get("source"),
+                (token.get("lexical_entry") or {}).get("source"),
+                token.get("renderings_source"),
+            ):
+                key = str(source_name or "").strip()
+                if not key or key in seen_sources:
+                    continue
+                seen_sources.add(key)
+                if key == "Open Scriptures Hebrew Lexicon" or key == "Open Scriptures Greek Lexicon":
+                    source_meta = self._source_for_name(key)
+                else:
+                    source_meta = self._source_for_name(key)
+                sources.append(
+                    {
+                        "source": key,
+                        "license": source_meta.get("license") or None,
+                        "license_url": source_meta.get("license_url") or None,
+                        "revision": source_meta.get("revision") or None,
+                        "attribution": source_meta.get("attribution") or None,
+                    }
+                )
+
+        return {
+            "reference": requested_reference,
+            "requested_reference": requested_reference,
+            "book": canonical_book,
+            "chapter": chapter_number,
+            "verse": verse_number,
+            "token_reference": (
+                token_reference_labels[0]["reference"] if len(token_reference_labels) == 1 else None
+            ),
+            "token_references": token_reference_labels,
+            "versification": {
+                "status": status,
+                "can_align": can_align,
+                "notice": " ".join(notices) if notices else None,
+                "mappings": mappings,
+                "coverage_gaps": coverage_gaps,
+            },
+            "tokens": token_payloads,
+            "token_count": len(token_payloads),
+            "bounded": {
+                "max_tokens": limit,
+                "truncated": truncated,
+            },
+            "alignment": {
+                "mode": "translation_independent_client_side",
+                "verified_edition_mappings": [],
+                "note": (
+                    "Original-language token metadata only. English matching runs in the "
+                    "browser against the selected translation text. Candidate suggestions "
+                    "come from verified source renderings, glosses, and morphology; they are "
+                    "not verified per-translation token mappings."
+                ),
+            },
+            "sources": sources,
+        }
+
+    def _verse_entry(
+        self,
+        where_clause: str,
+        parameters: tuple[Any, ...],
+    ) -> dict[str, Any] | None:
+        rows = self.repository.connection.execute(
+            f"""
+            SELECT e.*, s.attribution AS source_attribution
+            FROM lexical_entries AS e
+            LEFT JOIN lexical_sources AS s ON s.source = e.source
+            {where_clause}
+            """,
+            parameters,
+        ).fetchall()
+        if not rows:
+            return None
+        row = rows[0]
+        payload = dict(row)
+        if not payload.get("attribution"):
+            payload["attribution"] = payload.get("source_attribution")
+        return payload
+
     def _ensure_available(self) -> None:
         path = Path(getattr(self.repository, "path", ""))
         if not path.is_file():
@@ -1204,6 +1592,13 @@ def _normalize_book(value: str) -> str:
             f"Unknown Bible book: {value}.", code="invalid_book"
         )
     return canonical
+
+
+def _clip(value: object, limit: int) -> str:
+    text = str(value or "").strip()
+    if len(text) <= limit:
+        return text
+    return text[: max(0, limit - 1)].rstrip() + "…"
 
 
 def _safe_normalize_script_form(value: str, language: str) -> str:

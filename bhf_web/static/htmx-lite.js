@@ -6344,6 +6344,7 @@ function selectionContextFromDocument() {
       ? {surfaceForm: selectedText}
       : null,
     isSelection: true,
+    textSelection: true,
   };
 }
 
@@ -6437,6 +6438,7 @@ function createStudyAction(type, context) {
     selectedVerses: selectedVerseNumbers(context),
     selectedText: context.text || "",
     isSelection: Boolean(context.isSelection),
+    textSelection: Boolean(context.textSelection),
     sourceTranslation,
     selectedWord: Object.keys(selectedWord).length ? {...selectedWord} : null,
     wordPosition: selectedWord.wordPosition || selectedWord.position || null,
@@ -6501,6 +6503,7 @@ function companionSelectionContext() {
     selectedVerses: shared.selectedVerses || [],
     text: shared.selectedText || "",
     selectedWord: shared.selectedWord || null,
+    textSelection: Boolean(shared.textSelection),
     translation: shared.translation || selectedTranslationId(),
     isSelection: (shared.selectedVerses || []).length > 1,
   };
@@ -6628,13 +6631,398 @@ function applyStudyActionContext(studyAction) {
     selectedVerses: studyAction.selectedVerses,
     text: studyAction.selectedText,
     selectedWord: studyAction.selectedWord || null,
+    textSelection: Boolean(studyAction.textSelection),
     isSelection:
       Boolean(studyAction.isSelection) ||
       studyAction.verseStart !== studyAction.verseEnd,
   });
 }
 
+let latestAlignmentResult = null;
+let latestAlignmentSelection = null;
+
+function shouldUseClientWordAlignment(studyAction, options = {}) {
+  return Boolean(
+    studyAction?.type === "word_study"
+    && !options.fromWordStudyChoice
+    && !studyAction.originalLanguage
+    && studyAction.textSelection === true
+    && window.BHFLexiconAlignment
+    && typeof window.BHFLexiconAlignment.candidateTokensForSelection === "function",
+  );
+}
+
+function alignmentVerseNumberForAction(studyAction) {
+  const selected = Array.isArray(studyAction.selectedVerses) ? studyAction.selectedVerses : [];
+  return Number(studyAction.verseStart || selected[0] || 0) || 0;
+}
+
+function alignmentTranslationIdForAction(studyAction) {
+  const raw = String(studyAction.sourceTranslation || selectedTranslationId() || "").trim();
+  if (raw.includes(" - ")) return raw.split(" - ")[0].trim().toLowerCase();
+  return raw.toLowerCase();
+}
+
+async function loadAlignmentVerseText(studyAction, verseNumber) {
+  const book = String(studyAction.book || "").trim();
+  const chapter = Number(studyAction.chapter || 0) || 0;
+  const translationId = alignmentTranslationIdForAction(studyAction);
+  const verseFromChapter = (data) => {
+    if (!data || !Array.isArray(data.verses)) return "";
+    const verse = data.verses.find((candidate) => Number(candidate.verse) === Number(verseNumber));
+    return String(verse?.text || verse?.text_plain || verse?.content || "").trim();
+  };
+  if (
+    currentChapter
+    && String(currentChapter.book || "").trim().toLowerCase() === book.toLowerCase()
+    && Number(currentChapter.chapter) === chapter
+    && String(currentChapter.translation?.id || "").toLowerCase() === translationId
+  ) {
+    const text = verseFromChapter(currentChapter);
+    if (text) return text;
+  }
+  if (book && chapter && translationId) {
+    try {
+      const data = await loadReaderChapterData(book, chapter, translationId, {useCache: true});
+      const text = verseFromChapter(data);
+      if (text) return text;
+    } catch (_error) {
+      /* fall back to the rendered reader text below */
+    }
+  }
+  const reader = activeReaderPane() || document.querySelector("#chapter-reader");
+  return String(
+    reader?.querySelector(`[data-verse="${String(verseNumber)}"] .verse-text`)?.textContent || "",
+  ).trim();
+}
+
+function alignmentTokenLanguageLabel(token) {
+  return wordStudyLanguageLabel(token?.language || "");
+}
+
+function alignmentTokenMorphology(token) {
+  return wordStudyTokenMorphology(token || {});
+}
+
+function alignmentTokenDefinition(token) {
+  return String(token?.short_definition || token?.definition || "").trim();
+}
+
+function renderAlignmentTokenCard(token, options = {}) {
+  const language = String(token?.language || "").toLowerCase();
+  const attrs = wordStudyLanguageAttributes(language);
+  const morph = options.morphology || alignmentTokenMorphology(token);
+  const definition = alignmentTokenDefinition(token);
+  const strongs = token?.strongs_number || "";
+  const meta = [
+    `${alignmentTokenLanguageLabel(token)} token ${token?.position || ""}`.trim(),
+    strongs ? `Strong's ${strongs}` : (token?.resolution_status ? String(token.resolution_status).replaceAll("_", " ") : ""),
+    token?.transliteration ? `Transliteration: ${token.transliteration}` : "",
+    token?.lemma ? `Lemma: ${token.lemma}` : "",
+  ].filter(Boolean).join(" · ");
+  return `
+    <div class="alignment-token-card" data-alignment-token-position="${escapeHtml(token?.position || "")}" data-alignment-token-strongs="${escapeHtml(strongs)}" data-alignment-token-language="${escapeHtml(language)}">
+      <div class="alignment-token-heading">
+        <strong class="word-study-source-word"${attrs}>${escapeHtml(token?.surface_form || token?.lemma || "token")}</strong>
+        ${options.badge ? `<span class="alignment-state-badge" data-alignment-state="${escapeHtml(options.badgeState || "")}">${escapeHtml(options.badge)}</span>` : ""}
+      </div>
+      <p class="alignment-token-meta">${escapeHtml(meta)}</p>
+      ${morph ? `<p class="alignment-token-morphology">${escapeHtml(morph)}</p>` : ""}
+      ${definition ? `<p class="alignment-token-definition">${escapeHtml(definition)}</p>` : ""}
+      ${options.extraHtml || ""}
+    </div>
+  `;
+}
+
+function renderAlignmentCandidates(payload, studyAction, translationText) {
+  const engine = window.BHFLexiconAlignment;
+  const selectedText = String(studyAction.selectedText || "").trim();
+  const selectionResult = engine.candidateTokensForSelection({
+    tokens: payload.tokens || [],
+    translationText,
+    selectionText: selectedText,
+  });
+  const versification = payload.versification || {};
+  const candidates = Array.isArray(selectionResult.candidates) ? selectionResult.candidates : [];
+  const selectionLabel = selectedText
+    ? `“${selectedText}”`
+    : (studyAction.selectedWord?.surfaceForm ? `“${studyAction.selectedWord.surfaceForm}”` : "selection");
+  const translationLabel = String(studyAction.sourceTranslation || alignmentTranslationIdForAction(studyAction) || "selected translation").toUpperCase();
+  const notice = versification.notice
+    ? `<p class="alignment-versification-notice" data-alignment-versification-notice>${escapeHtml(versification.notice)}</p>`
+    : "";
+  const gaps = Array.isArray(versification.coverage_gaps) && versification.coverage_gaps.length
+    ? `<p class="alignment-versification-notice" data-alignment-coverage-gap>Source edition coverage gap recorded for this verse. Missing tokens are not invented.</p>`
+    : "";
+  const sourceAttribution = Array.isArray(payload.sources) && payload.sources.length
+    ? `<p class="alignment-source-note">Original-language tokens and source renderings: ${escapeHtml(payload.sources.map((source) => [source.name, source.revision, source.license].filter(Boolean).join(" · ")).join(" | "))}</p>`
+    : "";
+  const candidatesHtml = candidates.length
+    ? candidates.slice(0, 12).map((candidate) => {
+        const tokenCards = (candidate.tokens || []).map((token) => renderAlignmentTokenCard(token)).join("");
+        const evidenceItems = (candidate.evidence || []).map((item) => `<li>${escapeHtml(item.label || item.type || "Candidate evidence")}</li>`).join("");
+        const state = String(candidate.state || "possible_match");
+        const stateLabel = candidate.state_label || engine.STATE_LABELS[state] || state;
+        const associationLabel = candidate.association_label || engine.ASSOCIATION_LABELS[candidate.association_type] || "";
+        const strongsLabel = candidate.strongs_number
+          ? `Strong's ${candidate.strongs_number}`
+          : (candidate.tokens || []).map((token) => token.strongs_number).filter(Boolean).join(" + ") || "Token set";
+        const matchedLabel = candidate.matched_text ? `Matched English text: “${candidate.matched_text}”` : "";
+        const multiwordLabel = candidate.multiword ? "Multiword rendering" : "";
+        return `
+          <li class="alignment-candidate" data-alignment-candidate data-alignment-rank="${escapeHtml(candidate.rank || "")}" data-alignment-state="${escapeHtml(state)}">
+            <div class="alignment-candidate-header">
+              <div>
+                <p class="alignment-candidate-kicker">Candidate ${escapeHtml(candidate.rank || "")} · ${escapeHtml(strongsLabel)}</p>
+                <h4>${escapeHtml((candidate.tokens || []).map((token) => token.surface_form).filter(Boolean).join(" + ") || "Original-language candidate")}</h4>
+              </div>
+              <span class="alignment-state-badge" data-alignment-state="${escapeHtml(state)}">${escapeHtml(stateLabel)}</span>
+            </div>
+            <p class="alignment-candidate-meta">${escapeHtml([associationLabel, matchedLabel, multiwordLabel].filter(Boolean).join(" · "))}</p>
+            <div class="alignment-candidate-tokens">${tokenCards}</div>
+            ${evidenceItems ? `<div class="alignment-evidence"><strong>Mapping evidence</strong><ul>${evidenceItems}</ul></div>` : ""}
+            <div class="alignment-candidate-actions">
+              <button type="button" class="primary" data-confirm-alignment="${escapeHtml(candidate.rank || "")}" data-testid="alignment-confirm">Confirm this token${(candidate.tokens || []).length > 1 ? " set" : ""}</button>
+            </div>
+          </li>
+        `;
+      }).join("")
+    : "";
+  const suppliedWords = (selectionResult.verse_alignments?.words || [])
+    .filter((word) => word.supplied)
+    .map((word) => word.raw);
+  const omittedTokens = (payload.tokens || []).filter((token, index) =>
+    selectionResult.tokens?.[index]?.state === "omitted");
+  const manualTokensHtml = (payload.tokens || []).length
+    ? `
+      <details class="alignment-manual-tokens" data-alignment-manual-tokens>
+        <summary>Choose a token directly (${escapeHtml((payload.tokens || []).length)} verse tokens)</summary>
+        <p>Tokens are listed in original-language reading order. Select a token if the candidate list does not show the intended association.</p>
+        <ol class="alignment-token-list">
+          ${(payload.tokens || []).map((token, index) => {
+            const tokenState = selectionResult.tokens?.[index]?.state || "no_equivalent";
+            const stateLabel = engine.STATE_LABELS[tokenState] || tokenState;
+            return `<li data-alignment-verse-token data-alignment-state="${escapeHtml(tokenState)}">
+              ${renderAlignmentTokenCard(token, {badge: stateLabel, badgeState: tokenState})}
+              <button type="button" class="secondary" data-alignment-token-index="${escapeHtml(index)}" data-testid="alignment-manual-token">Confirm token</button>
+            </li>`;
+          }).join("")}
+        </ol>
+      </details>
+    `
+    : "";
+  const emptyMessage = !candidates.length
+    ? `<p class="empty" data-alignment-no-candidate>${escapeHtml(selectionResult.message || payload.versification?.notice || "No original-language token has a verified source rendering or gloss match for this selection.")}</p>`
+    : "";
+  const unavailableTokens = !(payload.tokens || []).length
+    ? `<p class="empty" data-alignment-edition-gap>${escapeHtml(payload.versification?.notice || `No original-language tokens are available for ${payload.reference || "this verse"}.`)}</p>`
+    : "";
+  return `
+    <article class="answer deterministic-study-result word-study-result lexicon-alignment-result" data-deterministic-study-result data-alignment-result data-alignment-status="${escapeHtml(selectionResult.status || "")}">
+      <header class="answer-header">
+        <div>
+          <p class="answer-eyebrow">Client-side alignment · ${escapeHtml(engine.ASSOCIATION_LABELS.probable_lexical_candidate)}</p>
+          <h2>Word Alignment</h2>
+        </div>
+        <div class="answer-actions">
+          <button type="button" class="secondary" data-lexicon-show-search data-testid="lexicon-show-search">Lexicon search</button>
+        </div>
+      </header>
+      <section class="alignment-selection-summary">
+        <p><strong>Selected English selection:</strong> ${escapeHtml(selectionLabel)} in ${escapeHtml(translationLabel)} · ${escapeHtml(payload.reference || `${studyAction.book} ${studyAction.chapter}:${studyAction.verseStart}`)}</p>
+        <p class="alignment-status-summary" data-alignment-status-label data-alignment-status="${escapeHtml(selectionResult.status || "")}"><strong>${escapeHtml(selectionResult.status_label || engine.STATE_LABELS.no_equivalent || "No equivalent")}</strong> — ${escapeHtml(selectionResult.message || "")}</p>
+        ${notice}${gaps}
+        <p class="alignment-confidence-note">${escapeHtml(engine.CONFIDENCE_NOTE)}</p>
+        ${sourceAttribution}
+      </section>
+      ${unavailableTokens}
+      ${emptyMessage}
+      ${candidatesHtml ? `<section class="alignment-candidates-section"><h3>Candidate original-language tokens</h3><p>PLAISIO does not select among plausible lexical identities. Confirm the intended token or token set to open its lexical entry or concordance.</p><ol class="alignment-candidate-list">${candidatesHtml}</ol></section>` : ""}
+      ${omittedTokens.length ? `<section class="alignment-omitted-section" data-alignment-omitted><h3>Omitted or unmatched tokens</h3><p>${escapeHtml(omittedTokens.length)} original-language token${omittedTokens.length === 1 ? "" : "s"} had no matching English word in this translation. They may be omitted or rendered differently.</p></section>` : ""}
+      ${suppliedWords.length ? `<section class="alignment-supplied-section" data-alignment-supplied><h3>Supplied or unmatched English words</h3><p>These English words had no lexical match in the verse token model: ${escapeHtml(suppliedWords.join(", "))}. They may be supplied by the translator or use wording outside the recorded source renderings.</p></section>` : ""}
+      ${manualTokensHtml}
+    </article>
+  `;
+}
+
+function renderAlignmentConfirmation(panel, payload, selection, tokens, evidenceLabel) {
+  if (!panel) return;
+  const engine = window.BHFLexiconAlignment;
+  const tokenList = Array.isArray(tokens) ? tokens : [];
+  const actionButtons = tokenList.map((token) => {
+    const language = String(token.language || "").toLowerCase();
+    const strongs = token.strongs_number || "";
+    if (!strongs || !language) return "";
+    const entryId = token.lexical_entry?.source_entry_id || token.lexical_entry?.id || "";
+    return `<div class="alignment-confirmed-actions">
+      <button type="button" class="secondary" data-open-lexical-entry data-lexicon-language="${escapeHtml(language)}" data-lexicon-strongs="${escapeHtml(strongs)}" data-lexicon-entry-id="${escapeHtml(entryId)}" data-testid="alignment-open-entry">Open lexical entry (${escapeHtml(strongs)})</button>
+      <button type="button" class="secondary" data-open-lexicon-concordance data-lexicon-language="${escapeHtml(language)}" data-lexicon-strongs="${escapeHtml(strongs)}" data-testid="alignment-open-concordance">View concordance (${escapeHtml(strongs)})</button>
+    </div>`;
+  }).join("");
+  const cards = tokenList.map((token) => renderAlignmentTokenCard(token, {
+    badge: engine.ASSOCIATION_LABELS.user_confirmed,
+    badgeState: "user_confirmed",
+  })).join("");
+  latestAlignmentSelection = {selection, payload, tokens: tokenList};
+  panel.innerHTML = `
+    <article class="answer deterministic-study-result word-study-result lexicon-alignment-result" data-deterministic-study-result data-alignment-confirmed data-testid="alignment-confirmed">
+      <header class="answer-header">
+        <div>
+          <p class="answer-eyebrow">User-confirmed association · client-side selection</p>
+          <h2>Confirmed Token${tokenList.length > 1 ? " Set" : ""}</h2>
+        </div>
+        <div class="answer-actions">
+          <button type="button" class="secondary" data-alignment-back-to-candidates>Back to candidates</button>
+          <button type="button" class="secondary" data-lexicon-show-search data-testid="lexicon-show-search">Lexicon search</button>
+        </div>
+      </header>
+      <p class="alignment-confirmed-note">${escapeHtml(evidenceLabel || "You confirmed this association. It is recorded as a user-confirmed association, not a verified edition-specific mapping.")}</p>
+      <div class="alignment-candidate-tokens">${cards}</div>
+      <div class="alignment-confirmed-nav">
+        ${actionButtons}
+      </div>
+    </article>
+  `;
+  wireAlignmentControls(panel, payload, selection);
+}
+
+function wireAlignmentControls(panel, payload, studyAction) {
+  if (!panel) return;
+  wireDeterministicStudyControls(panel, {action: "word_study", metadata: {word_study: {status: "complete"}}}, studyAction);
+  panel.querySelectorAll("[data-confirm-alignment]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const rank = Number(button.dataset.confirmAlignment || "0");
+      const wrapper = panel.querySelector("[data-alignment-candidates]");
+      const result = latestAlignmentResult?.selectionResult;
+      const candidate = result?.candidates?.find((item) => Number(item.rank) === rank);
+      if (!candidate) return;
+      renderAlignmentConfirmation(
+        panel,
+        payload,
+        studyAction,
+        candidate.tokens || [],
+        `You confirmed candidate ${rank} for “${String(studyAction.selectedText || "").trim()}”. This is a user-confirmed association, not a verified edition-specific mapping.`,
+      );
+    });
+  });
+  panel.querySelectorAll("[data-alignment-token-index]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const index = Number(button.dataset.alignmentTokenIndex);
+      const token = (payload.tokens || [])[index];
+      if (!token) return;
+      renderAlignmentConfirmation(
+        panel,
+        payload,
+        studyAction,
+        [token],
+        "You selected this token directly from the verse token list. This is a user-confirmed association, not a verified edition-specific mapping.",
+      );
+    });
+  });
+  panel.querySelector("[data-alignment-back-to-candidates]")?.addEventListener("click", () => {
+    const cached = latestAlignmentResult;
+    if (!cached) return;
+    panel.innerHTML = renderAlignmentCandidates(cached.payload, cached.studyAction, cached.translationText);
+    latestAlignmentResult = cached;
+    wireAlignmentControls(panel, cached.payload, cached.studyAction);
+  });
+}
+
+async function requestAlignedWordStudy(studyAction, options = {}) {
+  const isWordStudy = true;
+  if (!options.fromWordStudyChoice) {
+    wordStudyNavigationStack = [];
+  }
+  lastArchaeologyStudyAction = null;
+  activateWorkspaceTab("lexicon");
+  setFormValue("ask_mode", "");
+  setFormValue("study_action", "");
+  setFormValue("deterministic_fact_packet", "");
+  setMapContextValue("");
+  const lexiconWorkspaceRoot = document.querySelector("[data-lexicon-workspace-root]");
+  if (lexiconWorkspaceRoot) lexiconWorkspaceRoot.hidden = true;
+  const studyOutput = document.querySelector("[data-lexicon-study-output]");
+  if (studyOutput) studyOutput.hidden = false;
+  const answerPanel = document.querySelector("#lexicon-panel [data-lexicon-study-output]") || document.querySelector("#lexicon-panel");
+  const statusPanel = document.querySelector("#status-panel");
+  activeLiveAnswerPanel = answerPanel;
+  latestDeterministicStudyResult = null;
+  latestAlignmentResult = null;
+  latestAlignmentSelection = null;
+  if (statusPanel && typeof resetStatus === "function" && typeof startWaiting === "function") {
+    resetStatus(statusPanel);
+    startWaiting(statusPanel);
+  }
+  if (answerPanel) {
+    answerPanel.setAttribute("aria-busy", "true");
+    answerPanel.innerHTML = `<p class="empty">Loading original-language tokens for client-side alignment...</p>`;
+  }
+  const verseNumber = alignmentVerseNumberForAction(studyAction);
+  const book = String(studyAction.book || "").trim();
+  const chapter = Number(studyAction.chapter || 0) || 0;
+  if (!book || !chapter || !verseNumber) {
+    if (answerPanel) {
+      answerPanel.innerHTML = `<article class="answer deterministic-study-result word-study-result lexicon-alignment-result" data-alignment-result data-alignment-status="no_equivalent"><p class="empty">Select a verse or a word in one verse to align it with original-language tokens.</p></article>`;
+      addMobileAnswerCloseControl(answerPanel);
+      revealAnswerPanel(answerPanel);
+    }
+    return;
+  }
+  try {
+    const tokensUrl = `/api/lexicon/verse-tokens?book=${encodeURIComponent(book)}&chapter=${encodeURIComponent(chapter)}&verse=${encodeURIComponent(verseNumber)}`;
+    const payload = await requestJson(
+      tokensUrl,
+      {method: "GET", headers: {Accept: "application/json"}},
+      "Could not load original-language tokens.",
+    );
+    const translationText = await loadAlignmentVerseText(studyAction, verseNumber);
+    const selectionResult = window.BHFLexiconAlignment.candidateTokensForSelection({
+      tokens: payload.tokens || [],
+      translationText,
+      selectionText: String(studyAction.selectedText || "").trim(),
+    });
+    latestAlignmentResult = {payload, studyAction: {...studyAction}, translationText, selectionResult};
+    if (answerPanel) {
+      answerPanel.innerHTML = renderAlignmentCandidates(payload, studyAction, translationText);
+      wireAlignmentControls(answerPanel, payload, studyAction);
+      addMobileAnswerCloseControl(answerPanel);
+      revealAnswerPanel(answerPanel);
+    }
+    if (statusPanel && typeof markStatusComplete === "function") {
+      markStatusComplete(statusPanel, {
+        message: "Original-language candidates ready for confirmation",
+        percent_complete: 100,
+      });
+    }
+    expandWorkspaceForMobileAnswer();
+  } catch (error) {
+    if (statusPanel && typeof markStatusFailed === "function") {
+      markStatusFailed(statusPanel, error.message || "Original-language data could not be loaded.");
+    }
+    if (answerPanel) {
+      const offline = typeof navigator !== "undefined" && navigator.onLine === false;
+      answerPanel.innerHTML = `
+        <article class="answer deterministic-study-result word-study-result lexicon-alignment-result" data-alignment-result data-alignment-unavailable data-testid="alignment-unavailable">
+          <header class="answer-header"><div><p class="answer-eyebrow">Original-language data unavailable</p><h2>Word Alignment</h2></div><div class="answer-actions"><button type="button" class="secondary" data-lexicon-show-search data-testid="lexicon-show-search">Lexicon search</button></div></header>
+          <p class="empty">${escapeHtml(offline ? "Original-language token data is unavailable offline. Reconnect to load the required verse tokens. Full offline lexical support is planned for LX6." : `${error.message || "Original-language data could not be loaded right now."} Full offline lexical support is planned for LX6.`)}</p>
+          <p class="alignment-confidence-note">Your selected translation text was not sent to the server. Alignment runs only in your browser when the token data is available.</p>
+        </article>
+      `;
+      wireDeterministicStudyControls(answerPanel, {action: "word_study", metadata: {word_study: {status: "complete"}}}, studyAction);
+      addMobileAnswerCloseControl(answerPanel);
+      revealAnswerPanel(answerPanel);
+    }
+  } finally {
+    if (typeof stopWaiting === "function") stopWaiting();
+    if (answerPanel) answerPanel.removeAttribute("aria-busy");
+  }
+}
+
 async function requestDeterministicStudyAction(studyAction, options = {}) {
+  if (shouldUseClientWordAlignment(studyAction, options)) {
+    await requestAlignedWordStudy(studyAction, options);
+    return;
+  }
   const isWordStudy = studyAction.type === "word_study";
   if (!options.fromWordStudyChoice) {
     wordStudyNavigationStack = [];
@@ -7616,6 +8004,7 @@ function applySelectionContext(context) {
     startVerse: selectedVerses[0] || Number(context.startVerse),
     endVerse: selectedVerses[selectedVerses.length - 1] || Number(context.endVerse || context.startVerse),
     isSelection: selectedVerses.length > 1,
+    textSelection: Boolean(context.textSelection),
   };
   window.BHFStudySelection?.setSelection?.({
     book: currentSelection.book,
@@ -7626,6 +8015,7 @@ function applySelectionContext(context) {
     selectedText: currentSelection.text,
     translation: currentChapter?.translation?.id || selectedTranslationId(),
     selectedWord: currentSelection.selectedWord || null,
+    textSelection: Boolean(currentSelection.textSelection),
   }, "reader-selection");
   const tab = activeReaderTab();
   if (tab) {

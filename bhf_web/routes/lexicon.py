@@ -143,6 +143,34 @@ def register_lexicon_routes(app: FastAPI) -> None:
         except Exception as exc:  # noqa: BLE001
             return _error_response(exc)
 
+    @app.get("/api/lexicon/verse-tokens", response_class=JSONResponse)
+    async def lexicon_verse_tokens(
+        book: str,
+        chapter: int,
+        verse: int,
+    ) -> JSONResponse:
+        """Return bounded original-language tokens for one verse reference.
+
+        Only a Scripture reference is accepted. No translation id, selected
+        English word, or imported translation text is accepted or stored.
+        """
+
+        try:
+            payload = await run_in_threadpool(
+                _run_with_service,
+                lambda service: service.verse_tokens(
+                    book,
+                    chapter,
+                    verse,
+                ),
+            )
+            return JSONResponse(
+                payload,
+                headers={"Cache-Control": "public, max-age=300"},
+            )
+        except Exception as exc:  # noqa: BLE001
+            return _error_response(exc)
+
     @app.get("/api/lexicon/options", response_class=JSONResponse)
     async def lexicon_options() -> JSONResponse:
         return JSONResponse(

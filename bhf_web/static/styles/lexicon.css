@@ -683,3 +683,251 @@
     scroll-behavior: auto;
   }
 }
+
+/* LX4 translation-independent word alignment and comparison matrix. */
+.lexicon-alignment-result .alignment-selection-summary {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0 16px;
+}
+
+.alignment-status-summary {
+  border-left: 3px solid var(--accent, #2f6f5e);
+  padding: 8px 10px;
+  background: var(--surface-alt);
+  border-radius: 6px;
+  line-height: 1.45;
+}
+
+.alignment-confidence-note,
+.alignment-source-note,
+.alignment-versification-notice,
+.alignment-confirmed-note {
+  margin: 0;
+  color: var(--page-muted);
+  font-size: 0.86rem;
+  line-height: 1.45;
+}
+
+.alignment-candidate-list,
+.alignment-token-list {
+  display: grid;
+  gap: 12px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.alignment-candidate,
+.alignment-token-list > li {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px;
+  background: var(--surface);
+}
+
+.alignment-candidate-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.alignment-candidate-header h4,
+.alignment-candidate-kicker {
+  margin: 0;
+}
+
+.alignment-candidate-kicker,
+.alignment-candidate-meta,
+.alignment-token-meta,
+.alignment-token-morphology,
+.alignment-token-definition {
+  color: var(--page-muted);
+  font-size: 0.86rem;
+  line-height: 1.45;
+}
+
+.alignment-candidate-kicker {
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.alignment-state-badge {
+  display: inline-block;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  padding: 2px 8px;
+  background: var(--surface-alt);
+  color: var(--page-text);
+  font-size: 0.78rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.alignment-state-badge[data-alignment-state="ambiguous_match"],
+.alignment-state-badge[data-alignment-state="no_equivalent"],
+.alignment-state-badge[data-alignment-state="omitted"],
+.alignment-state-badge[data-alignment-state="unresolved"] {
+  border-style: dashed;
+}
+
+.alignment-state-badge[data-alignment-state="verified_alignment"],
+.alignment-state-badge[data-alignment-state="user_confirmed"] {
+  border-color: var(--accent, #2f6f5e);
+}
+
+.alignment-candidate-tokens {
+  display: grid;
+  gap: 8px;
+}
+
+.alignment-token-card {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  border-left: 2px solid var(--border);
+  padding-left: 10px;
+}
+
+.alignment-token-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.alignment-token-heading .word-study-source-word {
+  font-size: 1.2rem;
+}
+
+.alignment-evidence ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  color: var(--page-muted);
+  font-size: 0.86rem;
+  line-height: 1.45;
+}
+
+.alignment-candidate-actions,
+.alignment-confirmed-actions,
+.alignment-confirmed-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.alignment-manual-tokens {
+  margin-top: 16px;
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+}
+
+.alignment-manual-tokens summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.translation-comparison-alignment {
+  display: grid;
+  gap: 10px;
+  margin-top: 18px;
+  border-top: 1px solid var(--border);
+  padding-top: 14px;
+}
+
+.translation-comparison-alignment h4,
+.translation-comparison-alignment h5 {
+  margin: 0;
+}
+
+.translation-comparison-alignment-note,
+.translation-comparison-alignment-notice {
+  margin: 0;
+  color: var(--page-muted);
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+
+.translation-comparison-alignment-table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  -webkit-overflow-scrolling: touch;
+}
+
+.translation-comparison-alignment-table {
+  width: 100%;
+  min-width: 620px;
+  border-collapse: collapse;
+  background: var(--surface);
+}
+
+.translation-comparison-alignment-table th,
+.translation-comparison-alignment-table td {
+  border: 1px solid var(--border);
+  padding: 8px;
+  text-align: left;
+  vertical-align: top;
+  font-size: 0.88rem;
+  line-height: 1.4;
+}
+
+.translation-comparison-alignment-table thead th {
+  background: var(--surface-alt);
+  position: sticky;
+  top: 0;
+}
+
+.translation-comparison-token-form {
+  display: block;
+  font-size: 1.08rem;
+}
+
+.translation-comparison-token-meta {
+  display: block;
+  margin-top: 2px;
+  color: var(--page-muted);
+  font-size: 0.8rem;
+}
+
+.translation-comparison-rendering,
+.translation-comparison-missing,
+.translation-comparison-flags {
+  margin: 6px 0 0;
+}
+
+.translation-comparison-missing {
+  color: var(--page-muted);
+  font-style: italic;
+}
+
+.translation-comparison-supplied {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--page-muted);
+  font-size: 0.86rem;
+  line-height: 1.45;
+}
+
+@media (max-width: 640px) {
+  .alignment-candidate,
+  .alignment-token-list > li {
+    padding: 10px;
+  }
+
+  .alignment-candidate-actions .primary,
+  .alignment-confirmed-actions .secondary {
+    min-height: 44px;
+    width: 100%;
+  }
+
+  .translation-comparison-alignment-table {
+    min-width: 560px;
+  }
+}

@@ -103,6 +103,10 @@ PLAISIO, BHF, and CKL.
   deterministic lexical search, lexicon workspace, entry detail, paginated
   concordance, discoverable original-language Word Study, and acceptance
   evidence.
+- [LX4 translation-independent word alignment report](lexicon-v1-lx4-report.md) —
+  client-side alignment engine, verified source-rendering sidecar, reader
+  Word Study confirmation flow, Compare Translations token matrix, privacy
+  sentinel coverage, verification cases, and known limitations.
 - [Data retention](bhf-data-retention.md) — what is source data, runtime
   output, and historical evidence.
 
