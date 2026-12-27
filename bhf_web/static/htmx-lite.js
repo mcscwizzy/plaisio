@@ -4849,6 +4849,33 @@ let githubImportDialogSession = 0;
 const GITHUB_IMPORT_LOCK_NAME = "plaisio-github-translation-import";
 const GITHUB_IMPORT_LEASE_KEY = "plaisio-github-translation-import-lease";
 const GITHUB_IMPORT_LEASE_MS = 180000;
+const GITHUB_IMPORT_ACK_KEY = "plaisio-github-import-lawful-use-ack";
+let githubImportAcknowledgedInMemory = false;
+let pendingGithubImportId = null;
+
+function githubImportAcknowledged() {
+  if (githubImportAcknowledgedInMemory) {
+    return true;
+  }
+  try {
+    if (window.sessionStorage?.getItem(GITHUB_IMPORT_ACK_KEY) === "true") {
+      githubImportAcknowledgedInMemory = true;
+      return true;
+    }
+  } catch (_error) {
+    // Session storage can be unavailable; the in-memory flag still applies.
+  }
+  return false;
+}
+
+function acknowledgeGithubImport() {
+  githubImportAcknowledgedInMemory = true;
+  try {
+    window.sessionStorage?.setItem(GITHUB_IMPORT_ACK_KEY, "true");
+  } catch (_error) {
+    // Session storage can be unavailable; the in-memory flag still applies.
+  }
+}
 
 function createGithubImportToken() {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
@@ -4953,7 +4980,6 @@ async function openTranslationImportDialog() {
     const nameInput = dialog.querySelector("[data-translation-import-name]");
     if (nameInput) {
       nameInput.value = "";
-      nameInput.focus();
     }
     const fileInput = dialog.querySelector("[data-translation-import-file]");
     if (fileInput) {
@@ -4964,6 +4990,129 @@ async function openTranslationImportDialog() {
     document.body.classList.remove("translation-selector-open");
     throw error;
   }
+}
+
+function setTranslationImportTab(tabName) {
+  const dialog = document.querySelector("[data-translation-import-dialog]");
+  if (!dialog) {
+    return;
+  }
+  const selected = tabName === "manual" ? "manual" : "github";
+  dialog.dataset.importDialogTab = selected;
+  for (const tab of dialog.querySelectorAll("[data-translation-import-tab]")) {
+    const active = tab.dataset.translationImportTab === selected;
+    tab.setAttribute("aria-selected", active ? "true" : "false");
+    tab.tabIndex = active ? 0 : -1;
+  }
+  const githubPanel = dialog.querySelector("[data-github-import-section]");
+  if (githubPanel) {
+    githubPanel.hidden = selected !== "github";
+  }
+  const manualPanel = dialog.querySelector("[data-translation-import-manual]");
+  if (manualPanel) {
+    manualPanel.hidden = selected !== "manual";
+  }
+}
+
+function openGithubImportConsent(translationId) {
+  const dialog = document.querySelector("[data-translation-import-dialog]");
+  const consent = dialog?.querySelector("[data-github-import-consent]");
+  if (!dialog || !consent) {
+    return;
+  }
+  pendingGithubImportId = String(translationId || "").toLowerCase();
+  const confirm = consent.querySelector("[data-github-import-confirm]");
+  if (confirm) {
+    confirm.checked = false;
+  }
+  const proceed = consent.querySelector("[data-github-import-confirm-continue]");
+  if (proceed) {
+    proceed.disabled = true;
+  }
+  consent.hidden = false;
+  dialog.dataset.githubImportConsentState = "open";
+}
+
+function closeGithubImportConsent({discardPending = true} = {}) {
+  const dialog = document.querySelector("[data-translation-import-dialog]");
+  const consent = dialog?.querySelector("[data-github-import-consent]");
+  if (consent) {
+    consent.hidden = true;
+  }
+  if (dialog) {
+    dialog.dataset.githubImportConsentState = "closed";
+  }
+  if (discardPending) {
+    pendingGithubImportId = null;
+  }
+}
+
+function updateGithubConsentContinueState() {
+  const dialog = document.querySelector("[data-translation-import-dialog]");
+  const consent = dialog?.querySelector("[data-github-import-consent]");
+  if (!consent) {
+    return;
+  }
+  const confirmed = Boolean(
+    consent.querySelector("[data-github-import-confirm]")?.checked,
+  );
+  const proceed = consent.querySelector("[data-github-import-confirm-continue]");
+  if (proceed) {
+    proceed.disabled = !confirmed;
+  }
+}
+
+async function confirmGithubImportConsent() {
+  const dialog = document.querySelector("[data-translation-import-dialog]");
+  const consent = dialog?.querySelector("[data-github-import-consent]");
+  const confirm = consent?.querySelector("[data-github-import-confirm]");
+  if (!dialog || !consent || !confirm?.checked) {
+    return;
+  }
+  acknowledgeGithubImport();
+  const translationId = pendingGithubImportId;
+  pendingGithubImportId = null;
+  consent.hidden = true;
+  dialog.dataset.githubImportConsentState = "closed";
+  updateGithubImportButtonState();
+  if (!translationId) {
+    return;
+  }
+  const session = githubImportDialogSession;
+  try {
+    await importGithubTranslation(translationId);
+  } catch (error) {
+    if (session === githubImportDialogSession) {
+      setGithubImportStatus(
+        error?.message || "Could not import the translation from GitHub.",
+        "error",
+      );
+    }
+  }
+}
+
+function handleTranslationImportTabKeydown(event) {
+  if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") {
+    return;
+  }
+  const tab = event.target.closest("[data-translation-import-tab]");
+  if (!tab) {
+    return;
+  }
+  event.preventDefault();
+  const dialog = tab.closest("[data-translation-import-dialog]");
+  const tabs = Array.from(
+    dialog?.querySelectorAll("[data-translation-import-tab]") || [],
+  );
+  if (!tabs.length) {
+    return;
+  }
+  const index = tabs.indexOf(tab);
+  const delta = event.key === "ArrowRight" ? 1 : -1;
+  const next = tabs[(index + delta + tabs.length) % tabs.length];
+  const nextName = next.dataset.translationImportTab;
+  setTranslationImportTab(nextName);
+  next.focus();
 }
 
 function ensureTranslationImportDialog() {
@@ -4979,11 +5128,38 @@ function ensureTranslationImportDialog() {
     <form class="translation-selector translation-import-dialog" data-translation-import-form role="dialog" aria-modal="true" aria-labelledby="translation-import-title">
       <div class="translation-selector-header">
         <h2 id="translation-import-title">Import Bible</h2>
-        <button type="button" class="secondary icon-button" data-close-translation-import aria-label="Close import dialog">×</button>
+        <button type="button" class="secondary icon-button translation-selector-close" data-close-translation-import aria-label="Close import dialog">×</button>
       </div>
-      <div class="translation-selector-body">
-        <section class="translation-import-section" data-translation-import-manual aria-labelledby="translation-import-manual-heading">
-          <h3 id="translation-import-manual-heading">Import Your Own XML File</h3>
+      <div class="translation-import-tabs" role="tablist" aria-label="Import method">
+        <button type="button" class="translation-import-tab" id="translation-import-tab-github" role="tab" aria-selected="true" aria-controls="translation-import-panel-github" data-translation-import-tab="github">From GitHub</button>
+        <button type="button" class="translation-import-tab" id="translation-import-tab-manual" role="tab" aria-selected="false" aria-controls="translation-import-panel-manual" data-translation-import-tab="manual" tabindex="-1">Upload XML</button>
+      </div>
+      <div class="translation-selector-body" data-translation-import-body>
+        <section class="translation-import-section" id="translation-import-panel-github" role="tabpanel" aria-labelledby="translation-import-tab-github" data-github-import-section>
+          <h3 id="translation-import-github-heading" class="translation-import-panel-heading">Import from GitHub</h3>
+          <label class="translation-import-field translation-import-search">
+            <span>Search translations</span>
+            <input type="search" data-github-import-search placeholder="Search by abbreviation or name" autocomplete="off" aria-controls="translation-github-list" enterkeyhint="search">
+          </label>
+          <div class="translation-github-status-row">
+            <p class="translation-github-status" data-github-import-status role="status" aria-live="polite" data-tone="info" hidden></p>
+            <button type="button" class="secondary" data-github-import-retry hidden>Retry</button>
+          </div>
+          <div class="translation-selector-list translation-github-list" id="translation-github-list" data-github-import-list role="list" aria-label="English translations available from GitHub"></div>
+          <details class="translation-github-repository-details">
+            <summary>Source details</summary>
+            <div class="translation-github-source">
+              <span class="translation-github-icon" aria-hidden="true">
+                <svg viewBox="0 0 16 16" width="16" height="16" focusable="false"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+              </span>
+              <a href="https://github.com/Beblia/Holy-Bible-XML-Format" target="_blank" rel="noopener noreferrer" data-github-repository-link>Beblia/Holy-Bible-XML-Format</a>
+            </div>
+            <p class="translation-github-source-note">Third-party translation XML files are hosted on GitHub. PLAISIO does not host or distribute them.</p>
+          </details>
+          <p class="translation-github-footer" data-github-import-footer>Imported translations are stored on this device only.</p>
+        </section>
+        <section class="translation-import-section" id="translation-import-panel-manual" role="tabpanel" aria-labelledby="translation-import-tab-manual" data-translation-import-manual hidden>
+          <h3 id="translation-import-manual-heading" class="translation-import-panel-heading">Import Your Own XML File</h3>
           <label class="translation-import-field">
             <span>Translation name</span>
             <input type="text" data-translation-import-name autocomplete="off" required>
@@ -5002,30 +5178,25 @@ function ensureTranslationImportDialog() {
             <button type="submit">Import Bible</button>
           </div>
         </section>
-        <section class="translation-import-section" data-github-import-section aria-labelledby="translation-import-github-heading">
-          <h3 id="translation-import-github-heading">Import from GitHub</h3>
-          <div class="translation-github-source">
-            <span class="translation-github-icon" aria-hidden="true">
-              <svg viewBox="0 0 16 16" width="16" height="16" focusable="false"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
-            </span>
-            <a href="https://github.com/Beblia/Holy-Bible-XML-Format" target="_blank" rel="noopener noreferrer" data-github-repository-link>Beblia/Holy-Bible-XML-Format</a>
+      </div>
+      <div class="translation-import-consent" data-github-import-consent hidden role="dialog" aria-modal="true" aria-labelledby="translation-import-consent-title">
+        <div class="translation-import-consent-panel">
+          <div class="translation-import-consent-header">
+            <h3 id="translation-import-consent-title">Before you import</h3>
+            <button type="button" class="secondary icon-button translation-selector-close" data-close-github-import-consent aria-label="Close confirmation">×</button>
           </div>
-          <p class="translation-license-explanation" data-github-import-disclaimer>PLAISIO supports XML imports but does not endorse, host, distribute, or provide support for third-party translation resources; users are responsible for obtaining translations lawfully.</p>
-          <label class="check translation-import-confirm">
-            <input type="checkbox" data-github-import-confirm>
-            <span>I confirm that I have the right to use the translation I import on this device.</span>
-          </label>
-          <label class="translation-import-field">
-            <span>Search translations</span>
-            <input type="search" data-github-import-search placeholder="Search by abbreviation or name" autocomplete="off" aria-controls="translation-github-list">
-          </label>
-          <div class="translation-github-status-row">
-            <p class="translation-github-status" data-github-import-status role="status" aria-live="polite" data-tone="info" hidden></p>
-            <button type="button" class="secondary" data-github-import-retry hidden>Retry</button>
+          <div class="translation-import-consent-body">
+            <p class="translation-license-explanation" data-github-import-disclaimer>PLAISIO supports XML imports but does not endorse, host, distribute, or provide support for third-party translation resources; users are responsible for obtaining translations lawfully.</p>
+            <label class="check translation-import-confirm">
+              <input type="checkbox" data-github-import-confirm>
+              <span>I confirm that I have the right to use the translation I import on this device.</span>
+            </label>
           </div>
-          <div class="translation-selector-list translation-github-list" id="translation-github-list" data-github-import-list role="list" aria-label="English translations available from GitHub"></div>
-          <p class="translation-github-footer" data-github-import-footer>Imported translations are stored on this device only.</p>
-        </section>
+          <div class="translation-selector-entry-actions translation-import-actions">
+            <button type="button" class="secondary" data-close-github-import-consent>Cancel</button>
+            <button type="button" data-github-import-confirm-continue disabled>Continue</button>
+          </div>
+        </div>
       </div>
     </form>
   `;
@@ -5035,6 +5206,25 @@ function ensureTranslationImportDialog() {
       event.target.closest("[data-close-translation-import]")
     ) {
       closeTranslationImportDialog();
+      return;
+    }
+    if (event.target.closest("[data-translation-import-tab]")) {
+      setTranslationImportTab(
+        event.target.closest("[data-translation-import-tab]").dataset.translationImportTab,
+      );
+      return;
+    }
+    if (
+      event.target.matches("[data-github-import-consent]") ||
+      event.target.closest("[data-close-github-import-consent]")
+    ) {
+      event.preventDefault();
+      closeGithubImportConsent();
+      return;
+    }
+    if (event.target.closest("[data-github-import-confirm-continue]")) {
+      event.preventDefault();
+      void confirmGithubImportConsent();
       return;
     }
     if (event.target.closest("[data-github-translation-import]")) {
@@ -5048,8 +5238,10 @@ function ensureTranslationImportDialog() {
   });
   const form = dialog.querySelector("[data-translation-import-form]");
   form.addEventListener("submit", submitTranslationImportForm);
+  form.addEventListener("keydown", handleTranslationImportTabKeydown);
   const githubConfirm = dialog.querySelector("[data-github-import-confirm]");
   githubConfirm?.addEventListener("change", () => {
+    updateGithubConsentContinueState();
     updateGithubImportButtonState();
   });
   const githubSearch = dialog.querySelector("[data-github-import-search]");
@@ -5063,7 +5255,12 @@ function ensureTranslationImportDialog() {
   });
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && !dialog.hidden) {
-      closeTranslationImportDialog();
+      const consent = dialog.querySelector("[data-github-import-consent]");
+      if (consent && !consent.hidden) {
+        closeGithubImportConsent();
+      } else {
+        closeTranslationImportDialog();
+      }
     }
   });
   document.body.appendChild(dialog);
@@ -5079,7 +5276,13 @@ function closeTranslationImportDialog() {
   const dialog = document.querySelector("[data-translation-import-dialog]");
   if (dialog) {
     dialog.hidden = true;
+    const consent = dialog.querySelector("[data-github-import-consent]");
+    if (consent) {
+      consent.hidden = true;
+    }
+    dialog.dataset.githubImportConsentState = "closed";
   }
+  pendingGithubImportId = null;
   document.body.classList.remove("translation-selector-open");
 }
 
@@ -5127,12 +5330,9 @@ function updateGithubImportButtonState() {
   if (!dialog) {
     return;
   }
-  const confirmed = Boolean(
-    dialog.querySelector("[data-github-import-confirm]")?.checked,
-  );
   const busy = dialog.dataset.githubImportBusy === "true";
   for (const button of dialog.querySelectorAll("[data-github-translation-import]")) {
-    button.disabled = busy || !confirmed;
+    button.disabled = busy;
   }
 }
 
@@ -5145,6 +5345,14 @@ function resetGithubImportDialog() {
   if (confirm) {
     confirm.checked = false;
   }
+  const consent = dialog.querySelector("[data-github-import-consent]");
+  if (consent) {
+    consent.hidden = true;
+  }
+  dialog.dataset.githubImportConsentState = "closed";
+  pendingGithubImportId = null;
+  updateGithubConsentContinueState();
+  setTranslationImportTab("github");
   const search = dialog.querySelector("[data-github-import-search]");
   if (search) {
     search.value = "";
@@ -5159,7 +5367,11 @@ function resetGithubImportDialog() {
     list.replaceChildren();
   }
   dialog.dataset.githubImportBusy = githubImportInFlight ? "true" : "false";
-  updateGithubImportButtonState();
+  if (githubTranslationCatalogState.status === "ready") {
+    renderGithubTranslationList();
+  } else {
+    updateGithubImportButtonState();
+  }
 }
 
 async function loadGithubTranslationCatalog(force = false) {
@@ -5280,7 +5492,6 @@ function renderGithubTranslationList() {
       ? githubTranslationCatalogState.catalog
       : null;
   const search = dialog.querySelector("[data-github-import-search]");
-  const confirm = dialog.querySelector("[data-github-import-confirm]");
   list.replaceChildren();
   if (!module || !catalog) {
     updateGithubImportButtonState();
@@ -5297,16 +5508,23 @@ function renderGithubTranslationList() {
     return;
   }
   const installed = installedTranslationIds();
-  const confirmed = Boolean(confirm?.checked);
   for (const entry of entries) {
-    list.appendChild(
-      renderGithubTranslationEntry(entry, {installed, confirmed}),
-    );
+    list.appendChild(renderGithubTranslationEntry(entry, {installed}));
   }
   updateGithubImportButtonState();
 }
 
-function renderGithubTranslationEntry(entry, {installed, confirmed}) {
+function githubDetailRow(label, value, className) {
+  const paragraph = document.createElement("p");
+  paragraph.className = className;
+  const labelElement = document.createElement("span");
+  labelElement.className = "translation-github-detail-label";
+  labelElement.textContent = `${label}: `;
+  paragraph.append(labelElement, value);
+  return paragraph;
+}
+
+function renderGithubTranslationEntry(entry, {installed}) {
   const module = githubTranslationModule();
   const state = module.entryState(entry, installed);
   const row = document.createElement("article");
@@ -5316,41 +5534,24 @@ function renderGithubTranslationEntry(entry, {installed, confirmed}) {
   row.setAttribute("role", "listitem");
 
   const main = document.createElement("div");
-  main.className = "translation-selector-entry-main";
+  main.className = "translation-selector-entry-main translation-github-main";
+  const primary = document.createElement("div");
+  primary.className = "translation-github-row";
+
   const title = document.createElement("h4");
-  title.textContent = `${entry.abbreviation} — ${entry.name}`;
-  main.appendChild(title);
-
-  const meta = document.createElement("p");
-  meta.className = "translation-github-meta";
-  meta.textContent = module.THIRD_PARTY_SOURCE_LABEL;
-  main.appendChild(meta);
-
-  if (entry.edition) {
-    const edition = document.createElement("p");
-    edition.className = "translation-github-edition";
-    edition.textContent = `Edition: ${entry.edition}`;
-    main.appendChild(edition);
-  }
-  if (entry.copyright) {
-    const copyright = document.createElement("p");
-    copyright.className = "translation-github-copyright";
-    copyright.textContent = entry.copyright;
-    main.appendChild(copyright);
-  }
-  const sourceRow = document.createElement("p");
-  sourceRow.className = "translation-license-actions";
-  const link = document.createElement("a");
-  link.href = module.sourcePageUrl(entry);
-  link.target = "_blank";
-  link.rel = "noopener noreferrer";
-  link.textContent = "View source file";
-  sourceRow.appendChild(link);
-  main.appendChild(sourceRow);
-  row.appendChild(main);
+  title.className = "translation-github-title";
+  title.setAttribute("aria-label", `${entry.abbreviation} — ${entry.name}`);
+  const abbreviation = document.createElement("span");
+  abbreviation.className = "translation-github-abbreviation";
+  abbreviation.textContent = entry.abbreviation;
+  const name = document.createElement("span");
+  name.className = "translation-github-name";
+  name.textContent = entry.name;
+  title.append(abbreviation, name);
+  primary.appendChild(title);
 
   const controls = document.createElement("div");
-  controls.className = "translation-selector-entry-actions";
+  controls.className = "translation-selector-entry-actions translation-github-row-actions";
   if (state.installed) {
     const installedBadge = document.createElement("span");
     installedBadge.className = "translation-license-indicator";
@@ -5363,13 +5564,58 @@ function renderGithubTranslationEntry(entry, {installed, confirmed}) {
     importButton.className = "secondary";
     importButton.dataset.githubTranslationImport = entry.id;
     importButton.textContent = "Import";
-    importButton.disabled = !confirmed;
     importButton.title = state.eligible
       ? "Download this public-domain source from GitHub and store it on this device."
       : "Download this third-party source from GitHub and store it on this device. Confirm you have the right to use it.";
     controls.appendChild(importButton);
   }
-  row.appendChild(controls);
+  primary.appendChild(controls);
+  main.appendChild(primary);
+
+  const details = document.createElement("details");
+  details.className = "translation-github-details";
+  const summary = document.createElement("summary");
+  summary.textContent = "Details";
+  details.appendChild(summary);
+  const detailsBody = document.createElement("div");
+  detailsBody.className = "translation-github-details-body";
+  const meta = document.createElement("p");
+  meta.className = "translation-github-meta";
+  meta.textContent = module.THIRD_PARTY_SOURCE_LABEL;
+  detailsBody.appendChild(meta);
+  if (entry.edition) {
+    detailsBody.appendChild(
+      githubDetailRow("Edition", entry.edition, "translation-github-edition"),
+    );
+  }
+  if (entry.copyright) {
+    detailsBody.appendChild(
+      githubDetailRow("Copyright", entry.copyright, "translation-github-copyright"),
+    );
+  }
+  if (entry.attribution) {
+    detailsBody.appendChild(
+      githubDetailRow("Attribution", entry.attribution, "translation-github-attribution"),
+    );
+  }
+  const sourceMeta = document.createElement("p");
+  sourceMeta.className = "translation-github-source-meta";
+  sourceMeta.textContent = entry.source_revision
+    ? `${entry.xml_filename || "Source XML"} · Revision ${String(entry.source_revision).slice(0, 12)}`
+    : String(entry.xml_filename || "Source XML");
+  detailsBody.appendChild(sourceMeta);
+  const sourceRow = document.createElement("p");
+  sourceRow.className = "translation-license-actions";
+  const link = document.createElement("a");
+  link.href = module.sourcePageUrl(entry);
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  link.textContent = "View source file";
+  sourceRow.appendChild(link);
+  detailsBody.appendChild(sourceRow);
+  details.appendChild(detailsBody);
+  main.appendChild(details);
+  row.appendChild(main);
   return row;
 }
 
@@ -5380,18 +5626,13 @@ async function handleGithubTranslationImportClick(event) {
   }
   event.preventDefault();
   event.stopPropagation();
-  const dialog = button.closest("[data-translation-import-dialog]");
-  const confirm = dialog?.querySelector("[data-github-import-confirm]");
-  if (!confirm?.checked) {
-    setGithubImportStatus(
-      "Confirm that you have the right to use the translation before importing.",
-      "error",
-    );
-    return;
-  }
   const translationId = String(
     button.dataset.githubTranslationImport || "",
   ).toLowerCase();
+  if (!githubImportAcknowledged()) {
+    openGithubImportConsent(translationId);
+    return;
+  }
   const session = githubImportDialogSession;
   try {
     await importGithubTranslation(translationId);
@@ -5501,7 +5742,7 @@ async function importGithubTranslation(translationId) {
   }
   const dialog = document.querySelector("[data-translation-import-dialog]");
   const confirm = dialog?.querySelector("[data-github-import-confirm]");
-  if (!dialog || !confirm?.checked) {
+  if (!dialog || !(githubImportAcknowledged() || confirm?.checked)) {
     throw new Error(
       "Confirm that you have the right to use the translation before importing.",
     );

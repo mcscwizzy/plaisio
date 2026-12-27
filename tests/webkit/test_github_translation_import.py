@@ -74,9 +74,13 @@ def test_webkit_github_translation_import_and_offline_reading(webkit_base_url):
             page.wait_for_function(
                 "() => document.querySelectorAll('[data-github-import-list] .translation-github-entry').length === 28"
             )
+            assert dialog.locator("[data-translation-import-tab='github']").get_attribute("aria-selected") == "true"
+            assert dialog.locator("[data-github-import-section]").is_visible()
+            assert not dialog.locator("[data-translation-import-manual]").is_visible()
             assert dialog.locator("[data-github-import-disclaimer]").text_content() == DISCLAIMER
             assert dialog.locator("[data-github-repository-link]").get_attribute("href") == REPOSITORY_URL
             assert dialog.locator("[data-github-import-confirm]").is_checked() is False
+            assert dialog.locator("[data-github-import-consent]").is_hidden()
             bsb_button = dialog.locator(
                 '[data-github-translation-id="bsb"] button[data-github-translation-import="bsb"]'
             )
@@ -84,14 +88,17 @@ def test_webkit_github_translation_import_and_offline_reading(webkit_base_url):
             csb_button = csb_entry.locator('button[data-github-translation-import="csb"]')
             assert csb_button.is_visible()
             assert csb_button.text_content() == "Import"
-            assert csb_button.is_disabled()
+            assert csb_button.is_enabled()
             assert csb_entry.locator("[data-github-translation-unverified]").count() == 0
             assert "Unverified" not in csb_entry.text_content()
-            assert bsb_button.is_disabled()
-            dialog.locator("[data-github-import-confirm]").check()
             assert bsb_button.is_enabled()
-            assert csb_button.is_enabled()
             bsb_button.click()
+            consent = dialog.locator("[data-github-import-consent]")
+            consent.wait_for(state="visible")
+            assert consent.locator("[data-github-import-disclaimer]").text_content() == DISCLAIMER
+            consent.locator("[data-github-import-confirm]").check()
+            consent.locator("[data-github-import-confirm-continue]").click()
+            consent.wait_for(state="hidden")
             page.wait_for_function(
                 "() => document.querySelector('[data-github-import-status]')?.textContent?.includes('was imported and is available')"
             )
