@@ -71,7 +71,7 @@ def test_gui_gate_orders_smoke_and_mobile_acceptance_before_regression():
 
 def test_gui_workflow_probes_selenium_after_healthy_start_and_is_time_bounded():
     workflow = yaml.safe_load(Path(".github/workflows/gui.yml").read_text(encoding="utf-8"))
-    job = workflow["jobs"]["gui"]
+    job = workflow["jobs"]["gui-selenium"]
     steps = job["steps"]
     start = next(index for index, step in enumerate(steps) if step.get("name") == "Start app and Selenium services")
     probe = next(index for index, step in enumerate(steps) if step.get("name") == "Probe application from Selenium container")
@@ -86,15 +86,8 @@ def test_gui_workflow_probes_selenium_after_healthy_start_and_is_time_bounded():
 
 def test_gui_workflow_runs_playwright_chromium_migration_gate():
     workflow = yaml.safe_load(Path(".github/workflows/gui.yml").read_text(encoding="utf-8"))
-    steps = workflow["jobs"]["gui"]["steps"]
-    start = next(
-        index for index, step in enumerate(steps)
-        if step.get("name") == "Start app and Selenium services"
-    )
-    ordered_gates = next(
-        index for index, step in enumerate(steps)
-        if step.get("name") == "Run ordered GUI gates"
-    )
+    job = workflow["jobs"]["gui-playwright"]
+    steps = job["steps"]
     install_dependencies = next(
         index for index, step in enumerate(steps)
         if step.get("name") == "Install Playwright Chromium test dependencies"
@@ -109,17 +102,10 @@ def test_gui_workflow_runs_playwright_chromium_migration_gate():
     )
     upload = next(
         index for index, step in enumerate(steps)
-        if step.get("name") == "Upload browser evidence and failure diagnostics"
+        if step.get("name") == "Upload Playwright Chromium artifacts"
     )
 
-    assert (
-        install_dependencies
-        < install_browser
-        < playwright_run
-        < start
-        < ordered_gates
-        < upload
-    )
+    assert install_dependencies < install_browser < playwright_run < upload
     install = "\n".join(steps[index].get("run", "") for index in (install_dependencies, install_browser))
     assert "playwright>=1.50,<2" in install
     assert "python -m playwright install --with-deps chromium" in install
@@ -131,8 +117,48 @@ def test_gui_workflow_runs_playwright_chromium_migration_gate():
     for index in (install_dependencies, install_browser, playwright_run):
         assert steps[index].get("if") is None
         assert steps[index].get("continue-on-error") is not True
-    assert steps[upload]["with"]["path"] == "tests/gui/artifacts"
+    assert steps[upload]["with"]["path"] == "tests/gui/artifacts/playwright"
     assert workflow["jobs"]["webkit-research"]["name"] == "WebKit Safari and PWA research tests"
+
+
+def test_gui_workflow_keeps_required_check_names_and_fails_closed_on_draft():
+    workflow = yaml.safe_load(Path(".github/workflows/gui.yml").read_text(encoding="utf-8"))
+    jobs = workflow["jobs"]
+    gate = jobs["gui"]
+    assert gate["name"] == "gui"
+    assert gate["if"] == "always()"
+    assert set(gate["needs"]) == {"gui-playwright", "gui-selenium"}
+    gate_run = "\n".join(step.get("run", "") for step in gate["steps"])
+    assert "deferred for draft preview pull requests" in gate_run
+    assert '!= "success"' in gate_run
+
+    smoke = jobs["browser-smoke"]
+    assert "draft" in smoke["if"]
+    smoke_steps = "\n".join(step.get("run", "") for step in smoke["steps"])
+    assert "tests/playwright/test_smoke.py" in smoke_steps
+
+    webkit_steps = jobs["webkit-research"]["steps"]
+    draft_steps = [
+        step
+        for step in webkit_steps
+        if step.get("name") == "Fail closed on draft preview pull requests"
+    ]
+    assert len(draft_steps) == 1
+    assert "exit 1" in draft_steps[0]["run"]
+    assert "draft == true" in draft_steps[0]["if"]
+
+
+def test_gui_workflow_caches_python_dependencies_without_weakening_installs():
+    workflow = yaml.safe_load(Path(".github/workflows/gui.yml").read_text(encoding="utf-8"))
+    for job_name in ("gui-playwright", "browser-smoke", "webkit-research"):
+        setup = next(
+            step
+            for step in workflow["jobs"][job_name]["steps"]
+            if str(step.get("uses", "")).startswith("actions/setup-python@")
+        )
+        assert setup["with"]["cache"] == "pip", job_name
+        assert "pyproject.toml" in setup["with"]["cache-dependency-path"], job_name
+        assert "tools/requirements.txt" in setup["with"]["cache-dependency-path"], job_name
 
 
 def test_migrated_playwright_cases_replace_retired_selenium_cases():

@@ -39,8 +39,11 @@ tools, and private study features.
 ## Release management
 
 - Open feature, fix, documentation, and dependency pull requests against
-  `preview`. Preview PRs run standard validation, security, packaging, GUI, and
-  WebKit Safari/PWA checks once. Preserve all Safari/PWA regression coverage.
+  `preview`. Draft preview PRs run standard validation and a lightweight
+  browser smoke suite; full Playwright Chromium, Selenium GUI, and WebKit
+  Safari/PWA regression are deferred with fail-closed required checks. Ready
+  preview PRs run all required browser regression suites against the latest
+  revision. Preserve all Safari/PWA regression coverage.
 - Every pull request targeting `master` must run the full release regression
   with all mandatory jobs, including Python, frontend, Firefox/Chrome, WebKit,
   dependency, research integrity, and production Docker checks. There are no
@@ -50,7 +53,8 @@ tools, and private study features.
   not weaken, skip, or bypass it.
 - Avoid duplicate CI execution: preview checks run only for `preview` PRs,
   master PRs run the full regression once with reusable workflow calls, and no
-  check runs twice on the same event.
+  check runs twice on the same event. Preview runs use PR-scoped concurrency
+  cancellation for obsolete revisions; never cancel production gates.
 - Keep Dependabot targeted at `preview`. Keep Vercel preview deployments
   automatic and production deployments automatic after an approved merge into
   protected `master`. Never bypass the release gate or deploy production from CI.
