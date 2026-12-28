@@ -3421,7 +3421,9 @@ function showLexiconWorkspaceRoot() {
   const studyOutput = document.querySelector("[data-lexicon-study-output]");
   if (studyOutput) {
     studyOutput.hidden = true;
-    studyOutput.innerHTML = "";
+    if (studyOutput.dataset.preserveOnWorkspaceShow !== "true") {
+      studyOutput.innerHTML = "";
+    }
   }
   return Boolean(root);
 }
@@ -7259,6 +7261,8 @@ async function requestAlignedWordStudy(studyAction, options = {}) {
     wordStudyNavigationStack = [];
   }
   lastArchaeologyStudyAction = null;
+  removeLexiconReturnBar();
+  interlinearUiState = null;
   activateWorkspaceTab("lexicon");
   setFormValue("ask_mode", "");
   setFormValue("study_action", "");
@@ -7267,7 +7271,10 @@ async function requestAlignedWordStudy(studyAction, options = {}) {
   const lexiconWorkspaceRoot = document.querySelector("[data-lexicon-workspace-root]");
   if (lexiconWorkspaceRoot) lexiconWorkspaceRoot.hidden = true;
   const studyOutput = document.querySelector("[data-lexicon-study-output]");
-  if (studyOutput) studyOutput.hidden = false;
+  if (studyOutput) {
+    studyOutput.hidden = false;
+    studyOutput.removeAttribute("data-preserve-on-workspace-show");
+  }
   const answerPanel = document.querySelector("#lexicon-panel [data-lexicon-study-output]") || document.querySelector("#lexicon-panel");
   const statusPanel = document.querySelector("#status-panel");
   activeLiveAnswerPanel = answerPanel;
@@ -7347,11 +7354,1284 @@ async function requestAlignedWordStudy(studyAction, options = {}) {
   }
 }
 
+/* LX7 interactive interlinear Word Study controller. */
+const INTERLINEAR_TOKEN_CACHE_LIMIT = 100;
+const INTERLINEAR_DETAIL_CACHE_LIMIT = 100;
+const INTERLINEAR_MAX_VERSES = 24;
+const interlinearTokenCache = new Map();
+const interlinearDetailCache = new Map();
+let interlinearRequestSequence = 0;
+let interlinearUiState = null;
+let interlinearReturnContext = null;
+
+function shouldUseInterlinearWordStudy(studyAction, options = {}) {
+  return Boolean(
+    studyAction?.type === "word_study"
+    && !options.fromWordStudyChoice
+    && !studyAction.originalLanguage
+    && !studyAction.tokenBook
+    && studyAction.textSelection !== true
+    && window.BHFLexiconInterlinear
+    && typeof window.BHFLexiconInterlinear.buildVerseModel === "function"
+    && window.BHFLexiconAlignment
+    && typeof window.BHFLexiconAlignment.alignVerse === "function",
+  );
+}
+
+function interlinearTranslationLabel(studyAction) {
+  const id = alignmentTranslationIdForAction(studyAction);
+  return id ? id.toUpperCase() : "";
+}
+
+function interlinearVerseSelection(studyAction) {
+  const raw = Array.isArray(studyAction?.selectedVerses)
+    ? studyAction.selectedVerses
+        .map((value) => Number(value))
+        .filter((value) => Number.isInteger(value) && value > 0)
+    : [];
+  const unique = Array.from(new Set(raw)).sort((left, right) => left - right);
+  if (unique.length) {
+    const verses = unique.slice(0, INTERLINEAR_MAX_VERSES);
+    return {verses, requestedCount: unique.length, truncated: unique.length > verses.length};
+  }
+  const start = Number(studyAction?.verseStart || 0) || 0;
+  const end = Number(studyAction?.verseEnd || start || 0) || start;
+  if (!start || !end || end < start) {
+    return {verses: [], requestedCount: 0, truncated: false};
+  }
+  const requestedCount = end - start + 1;
+  const count = Math.min(requestedCount, INTERLINEAR_MAX_VERSES);
+  const verses = Array.from({length: count}, (_, index) => start + index);
+  return {verses, requestedCount, truncated: requestedCount > verses.length};
+}
+
+async function loadInterlinearVerseTokens(book, chapter, verse) {
+  const key = `${String(book || "").trim().toLowerCase()}|${Number(chapter)}|${Number(verse)}`;
+  if (interlinearTokenCache.has(key)) {
+    return interlinearTokenCache.get(key);
+  }
+  const url = `/api/lexicon/verse-tokens?book=${encodeURIComponent(book)}&chapter=${encodeURIComponent(chapter)}&verse=${encodeURIComponent(verse)}`;
+  const payload = await requestJson(
+    url,
+    {method: "GET", headers: {Accept: "application/json"}},
+    "Could not load original-language tokens.",
+  );
+  if (payload && typeof payload === "object") {
+    if (interlinearTokenCache.size >= INTERLINEAR_TOKEN_CACHE_LIMIT) {
+      const oldestKey = interlinearTokenCache.keys().next().value;
+      interlinearTokenCache.delete(oldestKey);
+    }
+    interlinearTokenCache.set(key, payload);
+  }
+  return payload;
+}
+
+function buildInterlinearArticleHtml(ui) {
+  const engine = window.BHFLexiconInterlinear;
+  const versesHtml = engine.renderInterlinear({
+    verses: ui.models,
+    order: ui.order,
+    selectedIdentity: ui.selectedIdentity,
+    selectedSpan: ui.selectedSpan,
+    confirmedIdentities: ui.confirmedIdentities,
+  });
+  const referencesLabel = ui.references.join(", ");
+  const subtitle = [referencesLabel, ui.translationLabel].filter(Boolean).join(" · ");
+  const limitNote = ui.truncated
+    ? `<p class="word-study-order-note interlinear-limit-note" data-interlinear-limit-note>Showing the first ${ui.models.length} of ${ui.requestedVerseCount} selected verses. Narrow the passage selection for Word Study beyond ${INTERLINEAR_MAX_VERSES} verses.</p>`
+    : "";
+  return `
+    <article class="answer deterministic-study-result word-study-result lexicon-interlinear"
+      data-deterministic-study-result
+      data-interlinear-word-study="true"
+      data-testid="word-study-interlinear"
+      data-order="${escapeHtml(ui.order)}">
+      <header class="answer-header interlinear-header">
+        <div>
+          <p class="answer-eyebrow">interlinear · lexical study</p>
+          <h2>Word Study</h2>
+          <p class="interlinear-reference" data-interlinear-reference>${escapeHtml(subtitle)}</p>
+        </div>
+        <div class="answer-actions">
+          <button type="button" class="secondary" data-lexicon-show-search data-testid="lexicon-show-search">Lexicon search</button>
+          <button type="button" class="secondary answer-save" data-deterministic-save>Save Study</button>
+        </div>
+      </header>
+      <div class="interlinear-word-study word-study-reader" data-interlinear-word-study-root>
+        <div class="interlinear-toolbar" role="group" aria-label="Word Study view controls">
+          <div class="interlinear-order-toggle" role="group" aria-label="Interlinear word order">
+            <button type="button" data-interlinear-order="translation" aria-pressed="true" data-testid="interlinear-order-translation">Translation order</button>
+            <button type="button" data-interlinear-order="original" aria-pressed="false" data-testid="interlinear-order-original">Original-language order</button>
+          </div>
+          <button type="button" class="secondary" data-interlinear-toggle-token-list="true" aria-expanded="false" data-testid="interlinear-token-list-toggle">Detailed token list</button>
+        </div>
+        ${limitNote}
+        <h3 class="interlinear-instructions">Multiple possible original-language words may match one English word; choose a candidate to confirm.</h3>
+        <p class="word-study-order-note interlinear-guardrail" data-interlinear-guardrail>Original-language token identities are verified from the lexical dataset. Placement above English words shows probable lexical candidates from source renderings, glosses, and morphology — not verified edition-specific mappings. Choose an English word to see candidates and confirm. PLAISIO does not infer a token from English word position.</p>
+        <p class="interlinear-legend" aria-label="Interlinear legend">
+          <span><strong aria-hidden="true">?</strong> ambiguous candidate</span>
+          <span>dotted or dashed underline = suggested alignment</span>
+          <span><strong aria-hidden="true">!</strong> unresolved or no supported match</span>
+          <span><strong aria-hidden="true">↕</strong> reordered candidate</span>
+          <span><strong aria-hidden="true">✓</strong> user-confirmed</span>
+          <span>unmapped = no supported association</span>
+        </p>
+        <div class="interlinear-notices" data-interlinear-notices role="status" aria-live="polite"></div>
+        <div data-interlinear-host>${versesHtml}</div>
+        <div class="interlinear-chooser" data-interlinear-chooser hidden aria-live="polite"></div>
+        <section class="interlinear-selected-panel" data-word-study-selected-panel aria-labelledby="interlinear-selected-heading">
+          <div class="interlinear-selected-head">
+            <div class="interlinear-selected-heading-row">
+              <h3 id="interlinear-selected-heading" data-word-study-selected-heading tabindex="-1">Selected word</h3>
+              <button type="button" class="secondary interlinear-clear-selection" data-interlinear-clear-selection="true" data-word-study-back hidden>Back to verse</button>
+            </div>
+            <p class="interlinear-association-note" data-interlinear-association-note role="status" aria-live="polite">Select an original-language token or an English word to see its lexical details.</p>
+            <div class="interlinear-confirm-row" data-interlinear-confirm-row></div>
+          </div>
+          <div class="interlinear-selected-detail" data-word-study-selected-detail>
+            <p class="interlinear-empty-detail">Select an original-language token or an English word to see its lexical details.</p>
+          </div>
+        </section>
+        <section class="interlinear-token-list-region" data-interlinear-token-list hidden aria-label="Detailed original-language token list"></section>
+        <div class="visually-hidden" data-interlinear-announcer role="status" aria-live="polite" aria-atomic="true"></div>
+      </div>
+    </article>
+  `;
+}
+
+function createInterlinearUiState(payload) {
+  const models = Array.isArray(payload.models) ? payload.models : [];
+  return {
+    article: null,
+    studyAction: {...(payload.studyAction || {})},
+    models,
+    references: models.map((model) => model.reference),
+    translationId: payload.translationId || "",
+    translationLabel: payload.translationLabel || "",
+    requestedVerseCount: Number(payload.requestedVerseCount || models.length) || models.length,
+    truncated: Boolean(payload.truncated),
+    order: "translation",
+    selectedIdentity: "",
+    selectedToken: null,
+    selectedEntry: null,
+    selectedModel: null,
+    selectedSpan: null,
+    selectedAssociationState: "none",
+    selectedWordText: "",
+    confirmedIdentities: new Set(),
+    confirmedAssociations: new Map(),
+    chooser: null,
+    tokenListRendered: false,
+    selectedStudy: null,
+    latestStudyResult: null,
+    hydrationSequence: 0,
+    announcer: "",
+  };
+}
+
+function wireInterlinearArticle(answerPanel, ui) {
+  const article = answerPanel?.querySelector("[data-deterministic-study-result][data-interlinear-word-study]");
+  if (!article) return;
+  ui.article = article;
+  article.addEventListener("click", (event) => handleInterlinearArticleClick(event, ui));
+  article.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && ui.chooser) {
+      event.preventDefault();
+      closeInterlinearChooser(ui);
+    }
+  });
+}
+
+function interlinearEntryForIdentity(ui, identity) {
+  if (!ui || !identity) return null;
+  for (const model of ui.models) {
+    for (const entry of model.entries) {
+      if (entry.identity === identity) return {model, entry};
+    }
+  }
+  return null;
+}
+
+function findInterlinearPreselectEntry(ui, selectedWord) {
+  if (!ui || !selectedWord || typeof selectedWord !== "object") return null;
+  const position = Number(selectedWord.wordPosition || selectedWord.position || 0) || 0;
+  if (!position) return null;
+  const language = String(selectedWord.language || "").trim().toLowerCase();
+  const tokenReferenceValue = String(
+    selectedWord.tokenReference
+    || selectedWord.reference
+    || (selectedWord.tokenBook && selectedWord.tokenChapter && selectedWord.tokenVerse
+      ? `${selectedWord.tokenBook} ${selectedWord.tokenChapter}:${selectedWord.tokenVerse}`
+      : ""),
+  ).trim().toLowerCase();
+  if (tokenReferenceValue) {
+    for (const model of ui.models) {
+      for (const entry of model.entries) {
+        if (Number(entry.token.position) !== position) continue;
+        if (language && entry.language !== language) continue;
+        if (entry.reference.toLowerCase() === tokenReferenceValue) return {model, entry};
+      }
+    }
+  }
+  const matches = [];
+  for (const model of ui.models) {
+    for (const entry of model.entries) {
+      if (Number(entry.token.position) !== position) continue;
+      if (language && entry.language !== language) continue;
+      matches.push({model, entry});
+    }
+  }
+  return matches.length === 1 ? matches[0] : (matches[0] || null);
+}
+
+function interlinearWordTextForSpan(model, indices) {
+  if (!model || !Array.isArray(indices) || !indices.length) return "";
+  const numeric = indices.map(Number).filter(Number.isFinite);
+  if (!numeric.length) return "";
+  const start = Math.min(...numeric);
+  const end = Math.max(...numeric);
+  const first = model.words[start];
+  const last = model.words[end];
+  if (
+    model.translationText
+    && first
+    && last
+    && Number.isFinite(first.start)
+    && Number.isFinite(last.end)
+    && first.start >= 0
+    && last.end >= first.start
+    && last.end <= model.translationText.length
+  ) {
+    return model.translationText.slice(first.start, last.end).trim();
+  }
+  return model.words.slice(start, end + 1).map((word) => word.raw || "").join(" ").trim();
+}
+
+function interlinearAssociationInfo(ui) {
+  if (!ui?.selectedToken) {
+    return {
+      state: "none",
+      text: "Select an original-language token or an English word to see its lexical details.",
+      showConfirm: false,
+      confirmed: false,
+    };
+  }
+  const engine = window.BHFLexiconInterlinear;
+  const token = ui.selectedToken;
+  const lexicalStatus = engine.resolutionStatusLabel(token);
+  const hasSpan = Boolean(ui.selectedSpan && Array.isArray(ui.selectedSpan.wordIndices) && ui.selectedSpan.wordIndices.length);
+  const wordText = ui.selectedWordText || "this English span";
+  if (ui.selectedAssociationState === "user_confirmed") {
+    return {
+      state: "user_confirmed",
+      text: `User-confirmed association with “${wordText}”. This is your confirmed selection, not a verified edition-specific mapping.`,
+      showConfirm: false,
+      confirmed: true,
+    };
+  }
+  if (ui.selectedAssociationState === "possible_candidate") {
+    return {
+      state: "possible_candidate",
+      text: `Probable lexical candidate for “${wordText}” — suggested alignment, not a verified edition-specific mapping. Confirm to record your selection.`,
+      showConfirm: hasSpan,
+      confirmed: false,
+    };
+  }
+  if (hasSpan) {
+    return {
+      state: "token",
+      text: `Verified token identity. Highlighted English span shows the probable alignment candidate “${wordText}” — confirm it if this is the intended association.`,
+      showConfirm: true,
+      confirmed: false,
+    };
+  }
+  return {
+    state: "token_unmatched",
+    text: `${lexicalStatus}. No supported English association is available for this token; it is retained in the unmatched tokens list.`,
+    showConfirm: false,
+    confirmed: false,
+  };
+}
+
+function updateInterlinearAssociationPanel(ui) {
+  const article = ui?.article;
+  if (!article) return;
+  const note = article.querySelector("[data-interlinear-association-note]");
+  const confirmRow = article.querySelector("[data-interlinear-confirm-row]");
+  const panel = article.querySelector("[data-word-study-selected-panel]");
+  const clearButton = article.querySelector("[data-interlinear-clear-selection]");
+  if (panel) panel.dataset.selectedAssociation = ui.selectedAssociationState || "none";
+  if (note) note.textContent = interlinearAssociationInfo(ui).text;
+  if (clearButton) clearButton.hidden = !ui.selectedToken;
+  if (!confirmRow) return;
+  const info = interlinearAssociationInfo(ui);
+  const parts = [];
+  if (info.confirmed) {
+    parts.push(`<span class="interlinear-confirmed-badge" data-testid="interlinear-confirmed-badge">User-confirmed</span>`);
+  }
+  if (info.showConfirm) {
+    parts.push(`<button type="button" class="secondary" data-interlinear-confirm-association="true" data-testid="interlinear-confirm-association">Confirm association with “${escapeHtml(ui.selectedWordText || "this English span")}”</button>`);
+  }
+  confirmRow.innerHTML = parts.join("");
+}
+
+function updateInterlinearSelectionDom(ui) {
+  const article = ui?.article;
+  if (!article) return;
+  article.querySelectorAll("[data-interlinear-token]").forEach((button) => {
+    const identity = button.getAttribute("data-token-identity") || "";
+    const selected = Boolean(ui.selectedIdentity && identity === ui.selectedIdentity);
+    button.classList.toggle("is-selected", selected);
+    button.setAttribute("aria-pressed", selected ? "true" : "false");
+    if (selected) button.dataset.selected = "true";
+    else delete button.dataset.selected;
+    const confirmed = ui.confirmedIdentities.has(identity);
+    button.classList.toggle("is-user-confirmed", confirmed);
+    if (confirmed) button.dataset.userConfirmed = "true";
+    else delete button.dataset.userConfirmed;
+  });
+  article.querySelectorAll("[data-interlinear-group]").forEach((group) => {
+    let associated = false;
+    if (ui.selectedSpan && ui.selectedSpan.reference === group.dataset.reference) {
+      const start = Number(group.dataset.wordStart);
+      const end = Number(group.dataset.wordEnd);
+      associated = ui.selectedSpan.wordIndices.some((value) => {
+        const numeric = Number(value);
+        return numeric >= start && numeric <= end;
+      });
+    }
+    group.classList.toggle("is-associated-span", associated);
+    group.dataset.associated = associated ? "true" : "false";
+    group.querySelectorAll("[data-interlinear-word]").forEach((button) => {
+      button.dataset.associated = associated ? "true" : "false";
+    });
+    let chooserTarget = false;
+    if (
+      ui.chooser
+      && ui.chooser.reference === group.dataset.reference
+      && Number(group.dataset.wordStart) === ui.chooser.startWord
+      && Number(group.dataset.wordEnd) === ui.chooser.endWord
+    ) {
+      chooserTarget = true;
+    }
+    group.classList.toggle("is-chooser-target", chooserTarget);
+  });
+  article.querySelectorAll(".word-study-choice[data-word-study-position]").forEach((button) => {
+    const identity = `${button.dataset.wordStudyBook || ""} ${button.dataset.wordStudyChapter || ""}:${button.dataset.wordStudyVerse || ""}|${button.dataset.wordStudyPosition || ""}|${String(button.dataset.wordStudyLanguage || "").toLowerCase()}`;
+    const selected = Boolean(ui.selectedIdentity && identity === ui.selectedIdentity);
+    button.classList.toggle("is-selected", selected);
+    button.setAttribute("aria-pressed", selected ? "true" : "false");
+  });
+}
+
+function setInterlinearAnnouncer(ui, message) {
+  const text = String(message || "");
+  ui.announcer = text;
+  const region = ui?.article?.querySelector("[data-interlinear-announcer]");
+  if (region) region.textContent = text;
+}
+
+function announceInterlinearSelection(ui) {
+  if (!ui?.selectedToken) return;
+  const engine = window.BHFLexiconInterlinear;
+  const token = ui.selectedToken;
+  const strongs = engine.strongsForToken(token);
+  const statusLabel = engine.resolutionStatusLabel(token);
+  const languageText = engine.languageLabel(token.language);
+  const info = interlinearAssociationInfo(ui);
+  setInterlinearAnnouncer(
+    ui,
+    `Selected ${token.surface_form || token.lemma || "token"}${strongs ? `, Strong's ${strongs}` : ""}${languageText ? `, ${languageText}` : ""}. ${statusLabel}. ${info.text}`,
+  );
+}
+
+function renderBasicInterlinearDetail(ui) {
+  const detail = ui?.article?.querySelector("[data-word-study-selected-detail]");
+  if (!detail || !ui.selectedToken) return;
+  const engine = window.BHFLexiconInterlinear;
+  detail.dataset.selectedIdentity = ui.selectedIdentity;
+  detail.dataset.hydrationState = "basic";
+  detail.innerHTML = engine.renderSelectedDetailBasic(ui.selectedToken, {
+    reference: ui.selectedModel?.reference || ui.references[0] || "",
+  });
+}
+
+function interlinearDetailAction(ui, model, token, entry) {
+  const engine = window.BHFLexiconInterlinear;
+  const position = engine.tokenPosition(token);
+  const tokenBook = token.token_book || token.book || model.book || ui.studyAction.book;
+  const tokenChapter = Number(token.token_chapter || token.chapter || model.chapter || ui.studyAction.chapter) || ui.studyAction.chapter;
+  const tokenVerse = Number(token.token_verse || token.verse || model.verse || ui.studyAction.verseStart) || model.verse;
+  const strongs = engine.strongsForToken(token);
+  const selectedWord = {
+    wordPosition: position,
+    language: entry.language,
+    surfaceForm: token.surface_form || "",
+    lemma: token.lemma || "",
+    strongsNumber: strongs,
+    tokenReference: entry.reference,
+    reference: entry.reference,
+    tokenBook,
+    tokenChapter,
+    tokenVerse,
+  };
+  return {
+    type: "word_study",
+    book: ui.studyAction.book,
+    chapter: Number(ui.studyAction.chapter) || model.chapter,
+    verseStart: Number(ui.studyAction.verseStart || model.verse) || model.verse,
+    verseEnd: Number(ui.studyAction.verseEnd || ui.studyAction.verseStart || model.verse) || model.verse,
+    selectedVerses: Array.isArray(ui.studyAction.selectedVerses) ? ui.studyAction.selectedVerses.slice() : [],
+    selectedText: "",
+    sourceTranslation: ui.studyAction.sourceTranslation,
+    selectedWord,
+    wordPosition: position,
+    language: entry.language,
+    surfaceForm: token.surface_form || "",
+    lemma: token.lemma || "",
+    strongsNumber: strongs,
+    originalLanguage: true,
+    tokenBook,
+    tokenChapter,
+    tokenVerse,
+    reference: entry.reference || model.reference,
+  };
+}
+
+function applyHydratedInterlinearDetail(ui, entry, record) {
+  const detail = ui?.article?.querySelector("[data-word-study-selected-detail]");
+  if (!detail) return;
+  const study = record?.study && typeof record.study === "object" ? record.study : {};
+  detail.dataset.selectedIdentity = entry.identity;
+  if (study.status === "complete") {
+    detail.innerHTML = renderWordStudyComplete(study);
+    detail.dataset.hydrationState = "complete";
+  } else {
+    detail.querySelector(".interlinear-detail-loading")?.remove();
+    detail.insertAdjacentHTML("beforeend", renderWordStudyUnavailable(study));
+    detail.dataset.hydrationState = study.status || "unavailable";
+  }
+  ui.selectedStudy = study;
+  ui.latestStudyResult = record.result || null;
+  if (record.result) latestDeterministicStudyResult = record.result;
+}
+
+function hydrateInterlinearDetail(ui, model, entry, options = {}) {
+  if (!ui || !model || !entry) return Promise.resolve();
+  const cached = !options.force ? interlinearDetailCache.get(entry.identity) : null;
+  if (cached) {
+    applyHydratedInterlinearDetail(ui, entry, cached);
+    return Promise.resolve();
+  }
+  const sequence = ++ui.hydrationSequence;
+  const action = interlinearDetailAction(ui, model, entry.token, entry);
+  return requestJson(
+    "/api/study/actions",
+    {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(deterministicStudyPayload(action)),
+    },
+    "Could not load Word Study detail.",
+  )
+    .then((result) => {
+      if (interlinearUiState !== ui || ui.selectedIdentity !== entry.identity || sequence !== ui.hydrationSequence) {
+        return;
+      }
+      const study = result?.metadata?.word_study && typeof result.metadata.word_study === "object"
+        ? result.metadata.word_study
+        : {};
+      const record = {result, study};
+      if (interlinearDetailCache.size >= INTERLINEAR_DETAIL_CACHE_LIMIT) {
+        const oldestKey = interlinearDetailCache.keys().next().value;
+        interlinearDetailCache.delete(oldestKey);
+      }
+      interlinearDetailCache.set(entry.identity, record);
+      applyHydratedInterlinearDetail(ui, entry, record);
+    })
+    .catch((error) => {
+      if (interlinearUiState !== ui || ui.selectedIdentity !== entry.identity || sequence !== ui.hydrationSequence) {
+        return;
+      }
+      const detail = ui.article?.querySelector("[data-word-study-selected-detail]");
+      if (!detail) return;
+      detail.querySelector(".interlinear-detail-loading")?.remove();
+      detail.insertAdjacentHTML(
+        "beforeend",
+        `<p class="lexicon-error interlinear-detail-error" role="alert" data-interlinear-detail-error>${escapeHtml(error?.message || "Expanded lexical detail could not be loaded.")} The basic lexical identity remains available above.</p>`,
+      );
+    });
+}
+
+function selectInterlinearToken(model, entry, options = {}) {
+  const ui = interlinearUiState;
+  if (!ui || !model || !entry) return Promise.resolve();
+  ui.chooser = null;
+  clearInterlinearChooserDom(ui);
+  ui.selectedIdentity = entry.identity;
+  ui.selectedToken = entry.token;
+  ui.selectedEntry = entry;
+  ui.selectedModel = model;
+  const confirmedAssociation = ui.confirmedAssociations.get(entry.identity);
+  let associationState = options.associationState || "token";
+  let span = null;
+  if (options.reference && Array.isArray(options.wordIndices) && options.wordIndices.length) {
+    span = {reference: options.reference, wordIndices: options.wordIndices.map(Number).filter(Number.isFinite)};
+  } else if (confirmedAssociation) {
+    span = {
+      reference: confirmedAssociation.reference,
+      wordIndices: confirmedAssociation.wordIndices.slice(),
+    };
+    if (!options.associationState) associationState = "user_confirmed";
+  } else if (
+    entry.bestMatch
+    && Array.isArray(entry.bestMatch.word_indices)
+    && entry.bestMatch.word_indices.length
+    && !["unknown_match", "no_equivalent", "omitted", "unresolved"].includes(entry.state)
+  ) {
+    span = {reference: model.reference, wordIndices: entry.bestMatch.word_indices.map(Number)};
+  }
+  if (associationState === "user_confirmed") {
+    ui.confirmedIdentities.add(entry.identity);
+    if (span) {
+      ui.confirmedAssociations.set(entry.identity, {
+        reference: span.reference,
+        wordIndices: span.wordIndices.slice(),
+      });
+    }
+  }
+  ui.selectedAssociationState = associationState;
+  ui.selectedSpan = span;
+  ui.selectedWordText = span && span.wordIndices.length
+    ? interlinearWordTextForSpan(model, span.wordIndices)
+    : "";
+  updateInterlinearSelectionDom(ui);
+  updateInterlinearAssociationPanel(ui);
+  renderBasicInterlinearDetail(ui);
+  if (options.sync !== false) {
+    syncWordStudyTokenSelection(model, entry.token);
+  } else {
+    markReaderWordStudyLink(model, entry.token);
+  }
+  if (options.announce !== false) announceInterlinearSelection(ui);
+  return hydrateInterlinearDetail(ui, model, entry, {force: Boolean(options.forceHydrate)});
+}
+
+function clearInterlinearChooserDom(ui) {
+  const region = ui?.article?.querySelector("[data-interlinear-chooser]");
+  if (region) {
+    region.hidden = true;
+    region.innerHTML = "";
+  }
+}
+
+function renderInterlinearChooser(ui) {
+  const region = ui?.article?.querySelector("[data-interlinear-chooser]");
+  if (!region) return;
+  if (!ui.chooser) {
+    region.hidden = true;
+    region.innerHTML = "";
+    return;
+  }
+  const engine = window.BHFLexiconInterlinear;
+  const model = ui.models.find((item) => item.reference === ui.chooser.reference) || null;
+  region.hidden = false;
+  region.innerHTML = engine.renderCandidateChooser({
+    wordGroup: ui.chooser.group,
+    candidates: ui.chooser.candidates,
+    model,
+    wordText: ui.chooser.wordText,
+  });
+}
+
+function closeInterlinearChooser(ui) {
+  if (!ui?.chooser) return;
+  const wordText = ui.chooser.wordText;
+  ui.chooser = null;
+  clearInterlinearChooserDom(ui);
+  updateInterlinearSelectionDom(ui);
+  setInterlinearAnnouncer(ui, `Candidate chooser closed for ${wordText}.`);
+}
+
+function confirmInterlinearCandidate(ui, button) {
+  if (!ui?.chooser) return;
+  const identity = button.getAttribute("data-candidate-identity") || button.dataset.candidateIdentity || "";
+  const candidate = ui.chooser.candidates.find((item) => item.entry.identity === identity);
+  if (!candidate) return;
+  const chooser = ui.chooser;
+  const model = ui.models.find((item) => item.reference === chooser.reference);
+  if (!model) return;
+  const wordIndices = [];
+  for (let index = chooser.startWord; index <= chooser.endWord; index += 1) wordIndices.push(index);
+  ui.confirmedIdentities.add(identity);
+  ui.confirmedAssociations.set(identity, {reference: chooser.reference, wordIndices: wordIndices.slice()});
+  void selectInterlinearToken(model, candidate.entry, {
+    associationState: "user_confirmed",
+    reference: chooser.reference,
+    wordIndices,
+    match: candidate.match,
+    sync: true,
+    announce: true,
+  });
+}
+
+function handleInterlinearTokenButtonClick(ui, button) {
+  const identity = button.getAttribute("data-token-identity") || button.dataset.tokenIdentity || "";
+  const found = interlinearEntryForIdentity(ui, identity);
+  if (!found) return;
+  void selectInterlinearToken(found.model, found.entry, {sync: true, announce: true});
+}
+
+function handleInterlinearWordButtonClick(ui, button) {
+  const engine = window.BHFLexiconInterlinear;
+  const reference = button.dataset.reference || ui.references[0] || "";
+  const startWord = Number(button.dataset.wordIndex);
+  const endWord = Number(button.dataset.wordEnd == null ? startWord : button.dataset.wordEnd);
+  if (!Number.isFinite(startWord) || !Number.isFinite(endWord)) return;
+  const model = ui.models.find((item) => item.reference === reference);
+  if (!model) return;
+  const group = model.translation.groups.find((item) =>
+    item.startWord === startWord && item.endWord === endWord,
+  ) || null;
+  const wordText = group ? group.text : String(button.textContent || "").trim();
+  const candidates = engine.candidateTokensForSpan(model, startWord, endWord);
+  if (candidates.length === 1) {
+    const wordIndices = [];
+    for (let index = startWord; index <= endWord; index += 1) wordIndices.push(index);
+    const candidate = candidates[0];
+    void selectInterlinearToken(model, candidate.entry, {
+      associationState: "possible_candidate",
+      reference,
+      wordIndices,
+      match: candidate.match,
+      sync: true,
+      announce: true,
+    });
+    return;
+  }
+  ui.chooser = {
+    reference,
+    startWord,
+    endWord,
+    wordText,
+    candidates,
+    group,
+  };
+  updateInterlinearSelectionDom(ui);
+  renderInterlinearChooser(ui);
+  if (candidates.length) {
+    setInterlinearAnnouncer(
+      ui,
+      `${candidates.length} possible original-language candidates for ${wordText}. Choose a candidate to confirm.`,
+    );
+  } else {
+    setInterlinearAnnouncer(
+      ui,
+      `No supported original-language candidate for ${wordText}. This English word is shown as unmapped.`,
+    );
+  }
+}
+
+function confirmSelectedInterlinearAssociation(ui) {
+  if (!ui?.selectedEntry || !ui.selectedSpan) return;
+  const identity = ui.selectedIdentity;
+  ui.confirmedIdentities.add(identity);
+  ui.confirmedAssociations.set(identity, {
+    reference: ui.selectedSpan.reference,
+    wordIndices: ui.selectedSpan.wordIndices.slice(),
+  });
+  ui.selectedAssociationState = "user_confirmed";
+  updateInterlinearSelectionDom(ui);
+  updateInterlinearAssociationPanel(ui);
+  setInterlinearAnnouncer(
+    ui,
+    `User-confirmed association for ${ui.selectedToken?.surface_form || "token"} with “${ui.selectedWordText}”.`,
+  );
+}
+
+function switchInterlinearOrder(ui, order) {
+  if (!ui || !["translation", "original"].includes(order)) return;
+  if (ui.order === order) return;
+  ui.order = order;
+  if (ui.chooser) {
+    ui.chooser = null;
+    clearInterlinearChooserDom(ui);
+  }
+  const article = ui.article;
+  if (article) {
+    article.dataset.order = order;
+    article.querySelectorAll("[data-interlinear-order]").forEach((button) => {
+      const active = button.dataset.interlinearOrder === order;
+      button.setAttribute("aria-pressed", active ? "true" : "false");
+    });
+    const host = article.querySelector("[data-interlinear-host]");
+    if (host) {
+      host.innerHTML = window.BHFLexiconInterlinear.renderInterlinear({
+        verses: ui.models,
+        order,
+        selectedIdentity: ui.selectedIdentity,
+        selectedSpan: ui.selectedSpan,
+        confirmedIdentities: ui.confirmedIdentities,
+      });
+    }
+    updateInterlinearSelectionDom(ui);
+  }
+  setInterlinearAnnouncer(
+    ui,
+    order === "original"
+      ? "Showing original-language order. Token identities and scholarly information are unchanged."
+      : "Showing translation order. Token identities and scholarly information are unchanged.",
+  );
+}
+
+function interlinearTokenAsAmbiguity(token, model) {
+  return {
+    ...token,
+    book: token.token_book || token.book || model.book,
+    chapter: Number(token.token_chapter || token.chapter || model.chapter) || model.chapter,
+    verse: Number(token.token_verse || token.verse || model.verse) || model.verse,
+    position: token.position != null ? token.position : token.word_position,
+  };
+}
+
+function buildAlternateTokenListHtml(ui) {
+  const ambiguities = [];
+  for (const model of ui.models) {
+    for (const token of model.tokens) {
+      ambiguities.push(interlinearTokenAsAmbiguity(token, model));
+    }
+  }
+  const studyLike = {
+    status: "ambiguous",
+    message: "Detailed original-language token list",
+    translation_id: ui.translationId || "",
+    translation_text: "",
+    ambiguities,
+  };
+  return `
+    <div class="interlinear-token-list-head">
+      <h3>Detailed original-language token list</h3>
+      <p>Optional alternate view in original-language reading order. Select a token to open its details in the selected-word panel.</p>
+    </div>
+    ${renderWordStudyAmbiguity(studyLike)}
+  `;
+}
+
+function toggleInterlinearTokenList(ui) {
+  if (!ui?.article) return;
+  const region = ui.article.querySelector("[data-interlinear-token-list]");
+  const button = ui.article.querySelector("[data-interlinear-toggle-token-list]");
+  if (!region || !button) return;
+  const expanded = button.getAttribute("aria-expanded") === "true";
+  if (expanded) {
+    region.hidden = true;
+    button.setAttribute("aria-expanded", "false");
+    setInterlinearAnnouncer(ui, "Detailed original-language token list hidden.");
+    return;
+  }
+  if (!ui.tokenListRendered) {
+    region.innerHTML = buildAlternateTokenListHtml(ui);
+    ui.tokenListRendered = true;
+  }
+  region.hidden = false;
+  button.setAttribute("aria-expanded", "true");
+  updateInterlinearSelectionDom(ui);
+  setInterlinearAnnouncer(ui, "Detailed original-language token list shown.");
+}
+
+function handleAlternateTokenClick(ui, button) {
+  const position = Number(button.dataset.wordStudyPosition || 0) || 0;
+  const language = String(button.dataset.wordStudyLanguage || "").trim().toLowerCase();
+  const reference = `${button.dataset.wordStudyBook || ""} ${button.dataset.wordStudyChapter || ""}:${button.dataset.wordStudyVerse || ""}`.trim();
+  const identity = `${reference}|${position}|${language}`;
+  const found = interlinearEntryForIdentity(ui, identity);
+  if (found) {
+    void selectInterlinearToken(found.model, found.entry, {sync: true, announce: true});
+  }
+}
+
+function captureInterlinearReturnContext(ui) {
+  const output = document.querySelector("[data-lexicon-study-output]");
+  const panel = document.querySelector("#lexicon-panel");
+  interlinearReturnContext = {
+    identity: ui?.selectedIdentity || "",
+    order: ui?.order || "translation",
+    windowY: typeof window.scrollY === "number" ? window.scrollY : 0,
+    outputScroll: output?.scrollTop || 0,
+    panelScroll: panel?.scrollTop || 0,
+  };
+  if (output) output.dataset.preserveOnWorkspaceShow = "true";
+}
+
+function ensureLexiconReturnBar() {
+  const root = document.querySelector("[data-lexicon-workspace-root]");
+  if (!root) return null;
+  let bar = root.querySelector("[data-lexicon-return-bar]");
+  if (!bar) {
+    bar = document.createElement("div");
+    bar.className = "lexicon-return-bar";
+    bar.dataset.lexiconReturnBar = "true";
+    bar.innerHTML = `<button type="button" class="secondary" data-return-to-word-study data-testid="lexicon-return-to-word-study">Back to Word Study</button>`;
+    bar.querySelector("[data-return-to-word-study]")?.addEventListener("click", () => returnToInterlinearWordStudy());
+    root.prepend(bar);
+  }
+  bar.hidden = false;
+  return bar;
+}
+
+function removeLexiconReturnBar() {
+  document.querySelector("[data-lexicon-return-bar]")?.remove();
+}
+
+function findInterlinearTokenButton(identity) {
+  if (!identity) return null;
+  const output = document.querySelector("[data-lexicon-study-output]");
+  if (!output) return null;
+  const buttons = output.querySelectorAll("[data-interlinear-token]");
+  for (const button of buttons) {
+    if (button.getAttribute("data-token-identity") === identity) return button;
+  }
+  return null;
+}
+
+function returnToInterlinearWordStudy() {
+  const context = interlinearReturnContext;
+  const output = document.querySelector("[data-lexicon-study-output]");
+  const root = document.querySelector("[data-lexicon-workspace-root]");
+  interlinearReturnContext = null;
+  removeLexiconReturnBar();
+  if (root) root.hidden = true;
+  if (output) {
+    output.removeAttribute("data-preserve-on-workspace-show");
+    output.hidden = false;
+  }
+  const ui = interlinearUiState;
+  window.requestAnimationFrame(() => {
+    if (context) {
+      if (output) output.scrollTop = context.outputScroll || 0;
+      const panel = document.querySelector("#lexicon-panel");
+      if (panel) panel.scrollTop = context.panelScroll || 0;
+      if (typeof window.scrollTo === "function") {
+        window.scrollTo({top: context.windowY || 0, behavior: "auto"});
+      }
+    }
+    const tokenButton = context?.identity ? findInterlinearTokenButton(context.identity) : null;
+    if (tokenButton) {
+      tokenButton.focus({preventScroll: true});
+    } else {
+      ui?.article?.querySelector("[data-word-study-selected-heading]")?.focus({preventScroll: true});
+    }
+  });
+}
+
+function openInterlinearEntry(ui, button) {
+  captureInterlinearReturnContext(ui);
+  ensureLexiconReturnBar();
+  const reference = button.dataset.lexiconBook
+    ? {
+        book: button.dataset.lexiconBook,
+        chapter: button.dataset.lexiconChapter || "",
+        verse: button.dataset.lexiconVerse || "",
+      }
+    : null;
+  void window.BHFStudyActions?.openLexicalEntry?.(
+    button.dataset.lexiconLanguage || "",
+    button.dataset.lexiconStrongs || "",
+    button.dataset.lexiconEntryId || "",
+    reference,
+  );
+}
+
+function openInterlinearConcordance(ui, button) {
+  captureInterlinearReturnContext(ui);
+  ensureLexiconReturnBar();
+  void window.BHFStudyActions?.openLexicalConcordance?.(
+    button.dataset.lexiconLanguage || "",
+    button.dataset.lexiconStrongs || "",
+  );
+}
+
+function openInterlinearLexiconSearch(ui) {
+  captureInterlinearReturnContext(ui);
+  const root = document.querySelector("[data-lexicon-workspace-root]");
+  if (root) root.hidden = false;
+  const output = document.querySelector("[data-lexicon-study-output]");
+  if (output) output.hidden = true;
+  window.BHFLexiconWorkspace?.showWorkspace?.();
+  window.BHFLexiconWorkspace?.focusSearch?.();
+  ensureLexiconReturnBar();
+}
+
+async function saveInterlinearStudy(ui) {
+  if (!ui) return;
+  const engine = window.BHFLexiconInterlinear;
+  const study = ui.selectedStudy && typeof ui.selectedStudy === "object" ? ui.selectedStudy : {};
+  const token = ui.selectedToken;
+  const result = ui.latestStudyResult || {
+    action: "word_study",
+    status: "complete",
+    source: "deterministic",
+    title: "Word Study",
+    sections: [
+      {
+        title: "Interlinear Word Study",
+        items: [
+          `Passage: ${ui.references.join(", ")}`,
+          token
+            ? `Selected token: ${token.surface_form || token.lemma || "token"}${engine.strongsForToken(token) ? ` (${engine.strongsForToken(token)})` : ""}`
+            : "No original-language token selected.",
+          ...(ui.selectedWordText ? [`Associated English span: ${ui.selectedWordText}`] : []),
+          ...(ui.selectedAssociationState === "user_confirmed" ? ["Association status: user-confirmed."] : []),
+        ],
+      },
+    ],
+    references: ui.references.slice(),
+    confidence: 0.94,
+    metadata: {word_study: {status: study.status || "complete", reference: ui.references[0] || ""}},
+  };
+  try {
+    await saveDeterministicStudy(result, {...ui.studyAction, selectedText: ""});
+    setInterlinearAnnouncer(ui, "Word Study saved.");
+  } catch (error) {
+    setInterlinearAnnouncer(ui, error?.message || "Could not save Word Study.");
+  }
+}
+
+
+function clearInterlinearSelection(ui) {
+  if (!ui) return;
+  ui.chooser = null;
+  clearInterlinearChooserDom(ui);
+  ui.selectedIdentity = "";
+  ui.selectedToken = null;
+  ui.selectedEntry = null;
+  ui.selectedModel = null;
+  ui.selectedSpan = null;
+  ui.selectedAssociationState = "none";
+  ui.selectedWordText = "";
+  ui.selectedStudy = null;
+  ui.hydrationSequence += 1;
+  const detail = ui.article?.querySelector("[data-word-study-selected-detail]");
+  if (detail) {
+    detail.innerHTML = `<p class="interlinear-empty-detail">Select an original-language token or an English word to see its lexical details.</p>`;
+    delete detail.dataset.selectedIdentity;
+    delete detail.dataset.hydrationState;
+  }
+  const heading = ui.article?.querySelector("[data-word-study-selected-heading]");
+  if (heading) heading.textContent = "Selected word";
+  updateInterlinearSelectionDom(ui);
+  updateInterlinearAssociationPanel(ui);
+  const reader = activeReaderPane() || document.querySelector("#chapter-reader");
+  reader?.querySelectorAll("[data-word-study-link]").forEach((verse) => {
+    delete verse.dataset.wordStudyLink;
+  });
+  const shared = window.BHFStudySelection?.getState?.() || {};
+  const model = ui.models[0] || {};
+  const book = shared.book || ui.studyAction.book || model.book || "";
+  const chapter = Number(shared.chapter || ui.studyAction.chapter || model.chapter || 0) || 0;
+  const selectedVerses = Array.isArray(shared.selectedVerses) && shared.selectedVerses.length
+    ? shared.selectedVerses.map(Number).filter((value) => Number.isInteger(value) && value > 0)
+    : ui.references.map((reference) => Number(String(reference).split(":")[1])).filter((value) => Number.isInteger(value) && value > 0);
+  const startVerse = selectedVerses.length ? selectedVerses[0] : Number(shared.startVerse || model.verse || 0) || 0;
+  const endVerse = selectedVerses.length ? selectedVerses[selectedVerses.length - 1] : Number(shared.endVerse || startVerse || 0) || startVerse;
+  if (book && chapter && startVerse) {
+    applySelectionContext({
+      book,
+      chapter,
+      startVerse,
+      endVerse,
+      selectedVerses,
+      text: String(shared.selectedText || ""),
+      selectedWord: null,
+      textSelection: false,
+      isSelection: selectedVerses.length > 1,
+    });
+  }
+  setInterlinearAnnouncer(ui, "Selection cleared. Showing verse context.");
+  ui.article?.querySelector("[data-word-study-selected-heading]")?.focus({preventScroll: true});
+}
+
+function handleInterlinearArticleClick(event, ui) {
+  if (interlinearUiState !== ui) return;
+  const target = event.target?.closest?.("button");
+  if (!target || !ui.article?.contains(target)) return;
+  if (target.matches("[data-interlinear-clear-selection], [data-word-study-back]")) {
+    clearInterlinearSelection(ui);
+    return;
+  }
+  if (target.matches("[data-interlinear-order]")) {
+    switchInterlinearOrder(ui, target.getAttribute("data-interlinear-order"));
+    return;
+  }
+  if (target.matches("[data-interlinear-toggle-token-list]")) {
+    toggleInterlinearTokenList(ui);
+    return;
+  }
+  if (target.matches("[data-lexicon-show-search]")) {
+    openInterlinearLexiconSearch(ui);
+    return;
+  }
+  if (target.matches("[data-deterministic-save]")) {
+    void saveInterlinearStudy(ui);
+    return;
+  }
+  if (target.matches("[data-interlinear-confirm-association]")) {
+    confirmSelectedInterlinearAssociation(ui);
+    return;
+  }
+  if (target.matches("[data-interlinear-chooser-cancel]")) {
+    closeInterlinearChooser(ui);
+    return;
+  }
+  if (target.matches("[data-interlinear-candidate]")) {
+    confirmInterlinearCandidate(ui, target);
+    return;
+  }
+  if (target.matches("[data-interlinear-token]")) {
+    handleInterlinearTokenButtonClick(ui, target);
+    return;
+  }
+  if (target.matches("[data-interlinear-word]")) {
+    handleInterlinearWordButtonClick(ui, target);
+    return;
+  }
+  if (target.matches(".word-study-choice[data-word-study-position]")) {
+    if (ui.tokenListRendered && target.closest("[data-interlinear-token-list]")) {
+      handleAlternateTokenClick(ui, target);
+    }
+    return;
+  }
+  if (target.matches("[data-open-lexical-entry]")) {
+    openInterlinearEntry(ui, target);
+    return;
+  }
+  if (target.matches("[data-open-lexicon-concordance]")) {
+    openInterlinearConcordance(ui, target);
+  }
+}
+
+function markReaderWordStudyLink(model, token) {
+  const reader = activeReaderPane() || document.querySelector("#chapter-reader");
+  if (!reader) return;
+  reader.querySelectorAll("[data-word-study-link]").forEach((verse) => {
+    delete verse.dataset.wordStudyLink;
+  });
+  const verseNumber = Number(model?.verse || token?.token_verse || 0) || 0;
+  if (!verseNumber) return;
+  const verse = reader.querySelector(`[data-verse="${String(verseNumber)}"]`);
+  if (verse) verse.dataset.wordStudyLink = "true";
+}
+
+function syncWordStudyTokenSelection(model, token) {
+  if (!token) return false;
+  const shared = window.BHFStudySelection?.getState?.() || {};
+  if (!shared.book || !shared.chapter) {
+    markReaderWordStudyLink(model, token);
+    return false;
+  }
+  const selectedVerses = Array.isArray(shared.selectedVerses) && shared.selectedVerses.length
+    ? shared.selectedVerses.map(Number).filter((value) => Number.isInteger(value) && value > 0)
+    : (Number(shared.startVerse) ? [Number(shared.startVerse)] : []);
+  const fallbackVerse = Number(model?.verse || shared.startVerse || token.token_verse || 0) || 0;
+  const startVerse = selectedVerses.length ? selectedVerses[0] : fallbackVerse;
+  const endVerse = selectedVerses.length ? selectedVerses[selectedVerses.length - 1] : fallbackVerse;
+  const tokenReference = token.token_reference
+    || (token.token_book && token.token_chapter && token.token_verse
+      ? `${token.token_book} ${token.token_chapter}:${token.token_verse}`
+      : model?.reference || "");
+  const selectedWord = {
+    wordPosition: Number(token.position != null ? token.position : token.word_position) || null,
+    language: String(token.language || "").toLowerCase(),
+    surfaceForm: token.surface_form || "",
+    lemma: token.lemma || "",
+    strongsNumber: token.strongs_number || "",
+    transliteration: token.transliteration || "",
+    tokenReference,
+    reference: tokenReference,
+    tokenBook: token.token_book || model?.book || shared.book,
+    tokenChapter: Number(token.token_chapter || model?.chapter || shared.chapter) || shared.chapter,
+    tokenVerse: Number(token.token_verse || model?.verse || fallbackVerse) || fallbackVerse,
+  };
+  const context = {
+    book: shared.book,
+    chapter: shared.chapter,
+    startVerse: startVerse || fallbackVerse,
+    endVerse: endVerse || fallbackVerse,
+    selectedVerses: selectedVerses.length ? selectedVerses : [fallbackVerse].filter(Boolean),
+    text: String(shared.selectedText || ""),
+    selectedWord,
+    textSelection: false,
+    isSelection: (selectedVerses.length || 1) > 1,
+  };
+  applySelectionContext(context);
+  markReaderWordStudyLink(model, token);
+  return true;
+}
+
+async function requestInterlinearWordStudy(studyAction, options = {}) {
+  wordStudyNavigationStack = [];
+  lastArchaeologyStudyAction = null;
+  activateWorkspaceTab("lexicon");
+  setFormValue("ask_mode", "");
+  setFormValue("study_action", "");
+  setFormValue("deterministic_fact_packet", "");
+  setMapContextValue("");
+  removeLexiconReturnBar();
+  interlinearReturnContext = null;
+  const lexiconWorkspaceRoot = document.querySelector("[data-lexicon-workspace-root]");
+  if (lexiconWorkspaceRoot) lexiconWorkspaceRoot.hidden = true;
+  const studyOutput = document.querySelector("[data-lexicon-study-output]");
+  if (studyOutput) {
+    studyOutput.hidden = false;
+    studyOutput.removeAttribute("data-preserve-on-workspace-show");
+  }
+  const answerPanel = document.querySelector("#lexicon-panel [data-lexicon-study-output]") || document.querySelector("#lexicon-panel");
+  const statusPanel = document.querySelector("#status-panel");
+  activeLiveAnswerPanel = answerPanel;
+  latestDeterministicStudyResult = null;
+  latestAlignmentResult = null;
+  latestAlignmentSelection = null;
+  interlinearUiState = null;
+  const requestSequence = ++interlinearRequestSequence;
+  if (statusPanel && typeof resetStatus === "function" && typeof startWaiting === "function") {
+    resetStatus(statusPanel);
+    startWaiting(statusPanel);
+  }
+  if (answerPanel) {
+    answerPanel.setAttribute("aria-busy", "true");
+    answerPanel.innerHTML = `<p class="empty">Loading interactive interlinear Word Study...</p>`;
+  }
+  const book = String(studyAction.book || "").trim();
+  const chapter = Number(studyAction.chapter || 0) || 0;
+  const selection = interlinearVerseSelection(studyAction);
+  const showUnavailable = (message, testId) => {
+    if (!answerPanel) return;
+    answerPanel.innerHTML = `
+      <article class="answer deterministic-study-result word-study-result lexicon-interlinear" data-interlinear-unavailable="true" data-testid="${escapeHtml(testId || "interlinear-unavailable")}">
+        <header class="answer-header">
+          <div><p class="answer-eyebrow">Interlinear Word Study</p><h2>Word Study</h2></div>
+          <div class="answer-actions"><button type="button" class="secondary" data-lexicon-show-search data-testid="lexicon-show-search">Lexicon search</button></div>
+        </header>
+        <p class="empty">${escapeHtml(message)}</p>
+        <p class="alignment-confidence-note">Your selected translation text stays on this device and is not sent to the server.</p>
+      </article>
+    `;
+    wireDeterministicStudyControls(answerPanel, {action: "word_study", metadata: {word_study: {status: "complete"}}}, studyAction);
+    addMobileAnswerCloseControl(answerPanel);
+    revealAnswerPanel(answerPanel);
+  };
+  if (!book || !chapter || !selection.verses.length) {
+    showUnavailable("Select a verse or passage in the reader to open interactive Word Study.", "interlinear-unavailable");
+    if (typeof stopWaiting === "function") stopWaiting();
+    if (answerPanel) answerPanel.removeAttribute("aria-busy");
+    return;
+  }
+  try {
+    const {translationId, translationEntry} = alignmentTranslationContext(studyAction);
+    const translationLabel = interlinearTranslationLabel(studyAction);
+    const engine = window.BHFLexiconInterlinear;
+    const alignmentEngine = window.BHFLexiconAlignment;
+    const models = await Promise.all(selection.verses.map(async (verse) => {
+      const [payload, translationText] = await Promise.all([
+        loadInterlinearVerseTokens(book, chapter, verse),
+        loadAlignmentVerseText(studyAction, verse).catch(() => ""),
+      ]);
+      const reference = payload?.reference || `${book} ${chapter}:${verse}`;
+      const editionMappings = Array.isArray(payload?.alignment?.verified_edition_mappings)
+        ? payload.alignment.verified_edition_mappings
+        : [];
+      const alignment = alignmentEngine.alignVerse({
+        tokens: Array.isArray(payload?.tokens) ? payload.tokens : [],
+        translationText,
+        editionMappings,
+        reference,
+      });
+      const model = engine.buildVerseModel({
+        payload,
+        alignment,
+        translationText,
+        reference,
+        translationId,
+        book: payload?.book || book,
+        chapter: payload?.chapter || chapter,
+        verse,
+      });
+      model.verse = verse;
+      model.translationId = translationId;
+      return model;
+    }));
+    if (requestSequence !== interlinearRequestSequence) return;
+    const ui = createInterlinearUiState({
+      models,
+      studyAction,
+      translationId,
+      translationLabel,
+      requestedVerseCount: selection.requestedCount,
+      truncated: selection.truncated,
+    });
+    interlinearUiState = ui;
+    if (answerPanel) {
+      answerPanel.innerHTML = buildInterlinearArticleHtml(ui);
+      wireInterlinearArticle(answerPanel, ui);
+      addMobileAnswerCloseControl(answerPanel);
+      revealAnswerPanel(answerPanel);
+    }
+    if (statusPanel && typeof markStatusComplete === "function") {
+      markStatusComplete(statusPanel, {
+        message: "Interactive interlinear ready",
+        percent_complete: 100,
+      });
+    }
+    expandWorkspaceForMobileAnswer();
+    const selectedWord = studyAction.selectedWord && typeof studyAction.selectedWord === "object"
+      ? studyAction.selectedWord
+      : (studyAction.wordPosition || studyAction.language
+        ? {
+            wordPosition: studyAction.wordPosition,
+            language: studyAction.language,
+            surfaceForm: studyAction.surfaceForm,
+            lemma: studyAction.lemma,
+            strongsNumber: studyAction.strongsNumber,
+          }
+        : null);
+    const preselect = findInterlinearPreselectEntry(ui, selectedWord);
+    if (preselect) {
+      await selectInterlinearToken(preselect.model, preselect.entry, {
+        sync: false,
+        announce: false,
+        preselect: true,
+      });
+    }
+  } catch (error) {
+    if (requestSequence !== interlinearRequestSequence) return;
+    const offline = typeof navigator !== "undefined" && navigator.onLine === false;
+    const message = offline
+      ? "Original-language token data is unavailable offline. Install the optional offline lexicon in Settings > Install & offline data, or reconnect to load the required verse tokens."
+      : `${error?.message || "Original-language token data could not be loaded right now."} You can also install the optional offline lexicon in Settings > Install & offline data.`;
+    if (statusPanel && typeof markStatusFailed === "function") {
+      markStatusFailed(statusPanel, error?.message || "Original-language token data could not be loaded.");
+    }
+    showUnavailable(message, "interlinear-unavailable");
+  } finally {
+    if (typeof stopWaiting === "function") stopWaiting();
+    if (answerPanel) answerPanel.removeAttribute("aria-busy");
+  }
+}
+
 async function requestDeterministicStudyAction(studyAction, options = {}) {
   if (shouldUseClientWordAlignment(studyAction, options)) {
     await requestAlignedWordStudy(studyAction, options);
     return;
   }
+  if (shouldUseInterlinearWordStudy(studyAction, options)) {
+    await requestInterlinearWordStudy(studyAction, options);
+    return;
+  }
+  removeLexiconReturnBar();
+  interlinearUiState = null;
   const isWordStudy = studyAction.type === "word_study";
   if (!options.fromWordStudyChoice) {
     wordStudyNavigationStack = [];

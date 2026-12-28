@@ -373,8 +373,8 @@ def test_webkit_existing_pwa_upgrade_preserves_api_cache_and_personal_data(
             page.wait_for_function(
                 """async () => {
                   const keys = await caches.keys();
-                  return keys.includes('bhf-shell-v87')
-                    && keys.includes('bhf-static-v87')
+                  return keys.includes('bhf-shell-v88')
+                    && keys.includes('bhf-static-v88')
                     && !keys.includes('bhf-shell-v75')
                     && !keys.includes('bhf-static-v75');
                 }""",
@@ -387,7 +387,7 @@ def test_webkit_existing_pwa_upgrade_preserves_api_cache_and_personal_data(
                   const preservedApi = await apiCache.match(
                     new Request(new URL('/api/translations/installed', location.origin))
                   );
-                  const staticCache = await caches.open('bhf-static-v87');
+                  const staticCache = await caches.open('bhf-static-v88');
                   const refreshedScript = await staticCache.match(
                     new Request(new URL('/static/study-companion.js?v=20261227lx4', location.origin))
                   );

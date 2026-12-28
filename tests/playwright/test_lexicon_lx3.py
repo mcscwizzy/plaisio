@@ -606,25 +606,27 @@ def test_word_study_and_concordance_with_device_local_imported_translation(
     expect(result.locator(".word-study-fact").filter(has_text="Strong's")).to_contain_text(
         "G3056"
     )
-    assert marker_john_1 not in panel.inner_text()
+    # The interlinear renders the local translation wording on this device; the
+    # private marker must never appear in a network request body or URL. Hyphens
+    # are separate translation punctuation tokens in the interlinear flow.
+    assert all(part in panel.inner_text() for part in marker_john_1.split("-"))
 
     study_bodies = [
         json.loads(request.post_data or "{}")
         for request in requests
         if "/api/study/actions" in request.url and request.method == "POST"
     ]
-    assert len(study_bodies) == 2, study_bodies
-    first_body = study_bodies[0]
-    assert first_body.get("action") == "word_study"
-    assert first_body.get("selected_text") == ""
-    assert first_body.get("surface_form") == ""
-    assert first_body.get("lemma") == ""
-    assert first_body.get("query") == ""
-    second_body = study_bodies[1]
-    assert second_body.get("original_language") is True
-    assert second_body.get("token_book") == "John"
-    assert second_body.get("token_chapter") == 1
-    assert second_body.get("token_verse") == 1
+    assert len(study_bodies) == 1, study_bodies
+    detail_body = study_bodies[0]
+    assert detail_body.get("action") == "word_study"
+    assert detail_body.get("original_language") is True
+    assert detail_body.get("token_book") == "John"
+    assert detail_body.get("token_chapter") == 1
+    assert detail_body.get("token_verse") == 1
+    assert detail_body.get("selected_text") == ""
+    assert detail_body.get("surface_form") == ""
+    assert detail_body.get("lemma") == ""
+    assert detail_body.get("query") == ""
 
     # Concordance remains available and navigates the reader in the same
     # device-local translation without uploading its text.
@@ -747,7 +749,7 @@ def test_word_study_and_concordance_with_github_imported_translation(
     expect(result.locator(".word-study-fact").filter(has_text="Strong's")).to_contain_text(
         "G3056"
     )
-    assert marker_john_1 not in panel.inner_text()
+    assert all(part in panel.inner_text() for part in marker_john_1.split("-"))
 
     result.locator('[data-testid="word-study-open-concordance"]').click()
     concordance = panel.locator("[data-lexicon-concordance-region]")

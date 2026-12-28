@@ -111,6 +111,15 @@ PLAISIO, BHF, and CKL.
   BDB/TBESG expanded definitions, numbered senses, source-cited contextual
   lookups, plain-language morphology, source audit, coverage, performance, and
   remaining limitations.
+- [LX6 offline, performance, and release readiness report](lexicon-v1-lx6-report.md) —
+  optional offline lexicon pack, privacy boundaries, query indexes,
+  deployment resource checks, mobile/accessibility fixes, and promotion
+  handoff.
+- [LX7 interactive interlinear Word Study report](lexicon-v1-lx7-report.md) —
+  compact interlinear Word Study, dual word-order modes, selection and
+  confirmation flow, alignment guardrails, selected-word detail panel, mobile
+  and accessibility evidence, offline compatibility, screenshots, performance,
+  and outstanding owner acceptance items (AC-O2 BLOCKED).
 - [Data retention](bhf-data-retention.md) — what is source data, runtime
   output, and historical evidence.
 

@@ -1,12 +1,16 @@
 # LX1: Lexicon architecture and 1.0 readiness audit
 
-> **Implementation status update (2026-12-27):** LX2–LX6 are implemented on
+> **Implementation status update (2026-12-28):** LX2–LX7 are implemented on
 > `feature/lexicon-v1-readiness` (PR #131, `preview` target). The historical
-> audit findings below are retained as the baseline. Final coverage, offline
-> pack size, performance, accessibility, deployment, regression evidence, and
-> the section 11 acceptance matrix are in
-> [`lexicon-v1-lx6-report.md`](lexicon-v1-lx6-report.md). LX6 does not merge
-> PR #131 or promote to `master`.
+> audit findings below are retained as the baseline. LX6 coverage, offline
+> pack size, performance, deployment, and regression evidence are in
+> [`lexicon-v1-lx6-report.md`](lexicon-v1-lx6-report.md). The LX7 interactive
+> interlinear Word Study, alignment guardrails, offline compatibility,
+> performance, screenshots, regression evidence, and outstanding acceptance
+> items are in [`lexicon-v1-lx7-report.md`](lexicon-v1-lx7-report.md).
+> **AC-O2 remains BLOCKED** pending the owner's manual screen-reader and 200%
+> browser-zoom checklist in the LX7 report. LX7 does not merge PR #131 or
+> promote to `master`.
 
 **Status:** discovery and architectural assessment only. This change adds
 documentation and does not modify runtime behavior, import datasets, remove
@@ -897,6 +901,19 @@ and LX2–LX6 regression tests are recorded in
 are classified there with PASS/FAIL/BLOCKED status; promotion-only release
 gates that require `preview`-to-`master` promotion remain documented as pending
 rather than bypassed. PR #131 remains open for human review.
+
+**LX7 implementation outcome:** the default Word Study presentation is now a
+compact interactive interlinear built from existing lexical tokens, translation
+text, and LX4 alignment evidence. Translation and original-language order,
+token/English-word selection, explicit candidate confirmation, stable token
+identities, synchronized reader highlighting, an updating selected-word panel
+with LX5 progressive disclosure, return-flow preservation, and the optional
+detailed token list are recorded with screenshots and regression evidence in
+[`lexicon-v1-lx7-report.md`](lexicon-v1-lx7-report.md). LX7 did not alter the
+lexical dataset, offline pack, CKL records, or source licensing. AC-O2 remains
+BLOCKED until manual screen-reader and 200% zoom acceptance is recorded by the
+project owner. PR #131 remains open for human review and is not merged or
+promoted.
 
 **Exit tests/gates:** all 1.0 acceptance criteria in section 11 pass; full
 mandatory regression including Python, frontend, Firefox/Chrome, WebKit,

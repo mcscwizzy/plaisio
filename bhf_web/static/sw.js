@@ -1,4 +1,4 @@
-const CACHE_VERSION = "v87";
+const CACHE_VERSION = "v88";
 const SHELL_CACHE = `bhf-shell-${CACHE_VERSION}`;
 const STATIC_CACHE = `bhf-static-${CACHE_VERSION}`;
 // Shell-only release. Keep the existing offline API and pack responses.
@@ -18,7 +18,7 @@ const SHELL_ASSETS = [
 const STATIC_ASSETS = [
   // Versioned shell assets. Keep these aligned with templates/index.html,
   // templates/offline.html, the CSS @import list, and the web manifest.
-  "/static/style.css?v=20261227lx6",
+  "/static/style.css?v=20261227lx7",
   "/static/styles/theme.css?v=20261219brand1",
   "/static/styles/layout.css?v=20261219brand1",
   "/static/styles/workspace.css?v=20261227lx6",
@@ -27,7 +27,7 @@ const STATIC_ASSETS = [
   "/static/styles/companion.css?v=20261224phase6f1",
   "/static/styles/discoveries.css?v=20261219brand1",
   "/static/styles/reader.css?v=20261225reader2",
-  "/static/styles/lexicon.css?v=20261227lx6",
+  "/static/styles/lexicon.css?v=20261227lx7",
   "/static/offline/db.js?v=20261227lx6",
   "/static/study-vault.js?v=20261219brand1",
   "/static/api/backend-routing.js?v=20260822a",
@@ -43,7 +43,8 @@ const STATIC_ASSETS = [
   "/static/runtime-config.js?v=phase6d1",
   "/static/github-translation-import.js?v=20261227translations1",
   "/static/lexicon-alignment.js?v=20261227lx4final1",
-  "/static/htmx-lite.js?v=20261227lx6",
+  "/static/lexicon-interlinear.js?v=20261227lx7",
+  "/static/htmx-lite.js?v=20261227lx7",
   "/static/lexicon-workspace.js?v=20261227lx6",
   "/static/lexicon-offline.js?v=20261227lx6",
   "/static/lexicon-offline-pack.js?v=20261227lx6",
@@ -92,6 +93,7 @@ const STATIC_ASSETS = [
   "/static/study-vault.js",
   "/static/github-translation-import.js",
   "/static/lexicon-alignment.js",
+  "/static/lexicon-interlinear.js",
   "/static/htmx-lite.js",
   "/static/lexicon-workspace.js",
   "/static/lexicon-offline.js",

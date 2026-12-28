@@ -73,6 +73,9 @@ def test_webkit_word_study_and_expanded_lexicon_depth_stay_usable_on_mobile(
 
             result = panel.locator("[data-deterministic-study-result]")
             result.wait_for(state="visible")
+            # The selected-word panel renders the verified lexical identity
+            # immediately and hydrates the expanded scholarly detail lazily.
+            result.locator(".word-study-depth").wait_for(state="visible")
             result_text = result.inner_text()
             assert "G3056" in result_text
             assert "λόγος" in result_text

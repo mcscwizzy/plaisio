@@ -1084,7 +1084,11 @@ def test_word_study_choice_updates_and_restores_shared_selection(driver, wait, b
         """
     )
     assert result["ok"], result
-    choice = wait.until(EC.element_to_be_clickable((By.CSS_SELECTOR, "[data-word-study-position]")))
+    choice = wait.until(
+        EC.element_to_be_clickable(
+            (By.CSS_SELECTOR, '[data-testid="word-study-token-choice"]')
+        )
+    )
     choice.click()
     wait.until(lambda _driver: _driver.execute_script(
         "return window.BHFStudySelection.getState().level === 'word';"

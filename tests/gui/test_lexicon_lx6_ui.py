@@ -92,6 +92,11 @@ def test_selenium_offline_lexicon_manager_install_and_remove(driver, wait, base_
             (By.CSS_SELECTOR, "#lexicon-panel [data-deterministic-study-result]")
         )
     )
+    wait.until(
+        EC.presence_of_element_located(
+            (By.CSS_SELECTOR, "#lexicon-panel [data-word-study-selected-detail] .word-study-depth")
+        )
+    )
     assert "G3056" in result.text
     assert "λόγος" in result.text
     depth = result.find_element(By.CSS_SELECTOR, ".word-study-depth")

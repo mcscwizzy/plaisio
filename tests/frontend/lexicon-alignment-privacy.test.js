@@ -49,11 +49,19 @@ test("alignment engine is pure client-side and performs no network or storage I/
   assert.equal(engineSource.includes("translation_text"), false);
 });
 
+function bodyUntilNextFunction(source, startMarker) {
+  const start = source.indexOf(startMarker);
+  assert.ok(start >= 0, `missing marker ${startMarker}`);
+  const rest = source.slice(start + startMarker.length);
+  const next = rest.search(/\n(?:async )?function /);
+  assert.ok(next > 0, `missing next function after ${startMarker}`);
+  return source.slice(start, start + startMarker.length + next);
+}
+
 test("reader alignment fetch uses only reference parameters and never posts selected words", () => {
-  const alignmentBody = functionBody(
+  const alignmentBody = bodyUntilNextFunction(
     htmxSource,
     "async function requestAlignedWordStudy",
-    "async function requestDeterministicStudyAction",
   );
   assert.match(
     alignmentBody,
@@ -71,6 +79,40 @@ test("reader alignment fetch uses only reference parameters and never posts sele
   // Text selection is detected explicitly and preserves verse-click behavior.
   assert.match(htmxSource, /textSelection: true/);
   assert.match(htmxSource, /shouldUseClientWordAlignment\(studyAction, options\)/);
+});
+
+test("LX7 interlinear fetches tokens by reference only and keeps translation text local", () => {
+  const tokenBody = bodyUntilNextFunction(
+    htmxSource,
+    "async function loadInterlinearVerseTokens",
+  );
+  assert.match(
+    tokenBody,
+    /\/api\/lexicon\/verse-tokens\?book=\$\{encodeURIComponent\(book\)\}&chapter=\$\{encodeURIComponent\(chapter\)\}&verse=\$\{encodeURIComponent\(verse\)\}/,
+  );
+  assert.equal(tokenBody.includes("selectedText"), false);
+  assert.equal(tokenBody.includes("selectedWord"), false);
+  assert.equal(tokenBody.includes("translationText"), false);
+  assert.match(tokenBody, /method: "GET"/);
+
+  const detailActionBody = functionBody(
+    htmxSource,
+    "function interlinearDetailAction",
+    "function applyHydratedInterlinearDetail",
+  );
+  assert.match(detailActionBody, /type: "word_study"/);
+  assert.match(detailActionBody, /selectedText: ""/);
+  assert.match(detailActionBody, /originalLanguage: true/);
+  assert.equal(detailActionBody.includes("translationText"), false);
+  // Device-local translation stripping remains applied to the lazy detail request.
+  const hydrateBody = functionBody(
+    htmxSource,
+    "function hydrateInterlinearDetail",
+    "function selectInterlinearToken",
+  );
+  assert.match(hydrateBody, /deterministicStudyPayload\(action\)/);
+  assert.equal(hydrateBody.includes("translationText"), false);
+  assert.equal(htmxSource.includes("Your selected translation text stays on this device and is not sent to the server."), true);
 });
 
 test("translation comparison performs matching in the browser and sends only references to token API", () => {

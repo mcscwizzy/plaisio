@@ -43,9 +43,31 @@ Tokens that are prefixes/particles without a Strong's number are classified
 `source_gap` rows. Word Study reports these statuses instead of inventing an
 entry or Strong's number.
 
-If a selected English word cannot be aligned to one original-language token,
-the UI should present all original words in the verse and let the user choose.
-It should not guess silently.
+## Interactive Interlinear (LX7)
+
+The default Word Study view is a compact interactive interlinear. Original-
+language tokens appear above corresponding English words or phrases using the
+existing verse tokens and LX4 alignment evidence; no per-word cards are shown.
+Two order modes are available: Translation order (the default) and
+Original-language order (canonical source sequence, Hebrew/Aramaic RTL, Greek
+LTR, with supported English renderings). Switching modes preserves token
+identities and alignment data.
+
+Selecting an original-language token opens its lexical details immediately.
+Selecting an English word shows candidates from existing alignment evidence; a
+single candidate is shown as a suggested alignment with a Confirm action, while
+multiple candidates require an explicit chooser confirmation. Nothing is
+silently guessed. Unmatched tokens, including prefixes and particles, remain
+visible in an unmatched section; unresolved, missing/supplied, and edition-gap
+or no-equivalent states keep explicit labels. The detailed original-language
+token list remains available as an optional alternate view.
+
+One selected-word panel updates for the active token and shows form,
+transliteration, Strong's number, concise gloss, plain morphology, and actions
+for the lexical entry and concordance. LX5 expanded definitions, senses,
+contextual evidence, grammar, relations, and source citations stay behind
+progressive disclosures and are not auto-expanded. Opening an entry or
+concordance preserves the selected token, order, and return position.
 
 ## Offline Word Study
 

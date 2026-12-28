@@ -53,6 +53,11 @@ def test_selenium_lexicon_depth_contextual_sense_plain_grammar_and_rtl(
             (By.CSS_SELECTOR, "#lexicon-panel [data-deterministic-study-result]")
         )
     )
+    wait.until(
+        EC.presence_of_element_located(
+            (By.CSS_SELECTOR, "#lexicon-panel [data-word-study-selected-detail] .word-study-depth")
+        )
+    )
     text = result.text
     text_lower = text.lower()
     assert "G3056" in text
