@@ -272,7 +272,7 @@ def test_reader_selection_keeps_ambiguous_john_1_1_candidates_unselected(
 
     # Manual token selection also requires an explicit user click.
     manual = result.locator("[data-alignment-manual-tokens]")
-    manual.locator("summary").click()
+    manual.locator(":scope > summary").click()
     logos_manual_card = manual.locator('[data-alignment-token-strongs="G3056"]').first
     logos_manual_card.locator('xpath=ancestor::li').locator('[data-testid="alignment-manual-token"]').click()
     confirmed = panel.locator('[data-testid="alignment-confirmed"]')

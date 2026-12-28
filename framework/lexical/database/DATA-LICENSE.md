@@ -36,6 +36,9 @@ terms.
 | Strong's Greek Dictionary XML (`strongs`, `greek/StrongsGreekDictionaryXML_1.4/strongsgreek.xml`) | `0acd2f251c2d35ff8db2dece4e0593979d3ac223` | XML prologue: "Public Domain -- Copy Freely"; XML e-text prepared by Ulrik Petersen. The repository has no top-level LICENSE; its `build.pl` GPL 3.0 script is not imported. | Strong's Exhaustive Concordance (1890) by James Strong; XML e-text prepared by Ulrik Petersen (Open Scriptures strongs) |
 | MorphGNT SBLGNT Edition (`morphgnt/sblgnt`) | `aaed91e57c8e4a8dc9a2383e129ca5e75fe6393d` | Morphology/lemmatization CC BY-SA 3.0, https://creativecommons.org/licenses/by-sa/3.0/; SBLGNT text CC BY 4.0 at the official SBLGNT license endpoint, https://creativecommons.org/licenses/by/4.0/ (pinned README points to http://sblgnt.com/license/) | Tauber, J. K., ed. (2017) MorphGNT: SBLGNT Edition, Version 6.12, DOI 10.5281/zenodo.376200; SBLGNT copyright 2010 Society of Biblical Literature and Logos Bible Software |
 | MACULA Greek Linguistic Datasets (`Clear-Bible/macula-greek`, SBLGNT lowfat) | `8423afe47b9e8f24b7772e808af45c7159a6fe7e` | CC BY 4.0, https://creativecommons.org/licenses/by/4.0/ (component notices: Berean public domain, MARBLE permission, Cherith CC BY 4.0, N1904/SBLGNT component references) | MACULA Greek Linguistic Datasets, available at https://github.com/Clear-Bible/macula-greek/ |
+| Open Scriptures BDB / LexicalIndex (`HebrewLexicon`, `BrownDriverBriggs.xml` + `LexicalIndex.xml`) | `21c9add13bc727d3a951361778e97e3ff7afd1ce` | CC BY 4.0, https://creativecommons.org/licenses/by/4.0/; underlying BDB (1906) and Strong's Hebrew dictionary text public domain | Open Scriptures Hebrew Bible Project (BDB and LexicalIndex) |
+| STEPBible TBESG (`STEPBible/STEPBible-Data`) | `5de0a47f35f0fc13dfe1430d104e5db8a4285f9c` | CC BY 4.0, https://creativecommons.org/licenses/by/4.0/; file header permits inclusion and reformatting with changes noted; based on Abbott-Smith | Tyndale House Cambridge and STEPBible.org (TBESG, based on Abbott-Smith) |
+| STEPBible TEHMC/TEGMC (`STEPBible/STEPBible-Data`) | `5de0a47f35f0fc13dfe1430d104e5db8a4285f9c` | CC BY 4.0, https://creativecommons.org/licenses/by/4.0/; file header permits inclusion and reformatting with changes noted | Tyndale House Cambridge and STEPBible.org (TEHMC/TEGMC morphology code expansions) |
 | KJV reference inventory (`bhf_agent/data/kjv_bible.json`) | Repository data file | King James Version public domain; used to enumerate English references for explicit no-equivalent rows | KJV reference inventory public domain |
 
 No SBLGNT text is imported from MACULA. The imported SBLGNT surface text,
@@ -44,6 +47,35 @@ source above. MACULA contributes the `strong` and `lemma` mapping fields and
 surface-form compatibility evidence for each token reference/position; no
 MACULA glosses, senses, semantic domains, or SBLGNT text are imported or
 redistributed.
+
+## LX5 expanded lexical depth and exclusions
+
+LX5 adds expanded dictionary entries, numbered senses, source-cited sense
+references, source word-group root/related-lemma relations, and morphology
+code expansions from the pinned BDB/LexicalIndex and STEPBible TBESG/TEHMC/
+TEGMC sources above. Each row retains source, license, attribution, revision,
+and locator metadata. Source-specific definitions and sense distinctions are
+preserved separately by source; they are not flattened into a single
+definition. Deterministic identifiers and source citations are stored in
+`lexical_expanded_entries`, `lexical_senses`, `lexical_sense_citations`,
+`lexical_relations`, and `lexical_morphology_explanations`.
+
+The following are explicitly excluded and not present in the database:
+
+- STEPBible TBESH definitions, because the file header requires permission
+  from Online Bible for definitions;
+- MACULA Greek MARBLE `@ln`/`@domain` and semantic-domain fields, and MACULA
+  Hebrew/SDBH semantic domains/senses, because these component fields are
+  permission restricted and not cleared;
+- standalone Abbott-Smith/Perseus LSJ/Middle Liddell editions, because no
+  separately cleared and pinned edition is bundled;
+- proprietary dictionaries (BDAG, HALOT, TWOT, NIDNTT).
+
+Consequently `lexical_semantic_domains` has 0 rows. The API, UI, manifest, and
+reports state that no license-cleared semantic-domain dataset is imported and
+do not infer semantic domains from glosses, translations, or heuristics. The
+Excluded and accepted decisions with reasons are recorded in
+`lexical_source_decisions`.
 
 ## LX4 source-rendering sidecar
 
@@ -78,6 +110,11 @@ The adapted dataset:
   separately from resolved dictionary entry lemmas in `dictionary_lemma`;
 * records explicit edition coverage differences such as John 7:53–8:11 and
   absent/equivalent verses without manufacturing missing source tokens;
+* adds LX5 expanded entries, numbered source senses, source-cited contextual
+  sense references, source-recorded root/related-lemma groups, and
+  deterministic morphology code expansions, while preserving source-specific
+  distinctions and per-field provenance;
+* records explicit source decisions for accepted and excluded resources;
 * removes redundant indexes and keeps provenance, source locks, and schema
   metadata aligned.
 

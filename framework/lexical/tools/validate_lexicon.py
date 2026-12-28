@@ -60,6 +60,13 @@ def validate_database(path: str | Path, *, strict: bool = False) -> dict[str, An
             "lexical_metadata",
             "lexical_mapping_classifications",
             "lexical_coverage_gaps",
+            "lexical_expanded_entries",
+            "lexical_senses",
+            "lexical_sense_citations",
+            "lexical_semantic_domains",
+            "lexical_relations",
+            "lexical_morphology_explanations",
+            "lexical_source_decisions",
         }
         missing_tables = required_tables - tables
         if missing_tables:
@@ -122,6 +129,7 @@ def validate_database(path: str | Path, *, strict: bool = False) -> dict[str, An
         coverage_gap_report = _coverage_gap_report(connection)
         classification_report = _classification_report(connection)
         metadata_report = _lexical_metadata_report(connection)
+        depth_report = _depth_report(connection)
         schema_version = int(connection.execute("PRAGMA user_version").fetchone()[0])
         report = {
             "path": str(database_path),
@@ -136,6 +144,7 @@ def validate_database(path: str | Path, *, strict: bool = False) -> dict[str, An
             **verse_map_report,
             **coverage_gap_report,
             **classification_report,
+            **depth_report,
             "lexical_metadata": metadata_report,
         }
         if strict:
@@ -173,6 +182,16 @@ def main(argv: list[str] | None = None) -> int:
         f"{result['resolution_status_counts'].get('resolved', 0)} resolved, "
         f"{result['resolution_status_counts'].get('prefix_or_particle', 0)} prefix_or_particle, "
         f"{result['resolution_status_counts'].get('source_gap', 0)} source_gap"
+    )
+    depth_counts = result.get("depth_table_counts") or {}
+    print(
+        "Lexical depth: "
+        f"{depth_counts.get('lexical_expanded_entries', 0)} expanded entries, "
+        f"{depth_counts.get('lexical_senses', 0)} senses, "
+        f"{depth_counts.get('lexical_sense_citations', 0)} sense citations, "
+        f"{depth_counts.get('lexical_relations', 0)} relations, "
+        f"{depth_counts.get('lexical_semantic_domains', 0)} semantic domains, "
+        f"{depth_counts.get('lexical_morphology_explanations', 0)} morphology explanations"
     )
     return 0
 
@@ -549,6 +568,215 @@ def _lexical_metadata_report(connection: sqlite3.Connection) -> dict[str, str]:
     }
 
 
+DEPTH_DATA_TABLES = (
+    "lexical_expanded_entries",
+    "lexical_senses",
+    "lexical_sense_citations",
+    "lexical_semantic_domains",
+    "lexical_relations",
+    "lexical_morphology_explanations",
+)
+
+PERMISSION_RESTRICTED_SOURCE_MARKERS = (
+    "tbesh",
+    "marble",
+    "macula hebrew",
+    "sdbh",
+)
+
+PROHIBITED_SOURCE_MARKERS = (
+    "bdag",
+    "halot",
+    "twot",
+    "nidntt",
+)
+
+
+def _depth_report(connection: sqlite3.Connection) -> dict[str, Any]:
+    counts = {table: _table_count(connection, table) for table in DEPTH_DATA_TABLES}
+    counts["lexical_source_decisions"] = _table_count(connection, "lexical_source_decisions")
+    provenance_missing = 0
+    missing_revision = 0
+    missing_source_metadata = 0
+    for table in DEPTH_DATA_TABLES:
+        columns = {
+            str(row[1]) for row in connection.execute(f"PRAGMA table_info({table})")
+        }
+        clauses = [
+            "TRIM(COALESCE(source, '')) = ''",
+            "TRIM(COALESCE(license, '')) = ''",
+            "TRIM(COALESCE(attribution, '')) = ''",
+            "source NOT IN (SELECT source FROM lexical_sources)",
+        ]
+        if "source_revision" in columns:
+            clauses.append("TRIM(COALESCE(source_revision, '')) = ''")
+        bad = int(
+            connection.execute(
+                f"SELECT COUNT(*) FROM {table} WHERE " + " OR ".join(clauses)
+            ).fetchone()[0]
+        )
+        provenance_missing += bad
+        if "source_revision" in columns:
+            missing_revision += int(
+                connection.execute(
+                    f"SELECT COUNT(*) FROM {table} "
+                    "WHERE TRIM(COALESCE(source_revision, '')) = ''"
+                ).fetchone()[0]
+            )
+        missing_source_metadata += int(
+            connection.execute(
+                f"SELECT COUNT(*) FROM {table} "
+                "WHERE source NOT IN (SELECT source FROM lexical_sources)"
+            ).fetchone()[0]
+        )
+    senses_missing_definition = int(
+        connection.execute(
+            "SELECT COUNT(*) FROM lexical_senses WHERE TRIM(COALESCE(definition, '')) = ''"
+        ).fetchone()[0]
+    )
+    citations_invalid_reference = int(
+        connection.execute(
+            """
+            SELECT COUNT(*) FROM lexical_sense_citations
+            WHERE TRIM(COALESCE(book, '')) = ''
+               OR TRIM(COALESCE(strongs_number, '')) = ''
+               OR chapter <= 0 OR verse <= 0
+            """
+        ).fetchone()[0]
+    )
+    orphaned_citations = int(
+        connection.execute(
+            """
+            SELECT COUNT(*) FROM lexical_sense_citations AS c
+            LEFT JOIN lexical_senses AS s ON s.id = c.sense_id
+            WHERE s.id IS NULL
+            """
+        ).fetchone()[0]
+    )
+    relations_missing_target = int(
+        connection.execute(
+            """
+            SELECT COUNT(*) FROM lexical_relations
+            WHERE (TRIM(COALESCE(related_lemma, '')) = ''
+                   AND TRIM(COALESCE(related_strongs_number, '')) = ''
+                   AND TRIM(COALESCE(related_source_entry_id, '')) = '')
+               OR TRIM(COALESCE(relation_type, '')) = ''
+            """
+        ).fetchone()[0]
+    )
+    morphology_missing_explanation = int(
+        connection.execute(
+            "SELECT COUNT(*) FROM lexical_morphology_explanations "
+            "WHERE TRIM(COALESCE(source_explanation, '')) = ''"
+        ).fetchone()[0]
+    )
+    accepted_sources = [
+        str(row[0])
+        for row in connection.execute(
+            "SELECT source FROM lexical_source_decisions WHERE decision = 'accepted'"
+        ).fetchall()
+    ]
+    excluded_sources = [
+        str(row[0])
+        for row in connection.execute(
+            "SELECT source FROM lexical_source_decisions WHERE decision = 'excluded'"
+        ).fetchall()
+    ]
+    imported_sources = [
+        str(row[0])
+        for row in connection.execute(
+            "SELECT source FROM lexical_sources ORDER BY source"
+        ).fetchall()
+    ]
+    accepted_markers = " ".join(accepted_sources + imported_sources).lower()
+    prohibited_imported = [
+        marker for marker in PROHIBITED_SOURCE_MARKERS if marker in accepted_markers
+    ]
+    permission_restricted_imported = [
+        marker
+        for marker in PERMISSION_RESTRICTED_SOURCE_MARKERS
+        if marker in accepted_markers
+    ]
+
+    coverage_by_language: dict[str, dict[str, Any]] = {}
+    for row in connection.execute(
+        """
+        SELECT e.language,
+               COUNT(*) AS entries,
+               SUM(CASE WHEN x.strongs_number IS NOT NULL THEN 1 ELSE 0 END) AS entries_with_expanded,
+               COUNT(DISTINCT x.strongs_number) AS distinct_expanded_strongs
+        FROM lexical_entries AS e
+        LEFT JOIN (
+            SELECT DISTINCT language, strongs_number
+            FROM lexical_expanded_entries
+        ) AS x
+          ON x.language = e.language AND x.strongs_number = e.strongs_number
+        GROUP BY e.language
+        ORDER BY e.language
+        """
+    ):
+        total_entries = int(row["entries"] or 0)
+        with_expanded = int(row["entries_with_expanded"] or 0)
+        coverage_by_language[str(row["language"])] = {
+            "entries": total_entries,
+            "entries_with_expanded_data": with_expanded,
+            "entries_without_expanded_data": total_entries - with_expanded,
+            "distinct_expanded_strongs": int(row["distinct_expanded_strongs"] or 0),
+            "expanded_coverage_pct": (
+                round(with_expanded * 100.0 / total_entries, 2) if total_entries else 0.0
+            ),
+        }
+    sources_by_language: list[dict[str, Any]] = []
+    for table in ("lexical_expanded_entries", "lexical_senses", "lexical_sense_citations"):
+        for row in connection.execute(
+            f"SELECT source, language, COUNT(*) AS count FROM {table} "
+            "GROUP BY source, language ORDER BY source, language"
+        ).fetchall():
+            sources_by_language.append(
+                {
+                    "table": table,
+                    "source": row["source"],
+                    "language": row["language"],
+                    "count": int(row["count"] or 0),
+                }
+            )
+    relations_by_type = {
+        str(row["relation_type"]): int(row["count"] or 0)
+        for row in connection.execute(
+            "SELECT relation_type, COUNT(*) AS count FROM lexical_relations "
+            "GROUP BY relation_type ORDER BY relation_type"
+        ).fetchall()
+    }
+    morphology_by_language = {
+        str(row[0]): int(row[1] or 0)
+        for row in connection.execute(
+            "SELECT language, COUNT(*) FROM lexical_morphology_explanations "
+            "GROUP BY language ORDER BY language"
+        ).fetchall()
+    }
+    return {
+        "depth_table_counts": counts,
+        "expanded_entry_coverage_by_language": coverage_by_language,
+        "depth_counts_by_source_language": sources_by_language,
+        "relations_by_type": relations_by_type,
+        "morphology_explanations_by_language": morphology_by_language,
+        "depth_source_decisions": {
+            "accepted": accepted_sources,
+            "excluded": excluded_sources,
+            "total": len(accepted_sources) + len(excluded_sources),
+        },
+        "depth_provenance_incomplete": provenance_missing,
+        "depth_rows_missing_source_metadata": missing_source_metadata,
+        "depth_senses_missing_definition": senses_missing_definition,
+        "depth_citations_invalid_reference": citations_invalid_reference,
+        "depth_orphaned_citations": orphaned_citations,
+        "depth_relations_missing_target": relations_missing_target,
+        "depth_morphology_missing_explanation": morphology_missing_explanation,
+        "prohibited_sources_imported": prohibited_imported,
+        "permission_restricted_sources_imported": permission_restricted_imported,
+    }
+
+
 def _strict_problems(report: dict[str, Any]) -> list[str]:
     checks = (
         ("unresolved_token_strongs", "token Strong's numbers do not resolve"),
@@ -593,6 +821,26 @@ def _strict_problems(report: dict[str, Any]) -> list[str]:
         value = int(report.get(key) or 0)
         if value:
             problems.append(f"{value} {label}")
+    depth_checks = (
+        ("depth_provenance_incomplete", "depth rows have incomplete source provenance"),
+        ("depth_rows_missing_source_metadata", "depth rows reference missing source metadata"),
+        ("depth_senses_missing_definition", "lexical senses have empty definitions"),
+        ("depth_citations_invalid_reference", "sense citations have invalid references"),
+        ("depth_orphaned_citations", "sense citations reference missing senses"),
+        ("depth_relations_missing_target", "lexical relations have missing targets"),
+        ("depth_morphology_missing_explanation", "morphology explanations are empty"),
+    )
+    for key, label in depth_checks:
+        value = int(report.get(key) or 0)
+        if value:
+            problems.append(f"{value} {label}")
+    for key, label in (
+        ("prohibited_sources_imported", "prohibited proprietary sources are imported"),
+        ("permission_restricted_sources_imported", "permission-restricted sources are imported"),
+    ):
+        values = report.get(key) or []
+        if values:
+            problems.append(f"{label}: {', '.join(values)}")
     if int(report.get("schema_version") or 0) < SCHEMA_VERSION:
         problems.append(
             f"schema version {report.get('schema_version')} is older than required {SCHEMA_VERSION}"
@@ -638,6 +886,26 @@ def _strict_problems(report: dict[str, Any]) -> list[str]:
             problems.append("word_forms table is empty")
         if int(report.get("verse_map_rows") or 0) == 0:
             problems.append("verse_map table is empty")
+        if reported_depth := report.get("depth_table_counts") or {}:
+            for table in (
+                "lexical_expanded_entries",
+                "lexical_senses",
+                "lexical_morphology_explanations",
+                "lexical_source_decisions",
+            ):
+                if int(reported_depth.get(table) or 0) == 0:
+                    problems.append(f"{table} table has no imported depth data")
+            decisions = report.get("depth_source_decisions") or {}
+            if not (decisions.get("excluded") or []):
+                problems.append("lexical_source_decisions records no excluded sources")
+            expanded = report.get("expanded_entry_coverage_by_language") or {}
+            for language, stats in expanded.items():
+                if int(stats.get("entries") or 0) > 0 and int(
+                    stats.get("entries_with_expanded_data") or 0
+                ) == 0:
+                    problems.append(
+                        f"{language} entries have no expanded lexical source data"
+                    )
         metadata = report.get("lexical_metadata") or {}
         for key in (
             "dataset_license",

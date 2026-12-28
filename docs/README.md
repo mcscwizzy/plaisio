@@ -107,6 +107,10 @@ PLAISIO, BHF, and CKL.
   client-side alignment engine, verified source-rendering sidecar, reader
   Word Study confirmation flow, Compare Translations token matrix, privacy
   sentinel coverage, verification cases, and known limitations.
+- [LX5 contextual lexical depth report](lexicon-v1-lx5-report.md) —
+  BDB/TBESG expanded definitions, numbered senses, source-cited contextual
+  lookups, plain-language morphology, source audit, coverage, performance, and
+  remaining limitations.
 - [Data retention](bhf-data-retention.md) — what is source data, runtime
   output, and historical evidence.
 

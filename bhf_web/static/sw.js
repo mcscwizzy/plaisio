@@ -1,8 +1,8 @@
-const CACHE_VERSION = "v85";
+const CACHE_VERSION = "v86";
 const SHELL_CACHE = `bhf-shell-${CACHE_VERSION}`;
 const STATIC_CACHE = `bhf-static-${CACHE_VERSION}`;
 // Shell-only release. Keep the existing offline API and pack responses.
-const API_CACHE = "bhf-api-v65";
+const API_CACHE = "bhf-api-v66";
 const ALL_CACHES = [SHELL_CACHE, STATIC_CACHE, API_CACHE];
 const MAX_MAP_API_CACHE_BYTES = 512 * 1024;
 const MAX_MAP_API_CACHE_ENTRIES = 32;
@@ -18,7 +18,7 @@ const SHELL_ASSETS = [
 const STATIC_ASSETS = [
   // Versioned shell assets. Keep these aligned with templates/index.html,
   // templates/offline.html, the CSS @import list, and the web manifest.
-  "/static/style.css?v=20261227lx4final1",
+  "/static/style.css?v=20261227lx5final2",
   "/static/styles/theme.css?v=20261219brand1",
   "/static/styles/layout.css?v=20261219brand1",
   "/static/styles/workspace.css?v=20261227translations1",
@@ -27,7 +27,7 @@ const STATIC_ASSETS = [
   "/static/styles/companion.css?v=20261224phase6f1",
   "/static/styles/discoveries.css?v=20261219brand1",
   "/static/styles/reader.css?v=20261225reader2",
-  "/static/styles/lexicon.css?v=20261227lx4final1",
+  "/static/styles/lexicon.css?v=20261227lx5final2",
   "/static/offline/db.js?v=20261219brand1",
   "/static/study-vault.js?v=20261219brand1",
   "/static/api/backend-routing.js?v=20260822a",
@@ -43,8 +43,8 @@ const STATIC_ASSETS = [
   "/static/runtime-config.js?v=phase6d1",
   "/static/github-translation-import.js?v=20261227translations1",
   "/static/lexicon-alignment.js?v=20261227lx4final1",
-  "/static/htmx-lite.js?v=20261227lx4final1",
-  "/static/lexicon-workspace.js?v=20261226lx3final1",
+  "/static/htmx-lite.js?v=20261227lx5final2",
+  "/static/lexicon-workspace.js?v=20261227lx5final2",
   "/static/study-recommendations.js?v=20261007a",
   "/static/companion-context.js?v=20261218discoveryfix1",
   "/static/companion-context-controller.js?v=20261219research2",

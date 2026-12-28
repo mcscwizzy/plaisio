@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 _VERSE_MAP_TABLE_SQL = """
 CREATE TABLE IF NOT EXISTS verse_map (
@@ -198,6 +198,129 @@ CREATE INDEX IF NOT EXISTS idx_verse_words_language_exact_lemma
     ON verse_words(language, normalized_lemma_exact);
 CREATE INDEX IF NOT EXISTS idx_verse_map_english
     ON verse_map(book, english_chapter, english_verse);
+
+CREATE TABLE IF NOT EXISTS lexical_expanded_entries (
+    id TEXT PRIMARY KEY,
+    language TEXT NOT NULL CHECK (language IN ('hebrew', 'greek', 'aramaic')),
+    strongs_number TEXT NOT NULL,
+    source TEXT NOT NULL,
+    source_entry_id TEXT NOT NULL,
+    source_label TEXT NOT NULL DEFAULT '',
+    lemma TEXT NOT NULL DEFAULT '',
+    transliteration TEXT NOT NULL DEFAULT '',
+    part_of_speech TEXT NOT NULL DEFAULT '',
+    definition TEXT NOT NULL DEFAULT '',
+    short_gloss TEXT NOT NULL DEFAULT '',
+    license TEXT NOT NULL,
+    attribution TEXT NOT NULL,
+    source_revision TEXT NOT NULL,
+    FOREIGN KEY (source) REFERENCES lexical_sources(source)
+);
+
+CREATE TABLE IF NOT EXISTS lexical_senses (
+    id TEXT PRIMARY KEY,
+    expanded_entry_id TEXT NOT NULL,
+    language TEXT NOT NULL CHECK (language IN ('hebrew', 'greek', 'aramaic')),
+    strongs_number TEXT NOT NULL,
+    source TEXT NOT NULL,
+    sense_number TEXT NOT NULL DEFAULT '',
+    label TEXT NOT NULL DEFAULT '',
+    definition TEXT NOT NULL,
+    source_locator TEXT NOT NULL DEFAULT '',
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    license TEXT NOT NULL,
+    attribution TEXT NOT NULL,
+    FOREIGN KEY (expanded_entry_id) REFERENCES lexical_expanded_entries(id) ON DELETE CASCADE,
+    FOREIGN KEY (source) REFERENCES lexical_sources(source)
+);
+
+CREATE TABLE IF NOT EXISTS lexical_sense_citations (
+    id TEXT PRIMARY KEY,
+    sense_id TEXT NOT NULL,
+    expanded_entry_id TEXT NOT NULL,
+    language TEXT NOT NULL CHECK (language IN ('hebrew', 'greek', 'aramaic')),
+    strongs_number TEXT NOT NULL,
+    book TEXT NOT NULL,
+    chapter INTEGER NOT NULL,
+    verse INTEGER NOT NULL,
+    source_reference TEXT NOT NULL DEFAULT '',
+    source TEXT NOT NULL,
+    license TEXT NOT NULL,
+    attribution TEXT NOT NULL,
+    FOREIGN KEY (sense_id) REFERENCES lexical_senses(id) ON DELETE CASCADE,
+    FOREIGN KEY (expanded_entry_id) REFERENCES lexical_expanded_entries(id) ON DELETE CASCADE,
+    FOREIGN KEY (source) REFERENCES lexical_sources(source)
+);
+
+CREATE TABLE IF NOT EXISTS lexical_semantic_domains (
+    id TEXT PRIMARY KEY,
+    expanded_entry_id TEXT,
+    language TEXT NOT NULL CHECK (language IN ('hebrew', 'greek', 'aramaic')),
+    strongs_number TEXT NOT NULL,
+    domain_code TEXT NOT NULL,
+    domain_label TEXT NOT NULL,
+    source TEXT NOT NULL,
+    license TEXT NOT NULL,
+    attribution TEXT NOT NULL,
+    source_revision TEXT NOT NULL,
+    FOREIGN KEY (expanded_entry_id) REFERENCES lexical_expanded_entries(id) ON DELETE CASCADE,
+    FOREIGN KEY (source) REFERENCES lexical_sources(source)
+);
+
+CREATE TABLE IF NOT EXISTS lexical_relations (
+    id TEXT PRIMARY KEY,
+    language TEXT NOT NULL CHECK (language IN ('hebrew', 'greek', 'aramaic')),
+    strongs_number TEXT NOT NULL,
+    related_language TEXT NOT NULL DEFAULT '',
+    related_strongs_number TEXT NOT NULL DEFAULT '',
+    related_lemma TEXT NOT NULL DEFAULT '',
+    related_source_entry_id TEXT NOT NULL DEFAULT '',
+    relation_type TEXT NOT NULL CHECK (relation_type IN ('root', 'related_lemma', 'morphological', 'lexical')),
+    source_entry_id TEXT NOT NULL DEFAULT '',
+    source TEXT NOT NULL,
+    license TEXT NOT NULL,
+    attribution TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    FOREIGN KEY (source) REFERENCES lexical_sources(source)
+);
+
+CREATE TABLE IF NOT EXISTS lexical_morphology_explanations (
+    id TEXT PRIMARY KEY,
+    language TEXT NOT NULL CHECK (language IN ('hebrew', 'greek', 'aramaic')),
+    code TEXT NOT NULL,
+    code_system TEXT NOT NULL,
+    source_explanation TEXT NOT NULL DEFAULT '',
+    example TEXT NOT NULL DEFAULT '',
+    source TEXT NOT NULL,
+    license TEXT NOT NULL,
+    attribution TEXT NOT NULL,
+    UNIQUE (language, code, source),
+    FOREIGN KEY (source) REFERENCES lexical_sources(source)
+);
+
+CREATE TABLE IF NOT EXISTS lexical_source_decisions (
+    source TEXT PRIMARY KEY,
+    upstream_url TEXT NOT NULL,
+    revision TEXT NOT NULL,
+    decision TEXT NOT NULL CHECK (decision IN ('accepted', 'excluded')),
+    license TEXT NOT NULL DEFAULT '',
+    fields_imported TEXT NOT NULL DEFAULT '',
+    fields_excluded TEXT NOT NULL DEFAULT '',
+    reason TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_expanded_entries_language_strongs
+    ON lexical_expanded_entries(language, strongs_number);
+CREATE INDEX IF NOT EXISTS idx_lexical_senses_entry
+    ON lexical_senses(expanded_entry_id, sort_order);
+CREATE INDEX IF NOT EXISTS idx_lexical_sense_citations_lookup
+    ON lexical_sense_citations(language, strongs_number, book, chapter, verse);
+CREATE INDEX IF NOT EXISTS idx_lexical_semantic_domains_lookup
+    ON lexical_semantic_domains(language, strongs_number);
+CREATE INDEX IF NOT EXISTS idx_lexical_relations_lookup
+    ON lexical_relations(language, strongs_number, relation_type);
+CREATE INDEX IF NOT EXISTS idx_lexical_morphology_lookup
+    ON lexical_morphology_explanations(language, code);
 """
 
 # Columns added after earlier schema versions. ``ensure_lexical_schema`` adds

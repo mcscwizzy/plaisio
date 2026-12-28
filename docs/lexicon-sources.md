@@ -2,7 +2,8 @@
 
 BHF only imports lexical data from reproducible local sources whose licenses
 have been inspected. Do not scrape websites, and do not import proprietary
-lexicon text such as BDAG, HALOT, or TWOT definitions.
+lexicon text such as BDAG, HALOT, TWOT, or NIDNTT definitions, or
+permission-restricted STEPBible TBESH/MACULA/MARBLE/SDBH fields.
 
 Raw source checkouts should normally live under:
 
@@ -32,7 +33,29 @@ and copy it to `.bhf/lexicon.sqlite` on first container start.
 | Open Scriptures HebrewLexicon | `https://github.com/openscriptures/HebrewLexicon` | `21c9add13bc727d3a951361778e97e3ff7afd1ce` | Hebrew lemmas, glosses, BDB-linked data where permitted | Source metadata preserved from importer | Preserve upstream attribution | Generated DB only | `python -m framework.lexical.tools.build_lexicon_database --hebrew <xml> --output framework/lexical/database/lexicon.sqlite` |
 | Open Scriptures morphhb | `https://github.com/openscriptures/morphhb` | `3d15126fb1ef74867fc1434be1942e837932691f` | Hebrew surface forms, lemmas, Strong's IDs, morphology, verse positions | CC BY 4.0 | Original work of the Open Scriptures Hebrew Bible available at https://github.com/openscriptures/morphhb | Generated DB only | `python -m framework.lexical.tools.import_verse_tokens --oshb-osis-dir <osis-dir> --database framework/lexical/database/lexicon.sqlite ...` |
 | MorphGNT SBLGNT | `https://github.com/morphgnt/sblgnt` | `aaed91e57c8e4a8dc9a2383e129ca5e75fe6393d` locally imported | Greek surface forms, lemmas, morphology, verse positions | Morphology/lemmatization CC BY-SA 3.0; SBLGNT text CC BY 4.0 | Tauber, J. K., ed. (2017) MorphGNT: SBLGNT Edition | Combined DB/archive under CC BY-SA 4.0 with composite attribution (see `framework/lexical/database/DATA-LICENSE.md`) | `python -m framework.lexical.tools.import_verse_tokens --morphgnt-dir <morphgnt-dir> --database framework/lexical/database/lexicon.sqlite ...` |
-| Abbott-Smith Greek lexicon | To evaluate | Not yet pinned | Greek definitions only if redistribution is permitted | To inspect before import | Preserve upstream attribution | Not bundled yet | Future source parser |
+| Open Scriptures BrownDriverBriggs + LexicalIndex | `https://github.com/openscriptures/HebrewLexicon` | `21c9add13bc727d3a951361778e97e3ff7afd1ce` | Expanded Hebrew/Aramaic definitions, numbered senses, source citations, and source-recorded root/related-lemma word groups | CC BY 4.0; underlying BDB (1906) and Strong's Hebrew text public domain | Open Scriptures Hebrew Bible Project (BDB and LexicalIndex) | CC BY 4.0 attribution required; combined DB/archive under CC BY-SA 4.0 | `python -m framework.lexical.tools.import_lexical_depth --bdb <BrownDriverBriggs.xml> --lexical-index <LexicalIndex.xml> ...` |
+| STEPBible TBESG | `https://github.com/STEPBible/STEPBible-Data` | `5de0a47f35f0fc13dfe1430d104e5db8a4285f9c` | Greek expanded definitions and numbered source senses with explicit citation references | CC BY 4.0; file header permits inclusion and reformatting with changes noted | Tyndale House Cambridge and STEPBible.org (TBESG, based on Abbott-Smith) | CC BY 4.0 attribution required; combined DB/archive under CC BY-SA 4.0 | `python -m framework.lexical.tools.import_lexical_depth --tbesg <TBESG.txt> ...` |
+| STEPBible TEHMC/TEGMC | `https://github.com/STEPBible/STEPBible-Data` | `5de0a47f35f0fc13dfe1430d104e5db8a4285f9c` | Optional exact-code Hebrew/Aramaic/Greek morphology source expansions | CC BY 4.0; file header permits inclusion and reformatting with changes noted | Tyndale House Cambridge and STEPBible.org (TEHMC/TEGMC) | CC BY 4.0 attribution required; combined DB/archive under CC BY-SA 4.0 | `python -m framework.lexical.tools.import_lexical_depth --tehmc <TEHMC.txt> --tegmc <TEGMC.txt> ...` |
+| STEPBible TBESH | `https://github.com/STEPBible/STEPBible-Data` | Not imported | Hebrew expanded definitions | Excluded | n/a | Permission from Online Bible required per file header | Not imported |
+| MACULA Greek MARBLE @ln/@domain and semantic domains | `https://github.com/Clear-Bible/macula-greek` | `8423afe47b9e8f24b7772e808af45c7159a6fe7e` | Semantic domains and semantic-domain-derived senses | Permission-restricted component fields; not cleared | n/a | Excluded | Not imported |
+| MACULA Hebrew / SDBH semantic domains | `https://github.com/Clear-Bible/macula-hebrew` | Not imported | Hebrew/Aramaic semantic domains/senses | Permission-based component fields; not cleared | n/a | Excluded | Not imported |
+| Abbott-Smith standalone editions; Perseus LSJ / Middle Liddell | Various | Not imported | Greek lexicon text | Not separately cleared/pinned | n/a | Excluded; Greek depth uses TBESG's separately licensed Abbott-Smith-derived text | Not imported |
+| Proprietary dictionaries (BDAG, HALOT, TWOT, NIDNTT) | Various | Not imported | Definitions/senses | Proprietary | n/a | Prohibited | Not imported |
+
+## LX5 source audit and exclusions
+
+LX5 accepts the three pinned depth sources above and preserves source-specific
+definitions/senses separately. No semantic-domain dataset is imported:
+`lexical_semantic_domains` has 0 rows, and the API/UI state explicitly that no
+license-cleared semantic-domain source is available rather than inferring
+domains from glosses or translations. `lexical_source_decisions` records 12
+decisions (5 accepted, 7 excluded). Exclusions cover TBESH (permission
+restricted), TAHOT/TAGNT/TVTMS/TFLSJ (unneeded/redundant), MACULA Greek
+MARBLE/MARBLE semantic fields (permission restricted), MACULA Hebrew/SDBH
+(permission restricted), standalone Abbott-Smith/Perseus LSJ/Middle Liddell
+(not separately cleared or pinned), and proprietary dictionaries. Never import
+TBESH or MACULA/MARBLE/SDBH fields without documented permission, and never
+import BDAG, HALOT, TWOT, or NIDNTT.
 
 ## Normalized JSON Import
 

@@ -16,9 +16,16 @@ from typing import Any, Iterable, Mapping
 from framework.canonical_library.lexicon_normalization import (
     normalize_lemma_identity,
     normalize_script_form,
+    normalize_transliteration as normalize_lexical_transliteration,
     transliteration_aliases,
 )
 
+from .depth import (
+    contextual_sense_payload,
+    entry_depth_payload,
+    has_expanded_depth,
+    morphology_payload,
+)
 from .renderings import load_rendering_index, renderings_for_token
 from .repository import LexicalRepository
 
@@ -385,14 +392,18 @@ class LexicalSearchService:
         selected = rows[start : start + page_size]
         results: list[dict[str, Any]] = []
         for entry in selected:
-            results.append(
-                self._public_entry(
-                    entry,
-                    matched_on=matched_on,
-                    matched_forms=matched_forms.get(entry["id"], []),
-                    include_definition=True,
-                )
+            result = self._public_entry(
+                entry,
+                matched_on=matched_on,
+                matched_forms=matched_forms.get(entry["id"], []),
+                include_definition=True,
             )
+            result["expanded_depth_available"] = has_expanded_depth(
+                self.repository.connection,
+                str(entry.get("language") or ""),
+                entry.get("strongs_number"),
+            )
+            results.append(result)
         return {
             "query": query,
             "language": language,
@@ -416,8 +427,38 @@ class LexicalSearchService:
         entry_id: int | None = None,
         language: str | None = None,
         strongs: str | None = None,
+        book: str | None = None,
+        chapter: int | None = None,
+        verse: int | None = None,
     ) -> dict[str, Any]:
         self._ensure_available()
+        reference_book: str | None = None
+        reference_chapter: int | None = None
+        reference_verse: int | None = None
+        if any(value is not None for value in (book, chapter, verse)):
+            if not str(book or "").strip() or chapter is None or verse is None:
+                raise LexicalSearchError(
+                    "Book, chapter, and verse are required together for a contextual sense lookup.",
+                    code="invalid_reference",
+                )
+            reference_book = _normalize_book(str(book))
+            try:
+                reference_chapter = int(chapter)
+                reference_verse = int(verse)
+            except (TypeError, ValueError) as exc:
+                raise LexicalSearchError(
+                    "Chapter and verse must be integers.", code="invalid_reference"
+                ) from exc
+            if (
+                reference_chapter < 1
+                or reference_chapter > _MAX_CHAPTER
+                or reference_verse < 1
+                or reference_verse > _MAX_VERSE
+            ):
+                raise LexicalSearchError(
+                    "Chapter and verse are outside the supported reference range.",
+                    code="invalid_reference",
+                )
         if entry_id is not None:
             try:
                 parsed_entry_id = int(entry_id)
@@ -467,6 +508,23 @@ class LexicalSearchService:
         if not str(entry.get("definition") or "").strip() and not str(entry.get("short_definition") or "").strip():
             missing_fields.append("definition")
         ckl_links = self._ckl_links(entry)
+        depth_payload = entry_depth_payload(
+            self.repository.connection,
+            entry_language,
+            entry.get("strongs_number"),
+            book=reference_book,
+            chapter=reference_chapter,
+            verse=reference_verse,
+        )
+        entry_morphology_explanation = (
+            morphology_payload(
+                self.repository.connection,
+                entry_language,
+                entry.get("morphology"),
+            )
+            if str(entry.get("morphology") or "").strip()
+            else None
+        )
         return {
             "entry": self._public_entry(entry, matched_on="entry", include_definition=True),
             "primary_identity": {
@@ -490,11 +548,13 @@ class LexicalSearchService:
             "grammatical_information": {
                 "part_of_speech": entry.get("part_of_speech") or None,
                 "entry_morphology": entry.get("morphology") or None,
+                "entry_morphology_explanation": entry_morphology_explanation,
                 "note": (
                     "Grammar shown here is the source entry-level data. "
                     "Token-specific morphology is shown with each occurrence and word form."
                 ),
             },
+            "expanded_depth": depth_payload,
             "attested_word_forms": {
                 "items": forms,
                 "total": forms_total,
@@ -645,6 +705,11 @@ class LexicalSearchService:
                 mapping_cache[token_key] = navigation
             occurrence = _occurrence_payload(row)
             occurrence["navigation"] = navigation
+            occurrence["morphology_explanation"] = morphology_payload(
+                self.repository.connection,
+                occurrence.get("language"),
+                occurrence.get("morphology_code"),
+            )
             occurrences.append(occurrence)
         total_pages = max(1, (total + current_page_size - 1) // current_page_size) if total else 0
         return {
@@ -853,6 +918,9 @@ class LexicalSearchService:
             renderings_index = load_rendering_index()
             source_rows: list[dict[str, Any]] = []
             entry_cache: dict[int, dict[str, Any] | None] = {}
+            morphology_cache: dict[tuple[str, str], dict[str, Any]] = {}
+            contextual_cache: dict[tuple[str, str, int, int], dict[str, Any]] = {}
+            depth_available_cache: dict[tuple[str, str], bool] = {}
             for token_chapter, token_verse in token_references:
                 source_rows.extend(
                     self.repository.connection.execute(
@@ -895,6 +963,35 @@ class LexicalSearchService:
                 token_verse_int = int(row["verse"])
                 token_reference = f"{canonical_book} {token_chapter_int}:{token_verse_int}"
                 language = str(row.get("language") or "")
+                morphology_code = str(row.get("morphology_code") or "").strip()
+                morphology_key = (language, morphology_code)
+                morphology_explanation = morphology_cache.get(morphology_key)
+                if morphology_explanation is None:
+                    morphology_explanation = morphology_payload(
+                        self.repository.connection, language, morphology_code
+                    )
+                    morphology_cache[morphology_key] = morphology_explanation
+                context_key = (language, strongs, token_chapter_int, token_verse_int)
+                contextual_sense = contextual_cache.get(context_key)
+                if contextual_sense is None:
+                    contextual_sense = contextual_sense_payload(
+                        self.repository.connection,
+                        language,
+                        strongs or None,
+                        canonical_book,
+                        token_chapter_int,
+                        token_verse_int,
+                        limit=4,
+                        definition_limit=1200,
+                    )
+                    contextual_cache[context_key] = contextual_sense
+                depth_key = (language, strongs)
+                expanded_depth_available = depth_available_cache.get(depth_key)
+                if expanded_depth_available is None:
+                    expanded_depth_available = has_expanded_depth(
+                        self.repository.connection, language, strongs or None
+                    )
+                    depth_available_cache[depth_key] = expanded_depth_available
                 source_name = str(row.get("source") or (entry or {}).get("source") or "")
                 source_meta = self._source_for_name(source_name)
                 entry_payload = None
@@ -929,6 +1026,9 @@ class LexicalSearchService:
                         "strongs_number": strongs or None,
                         "morphology_code": row.get("morphology_code") or None,
                         "morphology": _json_object(row.get("morphology_json")),
+                        "morphology_explanation": morphology_explanation,
+                        "contextual_sense": contextual_sense,
+                        "expanded_depth_available": expanded_depth_available,
                         "resolution_status": row.get("resolution_status") or None,
                         "resolution_reason": row.get("resolution_reason") or None,
                         "source": source_name or None,
@@ -969,11 +1069,20 @@ class LexicalSearchService:
         sources: list[dict[str, Any]] = []
         seen_sources: set[str] = set()
         for token in token_payloads:
-            for source_name in (
+            contextual_items = (token.get("contextual_sense") or {}).get("items") or []
+            morphology_source = (token.get("morphology_explanation") or {}).get("source")
+            source_names: list[Any] = [
                 token.get("source"),
                 (token.get("lexical_entry") or {}).get("source"),
                 token.get("renderings_source"),
-            ):
+                morphology_source,
+            ]
+            source_names.extend(
+                item.get("source")
+                for item in contextual_items
+                if isinstance(item, Mapping)
+            )
+            for source_name in source_names:
                 key = str(source_name or "").strip()
                 if not key or key in seen_sources:
                     continue
@@ -1029,6 +1138,15 @@ class LexicalSearchService:
                     "browser against the selected translation text. Candidate suggestions "
                     "come from verified source renderings, glosses, and morphology; they are "
                     "not verified per-translation token mappings."
+                ),
+                "contextual_sense_note": (
+                    "Contextual senses are included only when an accepted scholarly source "
+                    "cites the token reference for a numbered sense. They are never inferred "
+                    "from English wording or alignment candidates."
+                ),
+                "morphology_note": (
+                    "Plain-language morphology is derived from the deterministic morphology "
+                    "decoder; source code expansions are shown when available."
                 ),
             },
             "sources": sources,
@@ -1257,29 +1375,48 @@ class LexicalSearchService:
         links: list[dict[str, Any]] = []
         target_language = str(entry["language"])
         target_strongs = str(entry["strongs_number"])
+        entry_lemma = str(entry.get("lemma") or "")
+        entry_norm_lemma = str(entry.get("normalized_lemma") or "")
+        entry_norm_exact = str(entry.get("normalized_lemma_exact") or "")
+        entry_translit = str(entry.get("transliteration") or "")
+        entry_norm_translit = str(entry.get("normalized_transliteration") or "")
+        if not entry_norm_translit and entry_translit:
+            entry_norm_translit = normalize_lexical_transliteration(entry_translit)
+        if not entry_norm_exact and entry_lemma:
+            entry_norm_exact = _safe_normalize_lemma_identity(entry_lemma, target_language)
+        field = "greek_words" if target_language == "greek" else "hebrew_words"
         for record in records:
             if not isinstance(record, Mapping):
                 continue
-            field = "greek_words" if target_language == "greek" else "hebrew_words"
             words = record.get(field)
             if not isinstance(words, list):
                 continue
-            for word in words:
-                if not isinstance(word, Mapping):
-                    continue
-                if str(word.get("strongs_number") or "").strip().upper() != target_strongs:
-                    continue
-                links.append(
-                    {
-                        "object_id": record.get("id"),
-                        "title": record.get("title"),
-                        "review_status": record.get("review_status"),
-                        "content_status": record.get("content_status"),
-                        "matched_field": field,
-                        "matched_strongs_number": target_strongs,
-                    }
-                )
-                break
+            match = _match_explicit_ckl_word(
+                words,
+                target_language=target_language,
+                target_strongs=target_strongs,
+                entry_lemma=entry_lemma,
+                entry_norm_lemma=entry_norm_lemma,
+                entry_norm_exact=entry_norm_exact,
+                entry_translit=entry_translit,
+                entry_norm_translit=entry_norm_translit,
+            )
+            if match is None:
+                continue
+            identifier_type, matched_value = match
+            links.append(
+                {
+                    "object_id": record.get("id"),
+                    "title": record.get("title"),
+                    "review_status": record.get("review_status"),
+                    "content_status": record.get("content_status"),
+                    "matched_field": field,
+                    "matched_identifier_type": identifier_type,
+                    "matched_value": matched_value,
+                    "matched_strongs_number": target_strongs,
+                    "explicit_reference_only": True,
+                }
+            )
         return links
 
     def _token_navigation(self, book: str, chapter: int, verse: int) -> dict[str, Any]:
@@ -1619,6 +1756,89 @@ def _safe_normalize_lemma_identity(value: str, language: str) -> str:
         return normalize_lemma_identity(value, language=language)
     except ValueError:
         return ""
+
+
+def _normalize_ckl_strongs(value: object) -> str:
+    match = _STRONGS_INPUT.fullmatch(str(value or ""))
+    if not match:
+        return ""
+    prefix, digits = match.groups()
+    if not prefix:
+        return ""
+    return f"{prefix.upper()}{int(digits)}"
+
+
+def _match_explicit_ckl_word(
+    words: list[Any],
+    *,
+    target_language: str,
+    target_strongs: str,
+    entry_lemma: str,
+    entry_norm_lemma: str,
+    entry_norm_exact: str,
+    entry_translit: str,
+    entry_norm_translit: str,
+) -> tuple[str, str] | None:
+    """Match an explicit lemma or Strong's reference in a CKL word list.
+
+    Only the reviewed ``hebrew_words``/``greek_words`` fields are inspected.
+    Titles, keywords, and generated summaries are never used to infer a link.
+    """
+
+    language = str(target_language or "").strip().lower()
+    for word in words:
+        if isinstance(word, Mapping):
+            candidate_strongs = _normalize_ckl_strongs(word.get("strongs_number"))
+            if candidate_strongs and candidate_strongs == target_strongs:
+                return "strongs_number", candidate_strongs
+            candidates: list[tuple[str, str]] = []
+            for key in ("lemma", "transliteration"):
+                value = str(word.get(key) or "").strip()
+                if value:
+                    candidates.append((key if key == "lemma" else "transliteration", value))
+            raw_lemma = str(word.get("lemma") or "").strip()
+            if raw_lemma and raw_lemma == entry_lemma:
+                return "lemma", raw_lemma
+        else:
+            value = str(word or "").strip()
+            if not value:
+                continue
+            candidates = [
+                ("strongs_number", value),
+                ("lemma", value),
+                ("transliteration", value),
+            ]
+        for kind, value in candidates:
+            if kind == "strongs_number":
+                normalized = _normalize_ckl_strongs(value)
+                if normalized and normalized == target_strongs:
+                    return "strongs_number", normalized
+                continue
+            if kind == "lemma":
+                normalized_script = _safe_normalize_script_form(value, language)
+                normalized_exact = _safe_normalize_lemma_identity(value, language)
+                if value == entry_lemma or (
+                    normalized_script
+                    and normalized_script in {entry_norm_lemma, entry_norm_exact}
+                ) or (
+                    normalized_exact
+                    and normalized_exact in {entry_norm_lemma, entry_norm_exact}
+                ):
+                    return "lemma", value
+                continue
+            # Transliteration matching uses the canonical normalized forms and
+            # known aliases; English translation wording is never considered.
+            if not entry_norm_translit:
+                continue
+            normalized = normalize_lexical_transliteration(value)
+            aliases = {
+                normalize_lexical_transliteration(alias)
+                for alias in transliteration_aliases(value, language=language)
+            }
+            aliases.add(normalized)
+            if entry_norm_translit in aliases or normalized == entry_norm_translit:
+                return "transliteration", value
+    return None
 
 
 def _default_ckl_word_studies() -> list[dict[str, Any]]:

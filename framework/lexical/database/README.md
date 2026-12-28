@@ -12,12 +12,16 @@ framework/lexical/database/lexicon.sqlite.gz
 ```
 
 The compressed archive is tracked in Git and included by package data
-(`database/*.sqlite.gz`). It contains a schema version 4 SQLite database built
-from pinned, inspected Open Scriptures, MorphGNT, MACULA Greek, and KJV
-inventory sources as described in [`docs/compile-lexicon.md`](../../../docs/compile-lexicon.md).
+(`database/*.sqlite.gz`). It contains a schema version 5 SQLite database built
+from pinned, inspected Open Scriptures (including BDB/LexicalIndex), MorphGNT,
+MACULA Greek mapping, STEPBible TBESG/TEHMC/TEGMC, and KJV inventory sources as
+described in [`docs/compile-lexicon.md`](../../../docs/compile-lexicon.md).
 It includes Hebrew, Aramaic, and Greek dictionary entries, verse tokens, word
 forms, full KJV/English verse mapping coverage, Greek lemma-compatibility
-classifications, explicit coverage gaps, and source provenance rows.
+classifications, explicit coverage gaps, depth tables (14,947 expanded entries, 27,170 senses, 54,442 sense citations,
+23,934 root/related-lemma relations, 2,385 morphology expansions, and 0
+semantic-domain rows with the explicit exclusion notice), source decisions,
+and source provenance rows.
 
 Reproducible archive metadata is recorded in [lexicon.manifest.json](lexicon.manifest.json),
 including archive and expanded SHA-256 values, byte sizes, row counts,
@@ -47,8 +51,8 @@ substituting LLM guesses.
 
 Rebuild from pinned source checkouts using the flow and commands in
 [`docs/compile-lexicon.md`](../../../docs/compile-lexicon.md), including
-`import_greek_strongs --greek-dictionary`, exhaustive verse mapping, and
-`build_word_forms`. Validate strictly, run the smoke test, then replace the
+`import_greek_strongs --greek-dictionary`, exhaustive verse mapping,
+`build_word_forms`, and `import_lexical_depth`. Validate strictly, run the smoke test, then replace the
 packaged archive with a deterministic archive:
 
 ```bash
@@ -63,4 +67,7 @@ plus archive and expanded hashes. Commit `DATA-LICENSE.md` and the license,
 attribution, and change notices with the archive.
 
 Validate the materialized database strictly and run the smoke test before
-committing a replacement archive.
+committing a replacement archive. The archive and expanded database are large
+artifacts; do not commit an archive whose manifest logical hash differs from
+the stamped database or whose absence removes the explicit Strong's-gloss-only,
+morphology, contextual-citation, and source-attribution provenance.

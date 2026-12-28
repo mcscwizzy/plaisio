@@ -3441,12 +3441,34 @@ function openLexiconWorkspace() {
   return true;
 }
 
-async function openLexicalEntry(language = "", strongs = "", entryId = "") {
+function lexiconReferenceDataAttributes(parts = {}) {
+  const book = String(parts.book || "").trim();
+  const chapter = String(parts.chapter || "").trim();
+  const verse = String(parts.verse || "").trim();
+  if (!book || !chapter || !verse) return "";
+  return ` data-lexicon-book="${escapeHtml(book)}" data-lexicon-chapter="${escapeHtml(chapter)}" data-lexicon-verse="${escapeHtml(verse)}"`;
+}
+
+function wordStudyReferenceParts(reference) {
+  const match = String(reference || "").trim().match(/^(.+?)\s+(\d+):(\d+)$/);
+  if (!match) return null;
+  return {book: match[1].trim(), chapter: match[2], verse: match[3]};
+}
+
+async function openLexicalEntry(language = "", strongs = "", entryId = "", reference = null) {
   openLexiconWorkspace();
   const workspace = window.BHFLexiconWorkspace;
   if (!workspace || typeof workspace.openEntry !== "function") return false;
+  const referenceParts = reference && typeof reference === "object" ? reference : {};
   await workspace.openEntry(
-    {entryId: entryId || "", language: language || "", strongs: strongs || ""},
+    {
+      entryId: entryId || "",
+      language: language || "",
+      strongs: strongs || "",
+      book: referenceParts.book || "",
+      chapter: referenceParts.chapter || "",
+      verse: referenceParts.verse || "",
+    },
     {focusHeading: true},
   );
   return true;
@@ -6962,6 +6984,17 @@ function renderAlignmentTokenCard(token, options = {}) {
   const morph = options.morphology || alignmentTokenMorphology(token);
   const definition = alignmentTokenDefinition(token);
   const strongs = token?.strongs_number || "";
+  const plainMorphology = token?.morphology_explanation?.plain_language || "";
+  const contextual = token?.contextual_sense || {};
+  const contextualItems = Array.isArray(contextual.items) ? contextual.items : [];
+  const contextualHtml = contextualItems.length
+    ? `<details class="alignment-token-contextual" data-alignment-token-contextual data-contextual-status="${escapeHtml(contextual.status || "")}">
+        <summary>${contextual.status === "multiple_attested" ? "Multiple source-cited senses for this verse" : "Source-cited contextual sense"}</summary>
+        ${contextual.uncertainty_note ? `<p class="alignment-token-uncertainty" role="note">${escapeHtml(contextual.uncertainty_note)}</p>` : ""}
+        <ul>${contextualItems.map((item) => `<li><strong>${escapeHtml(item.source_label || item.source || "Source")}${item.sense_number ? ` · sense ${escapeHtml(item.sense_number)}` : ""}</strong><span>${escapeHtml(item.definition || "")}</span></li>`).join("")}</ul>
+        <p class="alignment-token-contextual-note">${escapeHtml(contextual.note || "Contextual senses require an explicit scholarly source citation.")}</p>
+      </details>`
+    : "";
   const meta = [
     `${alignmentTokenLanguageLabel(token)} token ${token?.position || ""}`.trim(),
     strongs ? `Strong's ${strongs}` : (token?.resolution_status ? String(token.resolution_status).replaceAll("_", " ") : ""),
@@ -6976,6 +7009,8 @@ function renderAlignmentTokenCard(token, options = {}) {
       </div>
       <p class="alignment-token-meta">${escapeHtml(meta)}</p>
       ${morph ? `<p class="alignment-token-morphology">${escapeHtml(morph)}</p>` : ""}
+      ${plainMorphology ? `<p class="alignment-token-morphology-plain">${escapeHtml(plainMorphology)}</p>` : ""}
+      ${contextualHtml}
       ${definition ? `<p class="alignment-token-definition">${escapeHtml(definition)}</p>` : ""}
       ${options.extraHtml || ""}
     </div>
@@ -7143,7 +7178,7 @@ function renderAlignmentConfirmation(panel, payload, selection, tokens, evidence
     if (!strongs || !language) return "";
     const entryId = token.lexical_entry?.source_entry_id || token.lexical_entry?.id || "";
     return `<div class="alignment-confirmed-actions">
-      <button type="button" class="secondary" data-open-lexical-entry data-lexicon-language="${escapeHtml(language)}" data-lexicon-strongs="${escapeHtml(strongs)}" data-lexicon-entry-id="${escapeHtml(entryId)}" data-testid="alignment-open-entry">Open lexical entry (${escapeHtml(strongs)})</button>
+      <button type="button" class="secondary" data-open-lexical-entry data-lexicon-language="${escapeHtml(language)}" data-lexicon-strongs="${escapeHtml(strongs)}" data-lexicon-entry-id="${escapeHtml(entryId)}"${lexiconReferenceDataAttributes({book: token?.token_book || token?.book, chapter: token?.token_chapter || token?.chapter, verse: token?.token_verse || token?.verse})} data-testid="alignment-open-entry">Open lexical entry (${escapeHtml(strongs)})</button>
       <button type="button" class="secondary" data-open-lexicon-concordance data-lexicon-language="${escapeHtml(language)}" data-lexicon-strongs="${escapeHtml(strongs)}" data-testid="alignment-open-concordance">View concordance (${escapeHtml(strongs)})</button>
     </div>`;
   }).join("");
@@ -7709,6 +7744,140 @@ function renderWordStudyResult(result, options = {}) {
   `;
 }
 
+function renderWordStudyContextual(contextual) {
+  if (!contextual || typeof contextual !== "object") return "";
+  const status = String(contextual.status || "");
+  const reference = contextual.reference && contextual.reference.reference
+    ? contextual.reference.reference
+    : "";
+  const items = Array.isArray(contextual.items) ? contextual.items : [];
+  if (!items.length) {
+    return `
+      <section class="word-study-contextual" data-testid="word-study-contextual-sense" data-contextual-status="${escapeHtml(status || "not_attested")}">
+        <h3>Contextual sense${reference ? ` for ${escapeHtml(reference)}` : ""}</h3>
+        <p class="word-study-contextual-empty" role="status">No accepted scholarly source in the imported dataset cites this reference for a specific sense. No contextual sense is asserted; this does not mean the word has no meaning here.</p>
+        <p class="word-study-order-note">${escapeHtml(contextual.note || "Contextual senses require an explicit scholarly source citation; they are never inferred from English wording or alignment candidates.")}</p>
+      </section>
+    `;
+  }
+  const kicker = status === "multiple_attested"
+    ? "Multiple source-cited senses are possible for this reference"
+    : "Source-attested contextual sense";
+  return `
+    <section class="word-study-contextual" data-testid="word-study-contextual-sense" data-contextual-status="${escapeHtml(status)}">
+      <h3>Contextual sense${reference ? ` for ${escapeHtml(reference)}` : ""}</h3>
+      <p class="word-study-contextual-kicker">${escapeHtml(kicker)}</p>
+      ${contextual.uncertainty_note ? `<p class="word-study-uncertainty" role="note" data-word-study-contextual-uncertainty>${escapeHtml(contextual.uncertainty_note)}</p>` : ""}
+      <ul class="word-study-contextual-list">
+        ${items.map((item) => `<li data-contextual-sense-source="${escapeHtml(item.source || "")}" data-contextual-sense-id="${escapeHtml(item.sense_id || "")}">
+          <div><span class="lexicon-chip">${escapeHtml(item.source_label || item.source || "Scholarly source")}</span>${item.sense_number ? ` <span class="word-study-sense-number">Sense ${escapeHtml(item.sense_number)}</span>` : ""}${item.label ? ` <span class="word-study-sense-label">${escapeHtml(item.label)}</span>` : ""}</div>
+          <p>${escapeHtml(item.definition || "")}</p>
+          <p class="word-study-contextual-citation">Source citation${reference ? ` for ${escapeHtml(reference)}` : ""}${item.source_reference ? ` (${escapeHtml(item.source_reference)})` : ""}.</p>
+        </li>`).join("")}
+      </ul>
+      <p class="word-study-order-note">${escapeHtml(contextual.note || "Contextual senses require an explicit scholarly source citation; they are never inferred from English wording or alignment candidates.")}</p>
+    </section>
+  `;
+}
+
+function renderWordStudyGrammar(study) {
+  const explanation = study.morphology_explanation && typeof study.morphology_explanation === "object"
+    ? study.morphology_explanation
+    : {};
+  const plain = String(explanation.plain_language || "").trim();
+  const code = String(explanation.code || study.morphology_code || "").trim();
+  if (!plain && !code) return "";
+  const detailRows = Array.isArray(explanation.details) ? explanation.details : [];
+  const scholarly = explanation.scholarly_terms && typeof explanation.scholarly_terms === "object"
+    ? explanation.scholarly_terms
+    : {};
+  return `
+    <section class="word-study-grammar" data-testid="word-study-grammar" data-word-study-grammar>
+      <h3>Grammar in plain language</h3>
+      ${plain ? `<p class="word-study-grammar-plain">${escapeHtml(plain)}</p>` : `<p class="word-study-grammar-plain">Morphology code ${escapeHtml(code)}.</p>`}
+      ${detailRows.length ? `<dl class="word-study-grammar-details">${detailRows.map((row) => `<div><dt>${escapeHtml(row.label || "")}</dt><dd>${escapeHtml(row.value || "")}</dd></div>`).join("")}</dl>` : ""}
+      <details class="word-study-grammar-advanced">
+        <summary>Morphology details and source expansion</summary>
+        ${code ? `<p><strong>Original morphology code:</strong> <span class="lexicon-morph-code">${escapeHtml(code)}</span></p>` : ""}
+        ${Object.keys(scholarly).length ? `<p><strong>Scholarly terms:</strong> ${escapeHtml(Object.entries(scholarly).map(([key, value]) => `${key.replaceAll("_", " ")}: ${value}`).join(" · "))}</p>` : ""}
+        ${explanation.source_explanation ? `<p><strong>Source expansion:</strong> ${escapeHtml(explanation.source_explanation)}</p>` : ""}
+        ${explanation.source ? `<p class="word-study-order-note">${escapeHtml(explanation.source)}${explanation.license ? ` · ${escapeHtml(explanation.license)}` : ""}${explanation.attribution ? ` · ${escapeHtml(explanation.attribution)}` : ""}${explanation.source_revision ? ` · Revision ${escapeHtml(explanation.source_revision)}` : ""}</p>` : ""}
+      </details>
+    </section>
+  `;
+}
+
+function renderWordStudyExpandedDepth(study) {
+  const depth = study.expanded_depth && typeof study.expanded_depth === "object"
+    ? study.expanded_depth
+    : {};
+  const language = String(study.language || "").toLowerCase();
+  if (!depth.status) return "";
+  if (depth.status === "strongs_gloss_only") {
+    return `
+      <section class="word-study-depth word-study-strongs-only" data-depth-status="strongs_gloss_only">
+        <h3>Expanded lexical data</h3>
+        <p class="word-study-order-note"><strong>Strong's gloss only.</strong> ${escapeHtml(depth.notice || "No expanded source senses are available for this entry.")}</p>
+      </section>
+    `;
+  }
+  const entries = Array.isArray(depth.expanded_entries) ? depth.expanded_entries : [];
+  const semanticDomains = depth.semantic_domains || {};
+  const domainItems = Array.isArray(semanticDomains.items) ? semanticDomains.items : [];
+  const relations = depth.relations || {};
+  const relationItems = Array.isArray(relations.items) ? relations.items : [];
+  const groups = relations.groups || {};
+  const rootItems = Array.isArray(groups.root) ? groups.root : [];
+  const relatedItems = Array.isArray(groups.related_lemma) ? groups.related_lemma : [];
+  const otherItems = Array.isArray(groups.other) ? groups.other : [];
+  const sources = Array.isArray(depth.sources) ? depth.sources : [];
+  const totalSenses = entries.reduce((sum, entry) => sum + Number(entry.senses_total || 0), 0);
+  const sourceBlocks = entries.map((entry) => {
+    const senses = Array.isArray(entry.senses) ? entry.senses : [];
+    return `
+      <article class="word-study-depth-source" data-depth-source="${escapeHtml(entry.source || "")}" data-expanded-entry-id="${escapeHtml(entry.id || "")}">
+        <h4>${escapeHtml(entry.source_label || entry.source || "Scholarly source")}${entry.short_gloss ? ` <span class="word-study-depth-gloss">${escapeHtml(entry.short_gloss)}</span>` : ""}</h4>
+        <p class="word-study-order-note">${escapeHtml([entry.lemma, entry.transliteration, entry.part_of_speech].filter(Boolean).join(" · "))}${entry.source_entry_id ? ` · Source identifier ${escapeHtml(entry.source_entry_id)}` : ""}</p>
+        ${entry.definition ? (senses.length
+          ? `<details class="word-study-depth-definition"><summary>Full source entry definition</summary><p>${escapeHtml(entry.definition)}</p></details>`
+          : `<p>${escapeHtml(entry.definition)}</p>`) : ""}
+        ${senses.length ? `<ol class="word-study-depth-senses">${senses.map((sense) => `<li data-sense-id="${escapeHtml(sense.id || "")}">${sense.sense_number ? `<strong>${escapeHtml(sense.sense_number)}</strong> ` : ""}${sense.label ? `<em>${escapeHtml(sense.label)}</em> ` : ""}<span>${escapeHtml(sense.definition || "")}</span></li>`).join("")}</ol>` : ""}
+        ${entry.senses_truncated ? `<p class="word-study-order-note">Showing ${senses.length} of ${Number(entry.senses_total || senses.length)} senses from this source.</p>` : ""}
+      </article>
+    `;
+  }).join("");
+  const relationList = (items) => `<ul class="word-study-depth-relations">${items.map((item) => `<li data-relation-type="${escapeHtml(item.relation_type || "")}"><span${wordStudyLanguageAttributes(item.related_language || language)}>${escapeHtml(item.related_lemma || item.related_source_entry_id || "")}</span>${item.related_strongs_number ? ` <span class="lexicon-chip">${escapeHtml(item.related_strongs_number)}</span>` : ""}${item.related_source_entry_id ? ` <span class="word-study-order-note">Source index ${escapeHtml(item.related_source_entry_id)}</span>` : ""}</li>`).join("")}</ul>`;
+  const relationGroups = [
+    rootItems.length ? `<h4>Root links</h4>${relationList(rootItems)}` : "",
+    relatedItems.length ? `<h4>Related lemmas</h4>${relationList(relatedItems)}` : "",
+    otherItems.length ? `<h4>Other lexical relationships</h4>${relationList(otherItems)}` : "",
+  ].filter(Boolean).join("");
+  return `
+    <section class="word-study-depth" data-depth-status="${escapeHtml(depth.status || "")}">
+      <h3>Expanded lexical data</h3>
+      <p class="word-study-order-note">${escapeHtml(depth.notice || "")}</p>
+      <details class="word-study-depth-disclosure" data-depth-section="expanded-senses">
+        <summary>Expanded lexical senses and definitions (${totalSenses} sense${totalSenses === 1 ? "" : "s"} · ${entries.length} source entr${entries.length === 1 ? "y" : "ies"})</summary>
+        ${sourceBlocks}
+      </details>
+      <details class="word-study-depth-disclosure" data-depth-section="semantic-domains">
+        <summary>Semantic domains ${domainItems.length ? `(${domainItems.length} recorded)` : "(not imported)"}</summary>
+        <p class="word-study-order-note">${escapeHtml(semanticDomains.note || "")}</p>
+        ${domainItems.length ? `<ul>${domainItems.map((item) => `<li><strong>${escapeHtml(item.domain_code || "")}</strong> ${escapeHtml(item.domain_label || "")} <span class="lexicon-chip">${escapeHtml(item.source || "")}</span></li>`).join("")}</ul>` : ""}
+      </details>
+      <details class="word-study-depth-disclosure" data-depth-section="relations">
+        <summary>Root and related-word relationships (${Number(relations.total || relationItems.length)} recorded)</summary>
+        <p class="word-study-order-note" data-root-guardrail>${escapeHtml(relations.note || "")}</p>
+        ${relationGroups || `<p class="word-study-order-note">No source-recorded root or related-lemma links are available for this entry.</p>`}
+      </details>
+      ${sources.length ? `<details class="word-study-depth-disclosure" data-depth-section="depth-provenance">
+        <summary>Expanded source attribution and licenses</summary>
+        <ul>${sources.map((item) => { const p = item.provenance || {}; return `<li><strong>${escapeHtml(item.source_label || item.source || "Source")}</strong>: ${escapeHtml(p.attribution || "Attribution not recorded.")} · ${escapeHtml(p.license || "")}${p.revision ? ` · Pinned revision ${escapeHtml(p.revision)}` : ""}</li>`; }).join("")}</ul>
+      </details>` : ""}
+    </section>
+  `;
+}
+
 function renderWordStudyComplete(study) {
   const language = String(study.language || "").toLowerCase();
   const languageLabel = wordStudyLanguageLabel(language);
@@ -7738,9 +7907,11 @@ function renderWordStudyComplete(study) {
   const strongs = study.strongs_number || primaryEntry.strongs_number || "";
   const entryLanguage = primaryEntry.language || language;
   const entryId = primaryEntry.source_entry_id || primaryEntry.id || "";
+  const studyReferenceParts = wordStudyReferenceParts(study.reference);
+  const referenceAttrs = studyReferenceParts ? lexiconReferenceDataAttributes(studyReferenceParts) : "";
   const entryActions = strongs && entryLanguage
     ? `<div class="word-study-entry-actions">
-        <button type="button" class="secondary" data-open-lexical-entry data-lexicon-language="${escapeHtml(entryLanguage)}" data-lexicon-strongs="${escapeHtml(strongs)}" data-lexicon-entry-id="${escapeHtml(entryId)}" data-testid="word-study-open-entry">Open lexical entry</button>
+        <button type="button" class="secondary" data-open-lexical-entry data-lexicon-language="${escapeHtml(entryLanguage)}" data-lexicon-strongs="${escapeHtml(strongs)}" data-lexicon-entry-id="${escapeHtml(entryId)}"${referenceAttrs} data-testid="word-study-open-entry">Open lexical entry</button>
         <button type="button" class="secondary" data-open-lexicon-concordance data-lexicon-language="${escapeHtml(entryLanguage)}" data-lexicon-strongs="${escapeHtml(strongs)}" data-testid="word-study-open-concordance">View concordance</button>
       </div>`
     : "";
@@ -7761,8 +7932,11 @@ function renderWordStudyComplete(study) {
       </div>
       ${entryActions}
       ${entryDefinition ? `<section class="word-study-definition"><h3>Source Definition</h3><p>${escapeHtml(entryDefinition)}</p></section>` : ""}
-      ${range.length ? `<section><h3>Meaning Range</h3><ul>${range.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul></section>` : ""}
-      ${context.length ? `<section><h3>Contextual Information</h3><ul>${context.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul></section>` : ""}
+      ${renderWordStudyContextual(study.contextual_sense || (study.expanded_depth && study.expanded_depth.contextual_sense))}
+      ${renderWordStudyGrammar(study)}
+      ${renderWordStudyExpandedDepth(study)}
+      ${range.length ? `<section class="word-study-range"><h3>General lexical range (Strong's glosses)</h3><ul>${range.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul></section>` : ""}
+      ${context.length ? `<section><h3>Study Notes</h3><ul>${context.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul></section>` : ""}
       ${sources.length ? `<section><h3>Sources</h3><ul>${sources.map((source) => `<li>${escapeHtml(wordStudySourceLabel(source))}</li>`).join("")}</ul></section>` : ""}
     </section>
     ${renderWordStudyScholar(study)}
@@ -7832,6 +8006,12 @@ function renderWordStudyAmbiguity(study) {
             const statusLabel = wordStudyResolutionStatusLabel(word);
             const isSourceGap = String(word.resolution_status || "").toLowerCase() === "source_gap";
             const strongs = isSourceGap ? "" : String(word.strongs_number || "");
+            const plainMorphology = word.morphology_explanation && word.morphology_explanation.plain_language
+              ? String(word.morphology_explanation.plain_language).trim()
+              : "";
+            const tokenContext = word.contextual_sense || {};
+            const tokenContextStatus = String(tokenContext.status || "");
+            const hasContextualSense = tokenContextStatus === "attested" || tokenContextStatus === "multiple_attested";
             const tokenReference = word.book && word.chapter && word.verse
               ? `${word.book} ${word.chapter}:${word.verse}`
               : "";
@@ -7848,7 +8028,7 @@ function renderWordStudyAmbiguity(study) {
               : conciseDefinition;
             const actions = strongs && language
               ? `<div class="word-study-token-actions">
-                  <button type="button" class="secondary" data-open-lexical-entry data-lexicon-language="${escapeHtml(language)}" data-lexicon-strongs="${escapeHtml(strongs)}" data-testid="word-study-token-open-entry">Open lexical entry</button>
+                  <button type="button" class="secondary" data-open-lexical-entry data-lexicon-language="${escapeHtml(language)}" data-lexicon-strongs="${escapeHtml(strongs)}"${lexiconReferenceDataAttributes({book: word.book, chapter: word.chapter, verse: word.verse})} data-testid="word-study-token-open-entry">Open lexical entry</button>
                   <button type="button" class="secondary" data-open-lexicon-concordance data-lexicon-language="${escapeHtml(language)}" data-lexicon-strongs="${escapeHtml(strongs)}" data-testid="word-study-token-open-concordance">Concordance</button>
                 </div>`
               : "";
@@ -7858,6 +8038,8 @@ function renderWordStudyAmbiguity(study) {
               <strong class="word-study-source-word"${wordStudyLanguageAttributes(language)}>${escapeHtml(word.surface_form || word.lemma || "word")}</strong>
               ${meta ? `<span class="word-study-token-meta">${escapeHtml(meta)}</span>` : ""}
               ${morphology ? `<span class="word-study-token-morphology">${escapeHtml(morphology)}</span>` : ""}
+              ${plainMorphology && plainMorphology !== morphology ? `<span class="word-study-token-morphology-plain">${escapeHtml(plainMorphology)}</span>` : ""}
+              ${hasContextualSense ? `<span class="word-study-token-contextual" data-contextual-status="${escapeHtml(tokenContextStatus)}">${tokenContextStatus === "multiple_attested" ? "Multiple source-cited senses for this verse" : "Source-cited contextual sense available"}</span>` : ""}
               ${clippedDefinition ? `<span class="word-study-token-gloss">${escapeHtml(clippedDefinition)}</span>` : ""}
               <span class="word-study-token-status" data-resolution-status="${escapeHtml(word.resolution_status || "")}">${escapeHtml(statusLabel)}</span>
             </button>
@@ -7930,11 +8112,12 @@ function renderWordStudyScholar(study) {
     <details class="word-study-scholar">
       <summary>Scholar View</summary>
       ${morphologyRows.length ? `<section><h3>Full Morphology</h3>${renderKeyValueTable(morphologyRows)}</section>` : ""}
+      ${study.morphology_explanation && study.morphology_explanation.source_explanation ? `<section><h3>Morphology Source Expansion</h3><p>${escapeHtml(study.morphology_explanation.source_explanation)}</p><p class="word-study-order-note">${escapeHtml([study.morphology_explanation.source, study.morphology_explanation.license, study.morphology_explanation.attribution, study.morphology_explanation.source_revision].filter(Boolean).join(" · "))}</p></section>` : ""}
+      ${Array.isArray(study.guardrails) && study.guardrails.length ? `<section><h3>Safeguards</h3><ul>${study.guardrails.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul></section>` : ""}
       ${senses.length ? `<section><h3>Lexical Senses</h3><ul>${senses.map((sense) => `<li>${escapeHtml(wordStudySenseLabel(sense))}</li>`).join("")}</ul></section>` : ""}
       ${entries.length ? `<section><h3>Source Identifiers</h3><ul>${entries.map((entry) => `<li>${escapeHtml([entry.source, entry.source_entry_id, entry.license].filter(Boolean).join(" - "))}</li>`).join("")}</ul></section>` : ""}
       ${occurrences.length ? `<section><h3>Occurrence List</h3><ul>${occurrences.map((word) => `<li>${escapeHtml(wordStudyOccurrenceLabel(word))}</li>`).join("")}</ul></section>` : ""}
       ${sources.length ? `<section><h3>Dataset Information</h3><ul>${sources.map((source) => `<li>${escapeHtml(wordStudyDatasetLabel(source))}</li>`).join("")}</ul></section>` : ""}
-      ${(study.guardrails || []).length ? `<section><h3>Safeguards</h3><ul>${study.guardrails.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul></section>` : ""}
     </details>
   `;
 }
@@ -8061,6 +8244,13 @@ function wireDeterministicStudyControls(answerPanel, result, studyAction) {
           button.dataset.lexiconLanguage || "",
           button.dataset.lexiconStrongs || "",
           button.dataset.lexiconEntryId || "",
+          button.dataset.lexiconBook
+            ? {
+                book: button.dataset.lexiconBook,
+                chapter: button.dataset.lexiconChapter || "",
+                verse: button.dataset.lexiconVerse || "",
+              }
+            : null,
         );
       });
     });

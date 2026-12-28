@@ -40,6 +40,14 @@ class LexiconRepository:
         self._legacy = _has_legacy_word_tables(self.path)
         self._legacy_connection: sqlite3.Connection | None = None
 
+    @property
+    def connection(self) -> sqlite3.Connection:
+        """Expose the active read-only connection for bounded depth lookups."""
+
+        if self._legacy:
+            return self._legacy_connection_or_raise()
+        return self._backend.connection
+
     def close(self) -> None:
         self._backend.close()
         if self._legacy_connection is not None:

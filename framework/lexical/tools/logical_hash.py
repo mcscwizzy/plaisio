@@ -63,6 +63,41 @@ LOGICAL_TABLES: tuple[tuple[str, tuple[str, ...], tuple[str, ...]], ...] = (
         (),
         ("book", "chapter", "verse", "language", "source"),
     ),
+    (
+        "lexical_expanded_entries",
+        (),
+        ("id",),
+    ),
+    (
+        "lexical_senses",
+        (),
+        ("id",),
+    ),
+    (
+        "lexical_sense_citations",
+        (),
+        ("id",),
+    ),
+    (
+        "lexical_semantic_domains",
+        (),
+        ("id",),
+    ),
+    (
+        "lexical_relations",
+        (),
+        ("id",),
+    ),
+    (
+        "lexical_morphology_explanations",
+        (),
+        ("id",),
+    ),
+    (
+        "lexical_source_decisions",
+        (),
+        ("source",),
+    ),
 )
 
 VOLATILE_COLUMNS = {

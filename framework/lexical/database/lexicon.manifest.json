@@ -1,16 +1,61 @@
 {
-  "schema_version": 4,
+  "counts": {
+    "lexical_coverage_gaps": 12,
+    "lexical_entries": 14197,
+    "lexical_expanded_entries": 14947,
+    "lexical_mapping_classifications": 742,
+    "lexical_metadata": 5,
+    "lexical_morphology_explanations": 2385,
+    "lexical_relations": 23934,
+    "lexical_semantic_domains": 0,
+    "lexical_sense_citations": 54442,
+    "lexical_senses": 27170,
+    "lexical_source_decisions": 12,
+    "lexical_sources": 14,
+    "verse_map": 31178,
+    "verse_words": 444339,
+    "word_forms": 136361
+  },
   "database": {
-    "expanded_filename": "lexicon.sqlite",
     "archive": "framework/lexical/database/lexicon.sqlite.gz",
-    "archive_bytes": 61009773,
-    "archive_sha256": "b82d0ee1be387d28eb8709e0f5a9d097f9a561a0eafc34a25cf40ca2bf480c40",
-    "expanded_bytes": 315953152,
-    "expanded_sha256": "ddb7d11ff30479e6e4c6f4ba4a772bfb6a8881cb32ba63ebab3ca3070fe9392c",
-    "compression_ratio": 0.1931,
+    "archive_bytes": 69731260,
+    "archive_sha256": "fb387dfbedab0aa6d0fed997084fb5c10a3b1ef57df5c677d5d8f64e17a39d6c",
+    "compression_ratio": 0.1938,
+    "expanded_bytes": 359792640,
+    "expanded_filename": "lexicon.sqlite",
+    "expanded_sha256": "5c864f6d2a705c73d660581fa207554fa2017513b83872096442a9ea78a5d04e",
     "gzip_mtime": 0
   },
-  "logical_sha256": "83d9fedead281f3f4942389f18ef4e2bb1388ac718192b95cba9acd612d094a4",
+  "excluded_sources": [
+    {
+      "reason": "File header states permission from Online Bible is required for definitions",
+      "source": "STEPBible TBESH"
+    },
+    {
+      "reason": "Not needed for LX5; redundant with accepted OSHB/MorphGNT/TBESG sources or too large",
+      "source": "STEPBible TAHOT/TAGNT/TVTMS/TFLSJ"
+    },
+    {
+      "reason": "Permission-based component fields; not cleared for redistribution",
+      "source": "MACULA Greek MARBLE @ln/@domain and semantic domains"
+    },
+    {
+      "reason": "Permission-based component fields; excluded",
+      "source": "MACULA Hebrew SDBH semantic domains/senses"
+    },
+    {
+      "reason": "Reached through CC BY 4.0 STEPBible TBESG instead",
+      "source": "Abbott-Smith standalone digital editions"
+    },
+    {
+      "reason": "Share-alike terms and size; not needed",
+      "source": "Perseus LSJ / Middle Liddell"
+    },
+    {
+      "reason": "Proprietary; prohibited",
+      "source": "Proprietary BDAG, HALOT, TWOT, NIDNTT"
+    }
+  ],
   "excluded_volatile_columns": [
     "built_at",
     "created_at",
@@ -19,18 +64,75 @@
     "retrieved_at",
     "source_file"
   ],
+  "license": "CC BY-SA 4.0 (combined adapted dataset; see DATA-LICENSE.md)",
+  "logical_sha256": "67b3b000bef50a0c687089dd1227c90c4978116b39d4b60006f28809c5029c77",
+  "pinned_sources": {
+    "MACULA Greek SBLGNT Strongs Mapping": "8423afe47b9e8f24b7772e808af45c7159a6fe7e",
+    "MorphGNT SBLGNT": "aaed91e57c8e4a8dc9a2383e129ca5e75fe6393d",
+    "Open Scriptures Hebrew Bible (morphhb + VerseMap.xml)": "3d15126fb1ef74867fc1434be1942e837932691f",
+    "Open Scriptures Hebrew Lexicon": "21c9add13bc727d3a951361778e97e3ff7afd1ce",
+    "Open Scriptures HebrewLexicon BDB + LexicalIndex": "21c9add13bc727d3a951361778e97e3ff7afd1ce",
+    "STEPBible TBESG": "5de0a47f35f0fc13dfe1430d104e5db8a4285f9c",
+    "STEPBible TEHMC/TEGMC": "5de0a47f35f0fc13dfe1430d104e5db8a4285f9c",
+    "Strong's Greek Dictionary XML": "0acd2f251c2d35ff8db2dece4e0593979d3ac223"
+  },
+  "schema_version": 5,
+  "semantic_domains": {
+    "reason": "No license-cleared semantic-domain source identified; MACULA/SDBH semantic domains excluded as permission-restricted",
+    "rows": 0
+  },
   "tables": {
+    "lexical_coverage_gaps": {
+      "rows": 12,
+      "sha256": "b9ce5e7a2ad8b7977236f68ec932a94faf4742729df06cb1b4bb7db18995ac9d"
+    },
     "lexical_entries": {
       "rows": 14197,
       "sha256": "297058c77deff83e3381f7a4778bc8afd98524498e8beacc28bebca11a5726b2"
     },
-    "lexical_sources": {
-      "rows": 11,
-      "sha256": "68a55c0331a14ab3d9ceb925921f59c9223a45465994a712435c671f7f7761a2"
+    "lexical_expanded_entries": {
+      "rows": 14947,
+      "sha256": "8701c4a69ce05b46cabfe30626ea2d8088fab984b0fc45a47f4730aee4af84d1"
+    },
+    "lexical_mapping_classifications": {
+      "rows": 742,
+      "sha256": "87b258f56933021c2e0ed54b17fc52023efcd4dd99358705cc127b72d61a81eb"
     },
     "lexical_metadata": {
       "rows": 5,
-      "sha256": "1afe9e8a497fb4e60cf0a2ed6b527bdf6b31496c381b5ef8fb1961108941df6e"
+      "sha256": "1dd7d78f7ab772c68bdf9629acd25f0eb054704c5ff7cac65251d2c2e7c86e27"
+    },
+    "lexical_morphology_explanations": {
+      "rows": 2385,
+      "sha256": "b11872f203f08f386bf2b27a064cdb3e1e428e3c1ec14dbf5de44cbf6ace486a"
+    },
+    "lexical_relations": {
+      "rows": 23934,
+      "sha256": "f48f3df57f09073b3a1eaef26683f21fa3a2059a32615aaf25750a830992c83c"
+    },
+    "lexical_semantic_domains": {
+      "rows": 0,
+      "sha256": "17db7879e777aad47c280338b8aee819a7c945b1ddbacbf3eff438669b6aa1e8"
+    },
+    "lexical_sense_citations": {
+      "rows": 54442,
+      "sha256": "05120a53c7f1a35d7dc4f57b77f69afa955d7bddc715a6e6f338e0f77ecd9e11"
+    },
+    "lexical_senses": {
+      "rows": 27170,
+      "sha256": "f8432cea1437c432c0835347c830138ac16e2f4fde36886cc7d4ce8e2394294a"
+    },
+    "lexical_source_decisions": {
+      "rows": 12,
+      "sha256": "9d9391b5844d437ed787f4ac8d0286a9eff8a8f5b7b66d141bad51ea1774cbee"
+    },
+    "lexical_sources": {
+      "rows": 14,
+      "sha256": "c708d83b1247ac003b471031390e658bd7d81e7a4cc2e5eb3ef586523860b513"
+    },
+    "verse_map": {
+      "rows": 31178,
+      "sha256": "02345e4b966f7a37d59fd5a77bc529c1499998b320becac463f6c91eaff579e8"
     },
     "verse_words": {
       "rows": 444339,
@@ -39,36 +141,6 @@
     "word_forms": {
       "rows": 136361,
       "sha256": "4da70655c2bc9fc0b5efa738b08ea01b683d23d081621e907435bd1420dc1aeb"
-    },
-    "verse_map": {
-      "rows": 31178,
-      "sha256": "02345e4b966f7a37d59fd5a77bc529c1499998b320becac463f6c91eaff579e8"
-    },
-    "lexical_mapping_classifications": {
-      "rows": 742,
-      "sha256": "87b258f56933021c2e0ed54b17fc52023efcd4dd99358705cc127b72d61a81eb"
-    },
-    "lexical_coverage_gaps": {
-      "rows": 12,
-      "sha256": "b9ce5e7a2ad8b7977236f68ec932a94faf4742729df06cb1b4bb7db18995ac9d"
     }
-  },
-  "counts": {
-    "lexical_entries": 14197,
-    "lexical_sources": 11,
-    "lexical_metadata": 5,
-    "verse_words": 444339,
-    "word_forms": 136361,
-    "verse_map": 31178,
-    "lexical_mapping_classifications": 742,
-    "lexical_coverage_gaps": 12
-  },
-  "license": "CC BY-SA 4.0 (combined adapted dataset; see DATA-LICENSE.md)",
-  "pinned_sources": {
-    "Open Scriptures Hebrew Lexicon": "21c9add13bc727d3a951361778e97e3ff7afd1ce",
-    "Strong's Greek Dictionary XML": "0acd2f251c2d35ff8db2dece4e0593979d3ac223",
-    "Open Scriptures Hebrew Bible (morphhb + VerseMap.xml)": "3d15126fb1ef74867fc1434be1942e837932691f",
-    "MorphGNT SBLGNT": "aaed91e57c8e4a8dc9a2383e129ca5e75fe6393d",
-    "MACULA Greek SBLGNT Strongs Mapping": "8423afe47b9e8f24b7772e808af45c7159a6fe7e"
   }
 }

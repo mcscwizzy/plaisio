@@ -2,10 +2,11 @@
 
 The standalone Biblical Lexical Engine lives under `framework/lexical/`. Its
 SQLite store is independent of CKL and contains normalized Hebrew, Aramaic, and
-Greek lexical records, verse tokens, word forms, and source provenance. CKL
-remains the home for curated hermeneutical/contextual objects and retains its
-legacy word-study tables for compatibility; LX2 did not change CKL scholarly
-content, research discovery, or private translation storage.
+Greek lexical records, verse tokens, word forms, LX5 expanded source depth, and
+source provenance. CKL remains the home for curated hermeneutical/contextual
+objects and retains its legacy word-study tables for compatibility; LX2–LX5 did
+not change CKL scholarly content, research discovery, or private translation
+storage.
 
 BHF lexical support is a deterministic, offline layer beside the Canonical
 Knowledge Library (CKL). It does not replace curated CKL objects and does not
@@ -48,7 +49,7 @@ Docker image builds clone pinned source revisions, build the seeded database at
 checkouts before the final image layer completes. `vercel.json` includes
 `framework/lexical/**` for the FastAPI function.
 
-## SQLite Tables (schema version 3)
+## SQLite Tables (schema version 5)
 
 - `lexical_sources`: source name, license, license URL, attribution, source URL,
   pin revision, redistribution status, source file, content hash, and
@@ -56,9 +57,24 @@ checkouts before the final image layer completes. `vercel.json` includes
 - `lexical_entries`: language (`hebrew`, `aramaic`, `greek`), Strong's number,
   original lemma, transliteration, definition/gloss, morphology fields, source,
   search-normalized lemma, and accent/point-preserving `normalized_lemma_exact`.
-- The standalone schema does not include `lexicon_senses` or
-  `lexicon_relations`; those remain in the legacy CKL lexicon schema for
-  legacy fixture imports and future lexical depth work.
+- `lexical_expanded_entries`: source-specific expanded dictionary entries
+  linked to language/Strong's identity, with source label, lemma,
+  transliteration, part of speech, definition/gloss, and per-source
+  provenance.
+- `lexical_senses`: deterministic source-numbered senses/definitions with
+  source locator and per-source attribution; `lexical_sense_citations` stores
+  explicit source references attached to those senses.
+- `lexical_semantic_domains`: schema-ready table with 0 imported rows; no
+  license-cleared semantic-domain dataset is available in LX5.
+- `lexical_relations`: source-recorded word-group root and related-lemma
+  relations with attribution and source-index locators.
+- `lexical_morphology_explanations`: deterministic plain-language morphology
+  explanations and optional TEHMC/TEGMC exact-code source expansions for
+  2,385 distinct codes.
+- `lexical_source_decisions`: accepted and excluded source audit rows with
+  revision, license, and reasons.
+- The legacy CKL `lexicon_senses`/`lexicon_relations` tables remain separate
+  and are not used by the standalone runtime.
 - `verse_words`: original-language token rows with surface form, lemma,
   Strong's number, morphology code/JSON, source word ID, representative lexicon
   link, `strongs_source`, `resolution_status`, and `resolution_reason`.
@@ -74,9 +90,9 @@ Indexes cover Strong's identifiers, search/exact lemmas, transliteration,
 surface forms, references, word positions, token language/status, and verse-map
 English references.
 
-Schema version 3 is created by `framework/lexical/schema.py`. Older local v2
+Schema version 5 is created by `framework/lexical/schema.py`. Older local v2–v4
 databases are migrated in place by `ensure_lexical_schema()` when possible;
-validation requires schema version 3.
+validation requires schema version 5.
 
 ## Token language and resolution
 
@@ -143,6 +159,54 @@ supports:
    attribution. If no entry resolves, it returns `unavailable` with the token
    status/reason and never asks the model to invent data.
 
+## LX5 contextual depth and Word Study
+
+`framework/lexical/importers/openscriptures_bdb.py` imports pinned
+`BrownDriverBriggs.xml` + `LexicalIndex.xml` (CC BY 4.0) for Hebrew/Aramaic
+expanded definitions, numbered senses, explicit citations, and source word-group
+root/related-lemma links. `framework/lexical/importers/stepbible.py` imports
+pinned STEPBible TBESG (Greek definitions/senses/citations) and
+TEHMC/TEGMC morphology expansions (CC BY 4.0). The importer is deterministic,
+idempotent, and records 12 accepted/excluded source decisions; no LLM
+dependency or generated definitions are used.
+
+`framework/lexical/depth.py` provides bounded payloads (at most 80 senses per
+source entry, 60 relations, 20 contextual senses, 4,000-character clipped
+definitions, and 4 contextual senses per verse token). `entry_depth_payload`
+returns source-specific expanded entries, source-numbered semantic ranges,
+semantic-domain status, relation groups with the root guardrail, contextual
+sense status (`no_reference`, `not_attested`, `attested`, `multiple_attested`),
+morphology payload, and attribution. Entries without expanded data return
+`status: "strongs_gloss_only"` and an explicit notice; no senses, roots, or
+contextual meanings are fabricated.
+
+Contextual senses are returned only when an accepted source cites the requested
+verse for a specific numbered sense. Multiple citations for the same verse are
+`multiple_attested` with an explicit uncertainty note. A missing citation is
+`not_attested` and does not mean the word has no meaning there. Contextual
+meaning is never derived from an English translation or from LX4 alignment
+candidates. Root links include a guardrail stating that a historical root or
+related word does not determine a word's meaning.
+
+`LexicalSearchService` adds `expanded_depth` and optional `book`/`chapter`/
+`verse` parameters to entry detail and `/api/lexicon/entry` and
+`/api/lexicon/entries/{entry_id}`. `/api/lexicon/verse-tokens` stays a
+reference-only GET endpoint and enriches tokens with plain morphology and
+bounded source-cited contextual senses. `bhf_agent.lexicon.service` carries
+the same fields through Word Study results and ambiguity token choices.
+`bhf_web/static/lexicon-workspace.js` and `bhf_web/static/htmx-lite.js` render
+progressive-disclosure expanded senses, semantic-domain status, relation
+groups, source attribution, contextual-sense uncertainty, and plain-language
+grammar while keeping scholarly terminology and codes available in advanced
+details.
+
+CKL links are included only when reviewed `word_study` records contain an
+explicit matching Strong's number, lemma, or transliteration in
+`hebrew_words`/`greek_words`. Existing CKL records with empty word fields yield
+no links; LX5 does not infer research relationships or modify CKL content.
+Device-local translation text and LX4 alignment uncertainty behavior remain
+unchanged, and no private translation text is sent to lexical APIs.
+
 ## Morphology
 
 `framework/canonical_library/lexicon_morphology.py` decodes Hebrew/Aramaic
@@ -151,6 +215,11 @@ part-of-speech and stem/tense/person/gender/number/state, pronominal and
 definite-article suffixes) and Greek MorphGNT codes (both fixed-width and
 legacy compact forms). All 3,464 distinct Hebrew/Aramaic codes and the Greek
 codes decode; token morphology is 100% decoded for Hebrew, Aramaic, and Greek.
+`explain_morphology(language, code)` produces plain-language part of speech,
+person, gender, number, case, tense, voice, mood, Hebrew/Aramaic stems,
+construct/absolute/determined state, and prefix/suffix/particle explanations
+while preserving scholarly terms and original codes. Exact-code source
+expansions come from pinned TEHMC/TEGMC rows when available.
 
 ## Remaining gaps
 
@@ -165,8 +234,16 @@ codes decode; token morphology is 100% decoded for Hebrew, Aramaic, and Greek.
   and not expanded.
 - Seven Greek tokens remain explicit `source_gap` rows (compound/zero MACULA
   values).
-- Verified lexical senses/root/semantic-domain depth is not imported; entries
-  display Strong's gloss data only. This remains for a license-cleared lexical
-  depth phase (LX5).
-- Redesigned Word Study UI and translation alignment are not implemented
-  (LX3/LX4).
+- No license-cleared semantic-domain dataset is imported in LX5; entries show
+  source definitions and numbered senses and explicitly report semantic
+  domains as not available. TBESH and MACULA/MARBLE/SDBH fields remain excluded
+  until explicit permission is cleared.
+- Thirty-one Hebrew entries (0.39%) have only a Strong's gloss because no
+  accepted BDB mapping exists; they are explicitly labeled `strongs_gloss_only`.
+- BDB root/related-lemma links exist only where LexicalIndex records a source
+  word group; no Greek root relationships are fabricated. Contextual citations
+  are available only where TBESG/BDB explicitly cite a verse for a sense.
+- LX4 heuristic alignment and LX5 contextual sense are distinct: alignment
+  candidates are not verified mappings and never imply a contextual sense.
+- Optional offline Word Study data packaging, accessibility polish, and 1.0
+  release budgets remain LX6 work.

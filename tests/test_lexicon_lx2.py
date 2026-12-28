@@ -686,7 +686,7 @@ def test_packaged_corpus_counts_coverage_and_provenance(packaged_database: Path)
         "greek": 5_523,
         "hebrew": 8_021,
     }
-    assert report["schema_version"] == 4
+    assert report["schema_version"] == SCHEMA_VERSION
     assert report["verse_words"] == 444_339
     assert report["word_forms"] == 136_361
     assert report["unresolved_token_strongs"] == 0

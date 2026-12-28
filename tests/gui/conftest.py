@@ -82,6 +82,8 @@ def base_url() -> str:
     original_ckl_root = os.environ.get("BHF_CKL_ROOT")
     original_ckl_database_path = os.environ.get("BHF_CKL_DATABASE_PATH")
     original_explorer_flag = os.environ.get("BHF_NARRATIVE_EXPLORER_ENABLED")
+    original_preview_flag = os.environ.get("BHF_LOCAL_EDITORIAL_PREVIEW")
+    original_environment = os.environ.get("BHF_ENVIRONMENT")
 
     temp_dir = tempfile.TemporaryDirectory()
     temp_root = Path(temp_dir.name)
@@ -121,6 +123,10 @@ def base_url() -> str:
     # session fixture may have enabled Narrative Explorer for its own server;
     # each app must snapshot its intended feature flag during construction.
     os.environ["BHF_NARRATIVE_EXPLORER_ENABLED"] = "0"
+    # Match the Selenium Compose service environment used by CI so local
+    # preview-scope checks use the same explicit local preview opt-in.
+    os.environ["BHF_LOCAL_EDITORIAL_PREVIEW"] = "1"
+    os.environ["BHF_ENVIRONMENT"] = "local"
     try:
         app = app_module.create_app()
     finally:
@@ -128,6 +134,14 @@ def base_url() -> str:
             os.environ.pop("BHF_NARRATIVE_EXPLORER_ENABLED", None)
         else:
             os.environ["BHF_NARRATIVE_EXPLORER_ENABLED"] = original_explorer_flag
+        if original_preview_flag is None:
+            os.environ.pop("BHF_LOCAL_EDITORIAL_PREVIEW", None)
+        else:
+            os.environ["BHF_LOCAL_EDITORIAL_PREVIEW"] = original_preview_flag
+        if original_environment is None:
+            os.environ.pop("BHF_ENVIRONMENT", None)
+        else:
+            os.environ["BHF_ENVIRONMENT"] = original_environment
     from uvicorn import Config, Server
 
     config = Config(

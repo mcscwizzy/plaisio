@@ -91,11 +91,21 @@ def register_lexicon_routes(app: FastAPI) -> None:
             return _error_response(exc)
 
     @app.get("/api/lexicon/entries/{entry_id}", response_class=JSONResponse)
-    async def lexicon_entry_by_id(entry_id: int) -> JSONResponse:
+    async def lexicon_entry_by_id(
+        entry_id: int,
+        book: str | None = None,
+        chapter: int | None = None,
+        verse: int | None = None,
+    ) -> JSONResponse:
         try:
             payload = await run_in_threadpool(
                 _run_with_service,
-                lambda service: service.entry_detail(entry_id=entry_id),
+                lambda service: service.entry_detail(
+                    entry_id=entry_id,
+                    book=book,
+                    chapter=chapter,
+                    verse=verse,
+                ),
             )
             return JSONResponse(payload)
         except Exception as exc:  # noqa: BLE001
@@ -105,6 +115,9 @@ def register_lexicon_routes(app: FastAPI) -> None:
     async def lexicon_entry(
         language: str | None = None,
         strongs: str | None = None,
+        book: str | None = None,
+        chapter: int | None = None,
+        verse: int | None = None,
     ) -> JSONResponse:
         try:
             payload = await run_in_threadpool(
@@ -112,6 +125,9 @@ def register_lexicon_routes(app: FastAPI) -> None:
                 lambda service: service.entry_detail(
                     language=language,
                     strongs=strongs,
+                    book=book,
+                    chapter=chapter,
+                    verse=verse,
                 ),
             )
             return JSONResponse(payload)

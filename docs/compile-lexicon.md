@@ -3,8 +3,9 @@
 PLAISIO ships the packaged lexical runtime database as
 `framework/lexical/database/lexicon.sqlite.gz`. The uncompressed
 `framework/lexical/database/lexicon.sqlite` is a local build artifact and is
-ignored by Git. Developers rebuild it from pinned Open Scriptures, MorphGNT,
-and MACULA Greek source checkouts.
+ignored by Git. Developers rebuild it from pinned Open Scriptures (HebrewLexicon, BDB/
+LexicalIndex, strongs, morphhb), MorphGNT, MACULA Greek, and STEPBible
+source checkouts/downloads.
 
 Runtime expects either a local `framework/lexical/database/lexicon.sqlite` or
 the packaged archive. When only the archive exists,
@@ -29,6 +30,10 @@ import OSHB verse map + exhaustive KJV coverage rows
 build word_forms
         |
         v
+import LX5 expanded depth + source senses + contextual citations +
+relations + morphology expansions
+        |
+        v
 validate --strict + smoke + coverage report + stamp dataset identity
         |
         v
@@ -50,6 +55,9 @@ Keep raw source checkouts outside committed paths. The repository ignores
 | OSHB tokens + verse map | `openscriptures/morphhb/wlc/*.xml` and `wlc/VerseMap.xml` | `3d15126fb1ef74867fc1434be1942e837932691f` | CC BY 4.0; attribution `Original work of the Open Scriptures Hebrew Bible available at https://github.com/openscriptures/morphhb` |
 | MorphGNT SBLGNT | `morphgnt/sblgnt/*-morphgnt.txt` | `aaed91e57c8e4a8dc9a2383e129ca5e75fe6393d` | Morphology/lemmatization CC BY-SA 3.0; SBLGNT text CC BY 4.0 at official SBLGNT license endpoint (pinned README points to http://sblgnt.com/license/) |
 | MACULA Greek | `Clear-Bible/macula-greek/SBLGNT/lowfat/*.xml` | `8423afe47b9e8f24b7772e808af45c7159a6fe7e` | CC BY 4.0; attribution `MACULA Greek Linguistic Datasets, available at https://github.com/Clear-Bible/macula-greek/`; uses strong/lemma mapping fields and surface-form compatibility evidence (no MACULA glosses, senses, semantic domains, or SBLGNT text) |
+| Open Scriptures BDB / LexicalIndex | `openscriptures/HebrewLexicon/BrownDriverBriggs.xml` + `LexicalIndex.xml` | `21c9add13bc727d3a951361778e97e3ff7afd1ce` | CC BY 4.0; underlying BDB (1906) and Strong's Hebrew dictionary text public domain. Used for expanded definitions, numbered senses, citations, and source-recorded word-group/root links. |
+| STEPBible TBESG | `STEPBible/STEPBible-Data/Lexicons/TBESG - Translators Brief lexicon of Extended Strongs for Greek - STEPBible.org CC BY.txt` | `5de0a47f35f0fc13dfe1430d104e5db8a4285f9c` | CC BY 4.0; attribution Tyndale House Cambridge and STEPBible.org (based on Abbott-Smith). Used for Greek expanded definitions, numbered senses, and explicit source citations. |
+| STEPBible TEHMC/TEGMC | `STEPBible/STEPBible-Data/Morphology codes/TEHMC ...` and `TEGMC ...` | `5de0a47f35f0fc13dfe1430d104e5db8a4285f9c` | CC BY 4.0; attribution Tyndale House Cambridge and STEPBible.org. Used for optional exact-code morphology source expansions. |
 | KJV reference inventory | `bhf_agent/data/kjv_bible.json` | Repository data file | King James Version public domain; used to enumerate English references for explicit no-equivalent rows |
 
 ```bash
@@ -64,7 +72,20 @@ git clone https://github.com/morphgnt/sblgnt sources/openscriptures/morphgnt-sbl
 git -C sources/openscriptures/morphgnt-sblgnt checkout aaed91e57c8e4a8dc9a2383e129ca5e75fe6393d
 git clone https://github.com/Clear-Bible/macula-greek data_sources/lexicons/macula-greek
 git -C data_sources/lexicons/macula-greek checkout 8423afe47b9e8f24b7772e808af45c7159a6fe7e
+mkdir -p data_sources/lexicons/stepbible
+STEPBIBLE_REV=5de0a47f35f0fc13dfe1430d104e5db8a4285f9c
+curl -fsSL --retry 3 -o "data_sources/lexicons/stepbible/TBESG - Translators Brief lexicon of Extended Strongs for Greek - STEPBible.org CC BY.txt" \
+  "https://raw.githubusercontent.com/STEPBible/STEPBible-Data/$STEPBIBLE_REV/Lexicons/TBESG%20-%20Translators%20Brief%20lexicon%20of%20Extended%20Strongs%20for%20Greek%20-%20STEPBible.org%20CC%20BY.txt"
+curl -fsSL --retry 3 -o "data_sources/lexicons/stepbible/TEHMC - Translators Expansion of Hebrew Morphology Codes - STEPBible.org CC BY.txt" \
+  "https://raw.githubusercontent.com/STEPBible/STEPBible-Data/$STEPBIBLE_REV/Morphology%20codes/TEHMC%20-%20Translators%20Expansion%20of%20Hebrew%20Morphology%20Codes%20-%20STEPBible.org%20CC%20BY.txt"
+curl -fsSL --retry 3 -o "data_sources/lexicons/stepbible/TEGMC - Translators Expansion of Greek Morphhology Codes - STEPBible.org CC BY.txt" \
+  "https://raw.githubusercontent.com/STEPBible/STEPBible-Data/$STEPBIBLE_REV/Morphology%20codes/TEGMC%20-%20Translators%20Expansion%20of%20Greek%20Morphhology%20Codes%20-%20STEPBible.org%20CC%20BY.txt"
 ```
+
+`BrownDriverBriggs.xml` and `LexicalIndex.xml` are already present in the
+pinned `HebrewLexicon` checkout. Do not fetch STEPBible TBESH definitions
+(permission from Online Bible is required) or import MACULA/MARBLE semantic
+domains/SDBH fields (permission-restricted) or proprietary dictionaries.
 
 ## Build dictionary entries
 
@@ -213,6 +234,44 @@ This deterministically rebuilds `word_forms`: 136,361 unique tuples (Hebrew
 `form-<sha1[:20]>` source word ID and preserves representative token status,
 source/dictionary lemma identity, compatibility, and provenance.
 
+## Import expanded lexical depth and morphology (LX5)
+
+Run this after `build_word_forms`; it deterministically replaces the seven LX5
+depth tables and records the accepted/excluded source decisions.
+
+```bash
+python3 -m framework.lexical.tools.import_lexical_depth \
+  --database framework/lexical/database/lexicon.sqlite \
+  --bdb sources/openscriptures/HebrewLexicon/BrownDriverBriggs.xml \
+  --lexical-index sources/openscriptures/HebrewLexicon/LexicalIndex.xml \
+  --tbesg "data_sources/lexicons/stepbible/TBESG - Translators Brief lexicon of Extended Strongs for Greek - STEPBible.org CC BY.txt" \
+  --tehmc "data_sources/lexicons/stepbible/TEHMC - Translators Expansion of Hebrew Morphology Codes - STEPBible.org CC BY.txt" \
+  --tegmc "data_sources/lexicons/stepbible/TEGMC - Translators Expansion of Greek Morphhology Codes - STEPBible.org CC BY.txt" \
+  --bdb-revision 21c9add13bc727d3a951361778e97e3ff7afd1ce \
+  --stepbible-revision 5de0a47f35f0fc13dfe1430d104e5db8a4285f9c
+```
+
+The importer preserves source-specific definitions and sense distinctions,
+assigns deterministic identifiers (`bdb:...`, `bdb-sense:...`,
+`tbesg:...`, `tbesg-sense:...`, `rel:...`, `morph:...`), and attaches
+license, attribution, pinned revision, and source locators. Expected LX5 shape:
+
+```text
+Expanded entries: 14,947 (BDB 9,238; TBESG 5,709)
+Senses: 27,170 (BDB 16,918; TBESG 10,252)
+Sense citations: 54,442 (BDB 3,485; TBESG 50,957)
+Relations: 23,934 (root 7,622; related_lemma 16,312)
+Semantic domains: 0 (no license-cleared dataset)
+Morphology expansions: 2,385 (TEHMC/TEGMC)
+Source decisions: 12 (5 accepted; 7 explicitly excluded)
+```
+
+Contextual senses require an explicit source citation attached to a numbered
+sense. Multiple citations for the same verse are reported as
+`multiple_attested` with uncertainty; entries with no citation are
+`not_attested`; entries without expanded data stay explicitly
+`strongs_gloss_only`.
+
 ## Validate, smoke test, and report
 
 ```bash
@@ -233,7 +292,7 @@ hash, so stamping does not change the digest it stores. Runtime initialization
 compares it with `lexicon.manifest.json` and replaces an outdated runtime
 database even when its schema version is unchanged.
 
-Expected full-database shape (schema version 4):
+Expected full-database shape (schema version 5):
 
 ```text
 Entries: 14,197 (Hebrew 8,021, Aramaic 653, Greek 5,523)
@@ -244,18 +303,21 @@ Aggregate (verse_words + word_forms): resolved 573,853; prefix 6,629; source_gap
 Greek: 137,554 tokens; 137,438 resolved; 116 source_gap (109 rejected mapping tokens,
        7 pre-existing compound/zero source gaps)
 Morphology: 100% decoded for Hebrew, Aramaic, and Greek
-Sources: 11 with pinned revisions, license, license URL, attribution,
+Sources: 14 with pinned revisions, license, license URL, attribution,
          redistribution status, and content hash
 Verse map: 31,178 rows covering all 31,103 KJV references and all token references
 Classifications: 742 rows; 90 rejected pairs / 109 rejected tokens
 Coverage gaps: 12 rows (John 7:53–8:11), 187 tokens
+Lexical depth: expanded entries 14,947; senses 27,170; citations 54,442;
+         relations 23,934; semantic domains 0; morphology expansions 2,385;
+         source decisions 12
 ```
 
 Strict validation fails unresolved Strong's numbers, malformed morphology
 JSON, invalid positions, missing resolution statuses, incomplete source
 provenance, non-pinned revisions on full-corpus databases, low Greek Strong's
 or morphology coverage, empty `word_forms`, mapping/identity contradictions,
-and missing required schema v4 tables or columns. It reports explicit
+and missing required schema v5 tables or columns, plus incomplete depth provenance, invalid citations, missing relation targets, prohibited/permission-restricted sources, and missing depth coverage. It reports explicit
 `prefix_or_particle` and `source_gap` counts rather than hiding them. The
 logical hash excludes surrogate IDs, import/build timestamps, and local source
 paths so rebuilt data with identical content hashes identically.
@@ -287,8 +349,9 @@ pinned source provenance and license metadata in the database.
 
 ## Docker
 
-For Docker, the image build clones the pinned source revisions, imports the
-dictionary, tokens, MACULA Greek mappings, verse map, and word forms, runs
+For Docker, the image build clones the pinned source revisions, downloads the
+pinned STEPBible TBESG/TEHMC/TEGMC files, imports the dictionary, tokens,
+MACULA Greek mappings, verse map, word forms, and LX5 expanded depth, runs
 strict validation and the smoke test, then stores the seed at
 `/app/.bhf-seed/lexicon.sqlite`:
 
@@ -302,7 +365,8 @@ as the packaged archive. On container startup the seed is copied to
 `/app/.bhf-data/lexicon.sqlite` according to `BHF_LEXICAL_SEED_POLICY`. With
 the default Compose volume this appears on the host as `.bhf/lexicon.sqlite`.
 Docker build arguments pin each source revision, including
-`BHF_MACULA_GREEK_REVISION`.
+`BHF_MACULA_GREEK_REVISION` and `BHF_STEPBIBLE_REVISION`. The Docker build
+uses the same BDB/LexicalIndex pin as `BHF_HEBREW_LEXICON_REVISION`.
 
 ## Troubleshooting
 

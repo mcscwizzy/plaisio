@@ -9,6 +9,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping
 
+from framework.lexical.depth import (
+    contextual_sense_payload,
+    entry_depth_payload,
+    morphology_payload,
+)
 from framework.lexical.service import bundled_lexical_database_path
 
 from bhf_agent.bible import BibleError, normalize_book_name
@@ -736,6 +741,32 @@ class WordStudyService:
         repository_sources = self.repository.sources()
         sources = _sources_for_entries(entries, repository_sources)
         sources = _with_occurrence_source(sources, occurrence, repository_sources)
+        strongs_target = occurrence.strongs_number or _first_entry_attr(
+            entries, "strongs_number"
+        )
+        depth_language = occurrence.language
+        if entries and not any(entry.language == occurrence.language for entry in entries):
+            if entries[0].language:
+                depth_language = entries[0].language
+        connection = self.repository.connection
+        morphology_explanation = morphology_payload(
+            connection, occurrence.language, occurrence.morphology_code
+        )
+        expanded_depth = entry_depth_payload(
+            connection,
+            depth_language,
+            strongs_target,
+            book=occurrence.book,
+            chapter=occurrence.chapter,
+            verse=occurrence.verse,
+        )
+        contextual_sense = expanded_depth.get("contextual_sense") or {}
+        sources = _merge_depth_sources(
+            sources,
+            expanded_depth,
+            morphology_explanation,
+            repository_sources,
+        )
         prompt_context = _prompt_context(
             reference=reference,
             occurrence=occurrence,
@@ -747,6 +778,17 @@ class WordStudyService:
             + (f", position {occurrence.position}." if occurrence.position else "."),
             "Meaning in this passage should be explained from the retrieved lexical and morphological data plus the immediate context.",
         ]
+        contextual_status = str(contextual_sense.get("status") or "")
+        if contextual_status in {"attested", "multiple_attested"}:
+            contextual_information.append(
+                f"Accepted source citations attach {len(contextual_sense.get('items') or [])} "
+                f"sense option(s) to {occurrence.reference}; see contextual_sense."
+            )
+        elif contextual_status == "not_attested":
+            contextual_information.append(
+                "No imported scholarly source cites this reference for a specific sense; "
+                "no contextual sense is asserted."
+            )
         return WordStudyResult(
             reference=reference,
             status="complete",
@@ -755,10 +797,13 @@ class WordStudyService:
             language=occurrence.language,
             surface_form=occurrence.surface_form,
             lemma=occurrence.lemma,
-            strongs_number=occurrence.strongs_number or _first_entry_attr(entries, "strongs_number"),
+            strongs_number=strongs_target,
             transliteration=occurrence.transliteration or _first_entry_attr(entries, "transliteration"),
             morphology=occurrence.morphology,
             morphology_code=occurrence.morphology_code,
+            morphology_explanation=morphology_explanation,
+            expanded_depth=expanded_depth,
+            contextual_sense=contextual_sense,
             source_lemma=occurrence.source_lemma or occurrence.lemma,
             dictionary_lemma=occurrence.dictionary_lemma,
             lemma_compatibility=occurrence.lemma_compatibility,
@@ -872,6 +917,20 @@ class WordStudyService:
         data["short_definition"] = _first_entry_attr(entries, "definition")
         data["strongs_number"] = strongs
         data["transliteration"] = transliteration
+        connection = self.repository.connection
+        data["morphology_explanation"] = morphology_payload(
+            connection, occurrence.language, occurrence.morphology_code
+        )
+        data["contextual_sense"] = contextual_sense_payload(
+            connection,
+            occurrence.language,
+            strongs,
+            occurrence.book,
+            occurrence.chapter,
+            occurrence.verse,
+            limit=4,
+            definition_limit=1200,
+        )
         return WordOccurrence(**{key: value for key, value in data.items() if key != "reference"})
 
 
@@ -1066,6 +1125,56 @@ def _with_occurrence_source(
     source = dict(source_by_name.get(occurrence.source, {}))
     source["name"] = occurrence.source
     return _dedupe_source_dicts([*sources, source])
+
+
+def _merge_depth_sources(
+    sources: list[dict[str, Any]],
+    expanded_depth: Mapping[str, Any],
+    morphology_explanation: Mapping[str, Any],
+    repository_sources: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    source_by_name = {
+        _source_name(source): source
+        for source in repository_sources
+        if _source_name(source)
+    }
+    extras: list[dict[str, Any]] = []
+    morphology_source = str(morphology_explanation.get("source") or "").strip()
+    if morphology_source:
+        entry = dict(source_by_name.get(morphology_source, {}))
+        entry["name"] = morphology_source
+        for key in ("license", "license_url", "attribution", "revision", "source_url"):
+            if morphology_explanation.get(key):
+                entry.setdefault(key, morphology_explanation.get(key))
+        if morphology_explanation.get("source_revision"):
+            entry.setdefault("revision", morphology_explanation.get("source_revision"))
+        extras.append(entry)
+    for item in expanded_depth.get("sources") or []:
+        if not isinstance(item, Mapping):
+            continue
+        name = str(item.get("source") or "").strip()
+        if not name:
+            continue
+        provenance = item.get("provenance") or {}
+        entry = dict(source_by_name.get(name, {}))
+        entry["name"] = name
+        for key in ("license", "license_url", "attribution", "revision", "source_url"):
+            if provenance.get(key):
+                entry.setdefault(key, provenance.get(key))
+        extras.append(entry)
+    for item in (expanded_depth.get("contextual_sense") or {}).get("items") or []:
+        if not isinstance(item, Mapping):
+            continue
+        name = str(item.get("source") or "").strip()
+        if not name:
+            continue
+        entry = dict(source_by_name.get(name, {}))
+        entry["name"] = name
+        for key in ("license", "license_url", "attribution", "source_url"):
+            if item.get(key):
+                entry.setdefault(key, item.get(key))
+        extras.append(entry)
+    return _dedupe_source_dicts([*sources, *extras])
 
 
 def _dedupe_entries(entries: list[LexicalEntry]) -> list[LexicalEntry]:

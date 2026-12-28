@@ -499,6 +499,9 @@
         entryId: openEntryButton.dataset.lexiconEntryId || "",
         language: openEntryButton.dataset.lexiconLanguage || "",
         strongs: openEntryButton.dataset.lexiconStrongs || "",
+        book: openEntryButton.dataset.lexiconBook || "",
+        chapter: openEntryButton.dataset.lexiconChapter || "",
+        verse: openEntryButton.dataset.lexiconVerse || "",
       }, {focusHeading: true});
       return;
     }
@@ -689,6 +692,11 @@
     const matchedForms = Array.isArray(entry.matched_forms) ? entry.matched_forms : [];
     const sourceLabel = [entry.source, entry.license].filter(Boolean).join(" · ");
     const entryId = entry.id !== undefined && entry.id !== null ? String(entry.id) : "";
+    const depthBadge = entry.expanded_depth_available === false
+      ? `<span class="lexicon-chip lexicon-chip-warning" data-depth-status="strongs_gloss_only">Strong's gloss only</span>`
+      : entry.expanded_depth_available === true
+        ? `<span class="lexicon-chip lexicon-chip-depth" data-depth-status="expanded">Expanded senses</span>`
+        : "";
     return `
       <article class="lexicon-result-card" data-lexicon-result data-lexicon-entry-id="${escapeHtml(entryId)}" data-lexicon-language="${escapeHtml(language)}" data-lexicon-strongs="${escapeHtml(strongs)}">
         <div class="lexicon-result-main">
@@ -698,6 +706,7 @@
             ${entry.transliteration ? `<span class="lexicon-transliteration">${escapeHtml(entry.transliteration)}</span>` : ""}
           </h4>
           <p class="lexicon-result-definition">${definition ? escapeHtml(definition) : "No source definition is available for this entry."}</p>
+          ${depthBadge ? `<p class="lexicon-result-depth">${depthBadge}</p>` : ""}
           ${matchedForms.length ? `<p class="lexicon-matched-forms">Matched forms: ${matchedForms.map((form) => originalText(form, language, "lexicon-inline-word")).join(", ")}</p>` : ""}
           ${parts.length ? `<dl class="lexicon-result-meta">${entry.part_of_speech ? `<div><dt>Part of speech</dt><dd${posLabel ? ` title="Source code: ${escapeHtml(entry.part_of_speech)}"` : ""}>${escapeHtml(posLabel || entry.part_of_speech)}</dd></div>` : ""}${entry.occurrence_count !== undefined && entry.occurrence_count !== null ? `<div><dt>Occurrences</dt><dd>${Number(entry.occurrence_count)}</dd></div>` : ""}</dl>` : ""}
           ${sourceLabel ? `<p class="lexicon-result-source">Source: ${escapeHtml(sourceLabel)}${entry.attribution ? ` · ${escapeHtml(entry.attribution)}` : ""}</p>` : ""}
@@ -710,7 +719,7 @@
     `;
   }
 
-  async function openEntry({entryId, language, strongs} = {}, options = {}) {
+  async function openEntry({entryId, language, strongs, book, chapter, verse} = {}, options = {}) {
     const ui = elements();
     if (!ui) return;
     const sequence = ++state.entrySequence;
@@ -732,10 +741,18 @@
     }
     try {
       let url;
+      const referenceParams = new URLSearchParams();
+      if (book && chapter && verse) {
+        referenceParams.set("book", book);
+        referenceParams.set("chapter", String(chapter));
+        referenceParams.set("verse", String(verse));
+      }
       if (entryId) {
-        url = `/api/lexicon/entries/${encodeURIComponent(entryId)}`;
+        const suffix = referenceParams.toString();
+        url = `/api/lexicon/entries/${encodeURIComponent(entryId)}${suffix ? `?${suffix}` : ""}`;
       } else {
         const params = new URLSearchParams({language: language || "", strongs: strongs || ""});
+        referenceParams.forEach((value, key) => params.set(key, value));
         url = `/api/lexicon/entry?${params.toString()}`;
       }
       const data = await fetchJson(url, controller?.signal);
@@ -759,6 +776,173 @@
     }
   }
 
+  function renderContextualSenseSection(contextual) {
+    if (!contextual || typeof contextual !== "object" || contextual.status === "no_reference") {
+      return "";
+    }
+    const reference = contextual.reference && contextual.reference.reference
+      ? contextual.reference.reference
+      : "this reference";
+    const items = Array.isArray(contextual.items) ? contextual.items : [];
+    const status = String(contextual.status || "");
+    const heading = `Contextual sense for ${reference}`;
+    let body = "";
+    if (items.length) {
+      const kicker = status === "multiple_attested"
+        ? "Multiple source-cited senses are possible here"
+        : "Source-attested contextual sense";
+      body += `<p class="lexicon-contextual-kicker" data-contextual-kicker="${escapeHtml(status)}">${escapeHtml(kicker)}</p>`;
+      if (contextual.uncertainty_note) {
+        body += `<p class="lexicon-contextual-warning" role="note" data-contextual-uncertainty>${escapeHtml(contextual.uncertainty_note)}</p>`;
+      }
+      body += `<ul class="lexicon-contextual-list">${items.map((item) => `
+        <li class="lexicon-contextual-item" data-contextual-sense-source="${escapeHtml(item.source || "")}" data-contextual-sense-id="${escapeHtml(item.sense_id || "")}">
+          <div class="lexicon-contextual-head">
+            <span class="lexicon-chip">${escapeHtml(item.source_label || item.source || "Scholarly source")}</span>
+            ${item.sense_number ? `<span class="lexicon-sense-number">Sense ${escapeHtml(item.sense_number)}</span>` : ""}
+            ${item.label ? `<span class="lexicon-sense-label">${escapeHtml(item.label)}</span>` : ""}
+          </div>
+          <p class="lexicon-contextual-definition">${escapeHtml(item.definition || "")}</p>
+          <p class="lexicon-contextual-citation">Source citation for ${escapeHtml(reference)}${item.source_reference ? ` (${escapeHtml(item.source_reference)})` : ""}.</p>
+        </li>`).join("")}</ul>`;
+      if (contextual.truncated) {
+        body += `<p class="lexicon-note">Showing ${items.length} of ${Number(contextual.total || items.length)} source-cited sense options.</p>`;
+      }
+    } else {
+      body += `<p class="lexicon-contextual-empty" role="status">No accepted scholarly source in the imported dataset cites ${escapeHtml(reference)} for a specific sense of this entry. No contextual sense is asserted; this does not mean the word has no meaning here.</p>`;
+    }
+    return `
+      <section class="lexicon-entry-section lexicon-contextual-section" data-lexicon-contextual-sense data-contextual-status="${escapeHtml(status)}" aria-labelledby="lexicon-entry-contextual-heading">
+        <h5 id="lexicon-entry-contextual-heading">${escapeHtml(heading)}</h5>
+        ${body}
+        ${contextual.note ? `<p class="lexicon-note">${escapeHtml(contextual.note)}</p>` : ""}
+      </section>
+    `;
+  }
+
+  function renderExpandedDepth(depth, language) {
+    if (!depth || typeof depth !== "object") return "";
+    const entries = Array.isArray(depth.expanded_entries) ? depth.expanded_entries : [];
+    const semanticDomains = depth.semantic_domains || {};
+    const domainItems = Array.isArray(semanticDomains.items) ? semanticDomains.items : [];
+    const relations = depth.relations || {};
+    const relationItems = Array.isArray(relations.items) ? relations.items : [];
+    const relationGroups = relations.groups || {};
+    const rootItems = Array.isArray(relationGroups.root) ? relationGroups.root : [];
+    const relatedItems = Array.isArray(relationGroups.related_lemma) ? relationGroups.related_lemma : [];
+    const otherItems = Array.isArray(relationGroups.other) ? relationGroups.other : [];
+    const depthSources = Array.isArray(depth.sources) ? depth.sources : [];
+    const guardrails = Array.isArray(depth.guardrails) ? depth.guardrails : [];
+    if (depth.status === "strongs_gloss_only" || !entries.length) {
+      return `
+        <section class="lexicon-entry-section lexicon-depth-section" data-lexicon-expanded-depth data-depth-status="strongs_gloss_only">
+          <h5>Expanded lexical data</h5>
+          <p class="lexicon-gap-note lexicon-strongs-only" data-depth-status="strongs_gloss_only"><strong>Strong's gloss only.</strong> ${escapeHtml(depth.notice || "No expanded source senses are available for this entry.")}</p>
+        </section>
+      `;
+    }
+    const totalSenses = entries.reduce((sum, entry) => sum + Number(entry.senses_total || 0), 0);
+    const sourceBlocks = entries.map((sourceEntry) => {
+      const senses = Array.isArray(sourceEntry.senses) ? sourceEntry.senses : [];
+      const provenance = sourceEntry.provenance || {};
+      const lemmaLine = [
+        sourceEntry.lemma ? originalText(sourceEntry.lemma, language, "lexicon-inline-word") : "",
+        sourceEntry.transliteration ? escapeHtml(sourceEntry.transliteration) : "",
+        sourceEntry.part_of_speech
+          ? escapeHtml(partOfSpeechLabel(sourceEntry.part_of_speech) || sourceEntry.part_of_speech)
+          : "",
+      ].filter(Boolean).join(" · ");
+      const senseList = senses.length
+        ? `<ol class="lexicon-sense-list">${senses.map((sense) => {
+            const citations = Array.isArray(sense.sample_citations) ? sense.sample_citations : [];
+            return `
+              <li class="lexicon-sense-item" data-sense-id="${escapeHtml(sense.id || "")}">
+                ${sense.sense_number ? `<span class="lexicon-sense-number">${escapeHtml(sense.sense_number)}</span>` : ""}
+                ${sense.label ? `<span class="lexicon-sense-label">${escapeHtml(sense.label)}</span>` : ""}
+                <span class="lexicon-sense-definition">${escapeHtml(sense.definition || "")}</span>
+                ${citations.length ? `<span class="lexicon-sense-citations">Source citations: ${citations.map((citation) => escapeHtml(citation.reference || "")).join(", ")}${citations.length >= 3 ? "…" : ""}</span>` : ""}
+              </li>
+            `;
+          }).join("")}</ol>`
+        : `<p class="lexicon-gap-note">No numbered senses are recorded for this source entry.</p>`;
+      return `
+        <article class="lexicon-depth-source" data-depth-source="${escapeHtml(sourceEntry.source || "")}" data-expanded-entry-id="${escapeHtml(sourceEntry.id || "")}">
+          <header class="lexicon-depth-source-header">
+            <h6>${escapeHtml(sourceEntry.source_label || sourceEntry.source || "Scholarly source")}${sourceEntry.short_gloss ? ` <span class="lexicon-depth-gloss">${escapeHtml(sourceEntry.short_gloss)}</span>` : ""}</h6>
+            ${lemmaLine ? `<p class="lexicon-depth-source-meta">${lemmaLine}</p>` : ""}
+            ${provenance.source_entry_id ? `<p class="lexicon-source-id">Source identifier: ${escapeHtml(provenance.source_entry_id)}</p>` : ""}
+          </header>
+          ${sourceEntry.definition ? (senses.length
+            ? `<details class="lexicon-entry-definition-disclosure"><summary>Full source entry definition</summary><p class="lexicon-depth-definition">${escapeHtml(sourceEntry.definition)}</p></details>`
+            : `<p class="lexicon-depth-definition">${escapeHtml(sourceEntry.definition)}</p>`) : ""}
+          ${senseList}
+          ${sourceEntry.senses_truncated ? `<p class="lexicon-note">Showing ${senses.length} of ${Number(sourceEntry.senses_total || senses.length)} senses from this source.</p>` : ""}
+        </article>
+      `;
+    }).join("");
+    const domainList = domainItems.length
+      ? `<ul class="lexicon-domain-list">${domainItems.map((item) => `<li><strong>${escapeHtml(item.domain_code || "")}</strong> ${escapeHtml(item.domain_label || "")} <span class="lexicon-chip">${escapeHtml(item.source || "")}</span></li>`).join("")}</ul>`
+      : "";
+    const relationRow = (item) => {
+      const relatedLanguage = item.related_language || language;
+      const relatedLabel = item.related_lemma
+        ? originalText(item.related_lemma, relatedLanguage, "lexicon-inline-word")
+        : "";
+      const relatedStrongs = item.related_strongs_number || "";
+      const openButton = relatedStrongs
+        ? `<button type="button" class="secondary lexicon-inline-action" data-lexicon-open-entry data-lexicon-language="${escapeHtml(relatedLanguage)}" data-lexicon-strongs="${escapeHtml(relatedStrongs)}">Open ${escapeHtml(relatedStrongs)}</button>`
+        : "";
+      return `<li data-relation-type="${escapeHtml(item.relation_type || "")}">
+        ${relatedLabel || escapeHtml(item.related_source_entry_id || "")}
+        ${relatedStrongs ? `<span class="lexicon-chip">${escapeHtml(relatedStrongs)}</span>` : ""}
+        ${item.related_source_entry_id ? `<span class="lexicon-source-id">Source index: ${escapeHtml(item.related_source_entry_id)}</span>` : ""}
+        <span class="lexicon-chip">${escapeHtml(item.source || "")}</span>
+        ${openButton}
+      </li>`;
+    };
+    const relationGroupsHtml = [
+      rootItems.length ? `<h6>Root links</h6><ul class="lexicon-relation-list">${rootItems.map(relationRow).join("")}</ul>` : "",
+      relatedItems.length ? `<h6>Related lemmas</h6><ul class="lexicon-relation-list">${relatedItems.map(relationRow).join("")}</ul>` : "",
+      otherItems.length ? `<h6>Other lexical relationships</h6><ul class="lexicon-relation-list">${otherItems.map(relationRow).join("")}</ul>` : "",
+    ].filter(Boolean).join("");
+    const sourceProvenance = depthSources.length
+      ? `<section class="lexicon-entry-section lexicon-depth-provenance" data-depth-section="depth-provenance">
+          <details class="lexicon-depth-disclosure">
+            <summary>Expanded source attribution and licenses</summary>
+            <dl class="lexicon-detail-grid">
+              ${depthSources.map((item) => {
+                const provenance = item.provenance || {};
+                return `<div><dt>${escapeHtml(item.source_label || item.source || "Source")}</dt><dd>${escapeHtml(provenance.attribution || "Attribution not recorded.")} · ${escapeHtml(provenance.license || "")}${provenance.license_url ? ` · <a href="${escapeHtml(provenance.license_url)}" target="_blank" rel="noopener noreferrer">License terms</a>` : ""} · Pinned revision ${escapeHtml(provenance.revision || "not recorded")}</dd></div>`;
+              }).join("")}
+            </dl>
+          </details>
+        </section>`
+      : "";
+    return `
+      <section class="lexicon-entry-section lexicon-depth-section" data-lexicon-expanded-depth data-depth-status="${escapeHtml(depth.status || "")}">
+        <h5>Expanded lexical data</h5>
+        <p class="lexicon-depth-notice">${escapeHtml(depth.notice || "")}</p>
+        <details class="lexicon-depth-disclosure" data-depth-section="expanded-senses">
+          <summary>Expanded senses and definitions <span class="lexicon-summary-count">${totalSenses} sense${totalSenses === 1 ? "" : "s"} · ${entries.length} source entr${entries.length === 1 ? "y" : "ies"}</span></summary>
+          ${sourceBlocks}
+        </details>
+        <details class="lexicon-depth-disclosure" data-depth-section="semantic-domains">
+          <summary>Semantic domains <span class="lexicon-summary-count">${domainItems.length ? `${domainItems.length} recorded` : "not imported"}</span></summary>
+          <p class="lexicon-note">${escapeHtml(semanticDomains.note || "")}</p>
+          ${domainList}
+        </details>
+        <details class="lexicon-depth-disclosure" data-depth-section="relations">
+          <summary>Root and related-word relationships <span class="lexicon-summary-count">${Number(relations.total || relationItems.length)} recorded</span></summary>
+          <p class="lexicon-note" data-root-guardrail>${escapeHtml(relations.note || "")}</p>
+          ${relationGroupsHtml || `<p class="lexicon-gap-note">No source-recorded root or related-lemma links are available for this entry.</p>`}
+          ${relations.truncated ? `<p class="lexicon-note">Showing ${relationItems.length} of ${Number(relations.total || relationItems.length)} relationships.</p>` : ""}
+        </details>
+        ${sourceProvenance}
+        ${guardrails.length ? `<ul class="lexicon-depth-guardrails">${guardrails.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>` : ""}
+      </section>
+    `;
+  }
+
   function renderEntryDetail(ui, data) {
     const entry = data.entry || {};
     const identity = data.primary_identity || {};
@@ -777,9 +961,13 @@
     const classifications = Array.isArray(data.mapping_classifications) ? data.mapping_classifications : [];
     const cklLinks = Array.isArray(data.ckl_word_studies) ? data.ckl_word_studies : [];
     const cautions = Array.isArray(data.cautions) ? data.cautions : [];
+    const depth = data.expanded_depth || {};
+    const contextualSense = depth.contextual_sense || {};
     const language = entry.language || identity.language || "";
     const strongs = entry.strongs_number || identity.strongs_number || "";
     const entryId = entry.id !== undefined && entry.id !== null ? String(entry.id) : "";
+    const contextualSection = renderContextualSenseSection(contextualSense);
+    const expandedDepthSection = renderExpandedDepth(depth, language);
     const formItems = Array.isArray(forms.items) ? forms.items : [];
     const sourceLemmaList = Array.isArray(lemmaDistinction.source_lemmas) ? lemmaDistinction.source_lemmas : [];
     const missingFields = Array.isArray(gaps.missing_entry_fields) ? gaps.missing_entry_fields : [];
@@ -815,6 +1003,8 @@
             ${definitions.usage_notes ? `<p class="lexicon-definition-full"><span>Usage notes:</span> ${escapeHtml(definitions.usage_notes)}</p>` : ""}
           </section>
 
+          ${contextualSection}
+
           <section class="lexicon-entry-section" aria-labelledby="lexicon-entry-grammar-heading">
             <h5 id="lexicon-entry-grammar-heading">Grammatical information</h5>
             <dl class="lexicon-detail-grid">
@@ -825,7 +1015,10 @@
               <div><dt>Pronunciation</dt><dd>${entry.pronunciation ? escapeHtml(entry.pronunciation) : `<span class="lexicon-gap-note">Not provided by the source.</span>`}</dd></div>
             </dl>
             <p class="lexicon-note">${escapeHtml(grammar.note || "Token-specific grammar is shown with each occurrence and word form.")}</p>
+            ${grammar.entry_morphology_explanation && grammar.entry_morphology_explanation.plain_language ? `<p class="lexicon-plain-morphology" data-entry-morphology-plain>${escapeHtml(grammar.entry_morphology_explanation.plain_language)}</p>` : ""}
           </section>
+
+          ${expandedDepthSection}
 
           <section class="lexicon-entry-section" aria-labelledby="lexicon-entry-concordance-heading">
             <h5 id="lexicon-entry-concordance-heading">Concordance</h5>
@@ -896,7 +1089,7 @@
           <section class="lexicon-entry-section" aria-labelledby="lexicon-entry-ckl-heading">
             <h5 id="lexicon-entry-ckl-heading">Curated CKL research</h5>
             ${cklLinks.length
-              ? `<ul class="lexicon-ckl-list">${cklLinks.map((link) => `<li><a href="/?canonical=${encodeURIComponent(link.object_id || "")}">${escapeHtml(link.title || link.object_id || "Curated word study")}</a> <span class="lexicon-chip">${escapeHtml(link.review_status || "review status not recorded")}</span></li>`).join("")}</ul>`
+              ? `<ul class="lexicon-ckl-list">${cklLinks.map((link) => `<li><a href="/?canonical=${encodeURIComponent(link.object_id || "")}">${escapeHtml(link.title || link.object_id || "Curated word study")}</a> <span class="lexicon-chip">${escapeHtml(link.review_status || "review status not recorded")}</span>${link.matched_identifier_type ? ` <span class="lexicon-source-id">Explicit ${escapeHtml(String(link.matched_identifier_type).replaceAll("_", " "))} reference: ${escapeHtml(link.matched_value || link.matched_strongs_number || "")}</span>` : ""}</li>`).join("")}</ul>`
               : `<p class="lexicon-gap-note">No curated CKL word-study links are recorded for this entry. Dictionary data stays separate from curated research.</p>`}
           </section>
 
@@ -1054,6 +1247,9 @@
     const morphology = morphologyText(occurrence.morphology, occurrence.morphology_code);
     const statusLabel = resolutionStatusLabel(occurrence.resolution_status, occurrence.resolution_reason);
     const navLabel = navigationStatusLabel(navigation);
+    const plainMorphology = occurrence.morphology_explanation && occurrence.morphology_explanation.plain_language
+      ? occurrence.morphology_explanation.plain_language
+      : "";
     return `
       <li class="lexicon-occurrence" data-lexicon-occurrence data-lexicon-occurrence-index="${index}" data-navigation-status="${escapeHtml(navigation.status || "")}">
         <button type="button" class="lexicon-occurrence-button" data-lexicon-occurrence-index="${index}" data-testid="lexicon-occurrence">
@@ -1067,6 +1263,7 @@
             ${occurrence.strongs_number ? `<span class="lexicon-chip">${escapeHtml(occurrence.strongs_number)}</span>` : ""}
             ${morphology ? `<span class="lexicon-morph-code">${escapeHtml(morphology)}</span>` : ""}
           </span>
+          ${plainMorphology ? `<span class="lexicon-occurrence-plain-morphology">${escapeHtml(plainMorphology)}</span>` : ""}
           <span class="lexicon-occurrence-badges">
             <span class="lexicon-status-chip lexicon-status-chip--${escapeHtml(occurrence.resolution_status || "unresolved")}">${escapeHtml(statusLabel)}</span>
             <span class="lexicon-status-chip lexicon-status-chip--nav-${escapeHtml(navigation.status || "unknown")}">${escapeHtml(navLabel)}</span>
@@ -1168,6 +1365,9 @@
     handleOccurrenceClick,
     renderOccurrence,
     renderSearchEntryCard,
+    renderEntryDetail,
+    renderContextualSenseSection,
+    renderExpandedDepth,
     booksForTestament,
     languageAttributes,
     languageLabel,
