@@ -275,7 +275,8 @@ than a separate lexical request for every displayed word.
 
 ## 8. Regression evidence
 
-The following results were observed in this local environment:
+The following results were observed in this local environment, including the
+final Lexicon 1.0 acceptance checkpoint on `eb738f42`:
 
 | Check | Result |
 | --- | --- |
@@ -285,7 +286,9 @@ The following results were observed in this local environment:
 | LX7 Playwright browser tests (`tests/playwright/test_lexicon_lx7.py`) | **12 passed** in 52.81 s on the final test file |
 | Full Playwright Chromium suite (`tests/playwright`) | **59 passed** in 252.10 s on the final code and test file |
 | Full WebKit suite (`tests/webkit`) | **13 passed** in 65.46 s |
-| Full non-GUI Python suite (local combined run, includes LX2–LX7 Python tests and browser-integration Selenium files) | **3,012 passed, 65 skipped**; 2 failures outside LX7: `test_gui_diagnostics` needed the CI-created `.bhf` directory (passes when `.bhf` exists: 2 passed), and `tests/test_web_ui_selenium.py::test_reader_translation_request_completes_during_study_pack_generation` failed its pack-still-running timing assertion on this fast local machine (Firefox integration file; unrelated to LX7). |
+| Full non-GUI Python suite (CI job command: `pytest -q -n 2 --dist loadfile --ignore=tests/gui --ignore=tests/test_web_ui_selenium.py --ignore=tests/test_ne6_geography_selenium.py`) | **3,060 passed, 64 skipped, 2 warnings, 6,024 subtests passed** in 891.44 s, run with the CI-equivalent `.bhf` precondition directory present |
+| Missing `.bhf` precondition (`test_gui_diagnostics.py`) | Resolved with the standard CI setup `mkdir -p artifacts/python .bhf`; `tests/test_gui_diagnostics.py` **2 passed**. The directory is local, gitignored runtime state created by CI on a fresh checkout. |
+| Pack-generation concurrency (`tests/test_web_ui_selenium.py::test_reader_translation_request_completes_during_study_pack_generation`) | **1 passed** in 22.44 s. The wall-clock "pack still running" assertion was replaced by a deterministic server-side gate that holds study pack generation while the Bible chapter request and a translation change complete, then releases pack generation and asserts the pack completes with HTTP 200 and `pack_id = study`. No sleeps, production slowdown, or weakened assertions were added. |
 | Framework validation (`python tools/validate.py framework/`) | **94 modules valid** |
 | NE-9C/NE-10 compatibility (`tools/validate_ne9c_current_compatibility.py`) | **passed** (read-only) |
 | CKL validation (`tools/ckl_validate.py --root framework/canonical_library`) | **687 valid, 0 errors, 14 pre-existing warnings**; CKL files unchanged |
@@ -293,8 +296,38 @@ The following results were observed in this local environment:
 | Targeted Selenium GUI lexicon tests (`tests/gui/test_lexicon_lx4_ui.py`, `lx5`, `lx6`) | **3 passed** in 18.73 s |
 | Full Selenium GUI suite (`tests/gui`) | **271 passed** in 1439.77 s (23:59) in the local Chrome run |
 | Docker production build and smoke | **passed locally.** `docker build -t bhf-lx7-smoke .` exited 0 with strict lexical validation and smoke run during seed build. A started container returned `/api/health` `{"status":"ok","service":"bhf-web"}`, `/api/lexicon/search?q=H2617` returned the expected H2617 entry, and `/` served `lexicon-interlinear.js?v=20261227lx7`, `htmx-lite.js?v=20261227lx7`, and `style.css?v=20261227lx7`. Container removed after smoke; CI production Docker gate still runs on the release workflow. |
-| Hosted Vercel preview verification | **pending** until the final LX7 commit is pushed and protected preview access is available |
-| Required GitHub PR checks on final commit | **pending push**; the report will remain accurate to the checks that complete |
+| Hosted Vercel preview verification (checkpoint `eb738f42`, 2026-12-28) | **passed** against the protected preview deployment using authenticated `vercel curl` (Vercel CLI 69.10.0, user `mcscwizzy`); deployment protection was not disabled. Details below. |
+| Required GitHub PR checks on checkpoint `eb738f42` | **all passed**: `validate` (2m17s), `validate-build-package` (27s), `WebKit Safari and PWA research tests` (2m39s), `Vercel` (deployment completed), `gui` (40m42s), and `Vercel Preview Comments`. |
+
+### Hosted Vercel verification (checkpoint `eb738f42`)
+
+The protected preview deployment
+`https://biblical-hermeneutics-framework-r3bd4p443-mcscwizzys-projects.vercel.app`
+(`dpl_BxNYtpFpEf6WYQVzfEaddQCpzR6W`, project
+`biblical-hermeneutics-framework`, target `preview`, status Ready) matched
+`githubCommitSha` `eb738f42d4819f2e01fcaf7ea91f34adc8114f58`.
+
+- Hosted `/` served `lexicon-interlinear.js?v=20261227lx7`,
+  `htmx-lite.js?v=20261227lx7`, and `style.css?v=20261227lx7`; hosted
+  `/static/sw.js` contained `CACHE_VERSION = "v88"` and the `20261227lx7`
+  precache entries.
+- Hosted `GET /api/lexicon/verse-tokens?book=John&chapter=1&verse=1` returned
+  HTTP 200 with `cache-control: public, max-age=300`, 17 verified tokens,
+  John 1:1 identity versification, G3056 λόγος at position 5, empty
+  `verified_edition_mappings`, and no sentinel query parameters in the
+  response.
+- Hosted `POST /api/study/actions` for John 1:1 position 5 G3056 returned
+  `action = word_study`, `status = complete`, and a complete `word_study`
+  payload containing G3056 with no sentinel text.
+- Hosted `GET /api/lexicon/search?q=H2617&language=hebrew` returned H2617
+  חֶסֶד, and `GET /api/lexicon/entry?language=greek&strongs=G3056&book=John&chapter=1&verse=1`
+  returned lemma λόγος with `expanded_depth.status = expanded`.
+- Hosted `/api/offline/manifest` reported the lexicon pack at
+  `8,832,836` bytes with URL `/static/data/lexicon/lexicon-pack.json.gz`
+  and SHA-256
+  `29ae52cfcf3bc8a1fc1675e079c092a0ea7cebbd3e3fde97a784a532b0a868f9`;
+  hosted `/static/data/lexicon/lexicon-pack.json.gz` returned HTTP 200 with
+  `content-length: 8832836`.
 
 The LX7 changes did not modify CKL content, lexical source data, the offline
 pack, or LX2–LX6 scholarly outputs. Existing LX3/LX5/LX6 browser tests were
@@ -308,11 +341,15 @@ not removed or weakened.
 1. **AC-O2 manual checks (BLOCKED):** complete the owner checklist in section 5
    (desktop/mobile screen reader and 200% zoom) before marking AC-O2 passed.
 2. **Final PR verification:** local full Playwright (59 passed), full Selenium
-   GUI (271 passed), LX7 browser/module tests, WebKit (13 passed), and Docker
-   build/smoke all passed. Hosted protected Vercel preview verification and
-   required GitHub PR checks must be verified on the final pushed commit
-   through the normal preview PR workflow. Do not disable deployment protection
-   or bypass required checks.
+   GUI (271 passed), LX7 browser/module tests, WebKit (13 passed), Docker
+   build/smoke, targeted `.bhf` precondition checks, pack-concurrency test, and
+   full non-GUI Python regression (3,060 passed, 64 skipped, 6,024 subtests)
+   all passed. Hosted protected Vercel preview verification passed on checkpoint
+   `eb738f42`, and the required GitHub PR checks on `eb738f42` all passed
+   without disabling deployment protection or bypassing checks. The acceptance
+   checkpoint corrective commit changes only `tests/test_web_ui_selenium.py` and
+   this report; it preserves runtime behavior, the lexical dataset, and the
+   offline pack, and runs the normal preview PR checks again.
 3. **Promotion-only `Production release gate`:** runs only through the normal
    `preview` → `master` workflow after human acceptance. LX7 does not merge
    PR #131 and does not promote to `master`.
