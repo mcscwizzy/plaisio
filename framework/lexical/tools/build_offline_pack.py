@@ -22,8 +22,10 @@ from pathlib import Path
 from typing import Any, Iterable, Sequence
 
 from framework.canonical_library.lexicon_morphology import explain_morphology
+from framework.lexical.provenance import DATASET_LOGICAL_SHA256_KEY
 
 DEFAULT_DATABASE = Path(__file__).resolve().parents[1] / "database" / "lexicon.sqlite"
+DEFAULT_DATABASE_MANIFEST = DEFAULT_DATABASE.with_name("lexicon.manifest.json")
 DEFAULT_RENDERINGS = Path(__file__).resolve().parents[1] / "database" / "renderings.json.gz"
 DEFAULT_OUTPUT = (
     Path(__file__).resolve().parents[3]
@@ -90,6 +92,42 @@ def _renderings(path: Path) -> dict[str, Any]:
     return entries if isinstance(entries, dict) else {}
 
 
+def _load_database_manifest(
+    database: Path, connection: sqlite3.Connection
+) -> dict[str, Any]:
+    """Load the manifest next to the database or the packaged lexical archive.
+
+    When the packaged SQLite file is absent, ``bundled_lexical_database_path``
+    materializes it in the runtime directory without a sibling manifest. The
+    packaged manifest is accepted only when the database carries the same
+    stamped dataset logical hash, so other databases still fail closed.
+    """
+
+    siblings = (database.with_name("lexicon.manifest.json"), DEFAULT_DATABASE_MANIFEST)
+    for index, manifest_path in enumerate(siblings):
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(manifest, dict):
+            continue
+        if index == 0:
+            return manifest
+        expected = str(manifest.get("logical_sha256") or "").strip()
+        if not expected:
+            continue
+        try:
+            row = connection.execute(
+                "SELECT value FROM lexical_metadata WHERE key = ?",
+                (DATASET_LOGICAL_SHA256_KEY,),
+            ).fetchone()
+        except sqlite3.Error:
+            continue
+        if row is not None and str(row[0] or "").strip() == expected:
+            return manifest
+    return {}
+
+
 def build_pack_payload(
     database_path: str | Path,
     *,
@@ -100,15 +138,12 @@ def build_pack_payload(
     database = Path(database_path)
     if not database.is_file():
         raise FileNotFoundError(f"Lexical database is not available: {database}")
-    manifest_path = database.with_name("lexicon.manifest.json")
-    try:
-        database_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        database_manifest = {}
 
     connection = sqlite3.connect(f"file:{database}?mode=ro", uri=True)
     connection.row_factory = sqlite3.Row
+    database_manifest: dict[str, Any] = {}
     try:
+        database_manifest = _load_database_manifest(database, connection)
         books = list(BOOKS)
         book_index = {book: index for index, book in enumerate(books)}
         for row in connection.execute(
