@@ -163,5 +163,8 @@ def test_canonical_browser_opens_editor_for_draft_object(driver, wait, canonical
     )
     page.click('[data-testid="canonical-editor-save"]')
 
-    wait.until(lambda _driver: "Saved Joel." in _driver.find_element(By.TAG_NAME, "body").text)
-    wait.until(lambda _driver: payload["summary"] in _driver.find_element(By.TAG_NAME, "body").text)
+    def _body_text(browser):
+        return browser.execute_script("return document.body ? document.body.innerText : ''")
+
+    wait.until(lambda _driver: "Saved Joel." in _body_text(_driver))
+    wait.until(lambda _driver: payload["summary"] in _body_text(_driver))
