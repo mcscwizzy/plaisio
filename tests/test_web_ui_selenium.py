@@ -40,6 +40,8 @@ try:
     from selenium.webdriver.support import expected_conditions as EC
     from selenium.webdriver.support.ui import Select, WebDriverWait
 
+    from tests.gui.waits import wait_for_visible_reader_control as _wait_for_visible_reader_control
+
     HAS_SELENIUM = True
 except ImportError:  # pragma: no cover - optional local dependency
     webdriver = None
@@ -47,6 +49,7 @@ except ImportError:  # pragma: no cover - optional local dependency
     By = None
     EC = None
     WebDriverWait = None
+    _wait_for_visible_reader_control = None
     HAS_SELENIUM = False
 
 
@@ -129,25 +132,6 @@ def _wait_for_clickable_target(driver, selector: str, timeout: float = 30.0) -> 
         if (panel?.getAnimations?.().some(animation => animation.playState === 'running')) return false;
         element.scrollIntoView({block: 'center', inline: 'nearest'});
         const rect = element.getBoundingClientRect();
-        const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
-        return Boolean(hit && (hit === element || element.contains(hit)));
-        """,
-        selector,
-    ))
-
-
-def _wait_for_visible_reader_control(driver, selector: str, timeout: float = 20.0) -> None:
-    wait = WebDriverWait(driver, timeout)
-    wait.until(lambda browser: browser.execute_script(
-        """
-        const element = document.querySelector(arguments[0]);
-        if (!element || !element.isConnected) return false;
-        if (document.body.classList.contains('reader-mobile-chrome-hidden')) return false;
-        const toolbar = document.querySelector('[data-reader-toolbar]');
-        if (toolbar?.getAnimations?.().some(animation => animation.playState === 'running')) return false;
-        const rect = element.getBoundingClientRect();
-        if (rect.width <= 0 || rect.height <= 0) return false;
-        if (rect.top < 0 || rect.bottom > window.innerHeight) return false;
         const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
         return Boolean(hit && (hit === element || element.contains(hit)));
         """,
