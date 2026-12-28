@@ -295,15 +295,16 @@ commits were missing):
 - `.venv/bin/python -m pytest -q tests/test_ckl_coverage_report.py tests/test_ckl_index_lifecycle.py tests/test_ckl_provider_consumers.py tests/test_ckl_scope_semantics.py tests/test_ckl_structured_claims.py tests/test_verified_ckl_provider.py tests/test_vercel_ckl_index.py` — **46 passed**.
 - `.venv/bin/python tools/validate_ne9c_current_compatibility.py` — **passed** (NE-9C/NE-10 read-only hashes unchanged).
 - Logged hash verification: host logical SHA-256 **`67b3b000bef50a0c687089dd1227c90c4978116b39d4b60006f28809c5029c77`**.
-- Selenium GUI: targeted LX5 UI check passed earlier (1 passed); full local Selenium GUI run result is reported below.
-- Docker build and smoke: reported below.
-- Hosted Vercel preview and GitHub PR checks: reported in section 9.
+- `.venv/bin/python -m pytest -q tests/gui` — **270 passed in 1319.28s (21:59)** (full local Selenium GUI suite, including LX5 UI and reader/PWA checks). The first full local pass found one stale reader asset-version assertion in `tests/gui/test_bible_reader_phase1.py` (updated from `20261227lx4final1` to `20261227lx5final2`) and one local test-server environment mismatch in `tests/gui/conftest.py` (the fixture now sets the same `BHF_LOCAL_EDITORIAL_PREVIEW=1` and `BHF_ENVIRONMENT=local` values as `docker-compose.selenium.yml` for the local preview-scope test). After those fixes, the full suite passed cleanly.
+- Docker build and smoke: passed; logical hash matches the manifest (details below).
+- Hosted Vercel preview and GitHub PR checks: passed (details below and in section 9).
 - `git diff --check`: reported below.
 
 ### Gold-standard acceptance cases exercised by tests
 
-- **H2617 — hesed**: BDB expanded senses, citations, and root relations; Psalm
-  23:6 contextual lookup; transliteration alias search (`hesed`/`checed`).
+- **H2617 — hesed**: BDB expanded senses, citations, and root relations;
+  Psalm 23:6 returns explicit `not_attested` contextual status with no
+  inferred meaning; transliteration alias search (`hesed`/`checed`).
 - **H430 — elohim**: expanded BDB senses and plural morphology explanation;
   literal/source meanings stay distinct from contextual claims.
 - **H1254 — bara**: expanded BDB entry; Genesis 1:1 Qal perfect 3ms plain
@@ -327,10 +328,54 @@ commits were missing):
 ### Docker and hosted results
 
 - **Docker build and smoke (2026-12-27):** `docker build -t bhf-lx5-local .` completed with exit 0 (image 565,643,840 bytes; build context 139.66 MB). The image's `/app/.bhf-seed/lexicon.sqlite` is `359,792,640` bytes and has logical SHA-256 **`67b3b000bef50a0c687089dd1227c90c4978116b39d4b60006f28809c5029c77`**, matching the packaged manifest and host database exactly. The image contains the packaged archive with SHA-256 `fb387dfbedab0aa6d0fed997084fb5c10a3b1ef57df5c677d5d8f64e17a39d6c` (69,731,260 bytes), excludes the developer's local generated `lexicon.sqlite` (`local_db_in_image False`), passes `validate_lexicon --strict` (`14,197 entries, 14 sources`), and passes `smoke_lexicon` 2/2. Two initial build attempts failed because the host disk filled; the final build used the corrected official STEPBible filenames, the updated OSHB redistribution status, and the narrowed `.dockerignore`. No Docker build failure remains in the final artifacts.
-- [Pending hosted Vercel preview verification results.]
-- [Pending GitHub PR check results.]
+- **Hosted Vercel preview (2026-12-27):** authenticated checks against the protected preview deployment for runtime commit `7563d77b` passed; see section 9 for the deployment and endpoint evidence. Deployment protection was not disabled.
+- **GitHub PR checks for runtime commit `7563d77b` (2026-12-27/28):** all required checks passed: `validate` (2m2s), `validate-build-package` (35s), `WebKit Safari and PWA research tests` (2m11s), `Vercel` (deployment completed), and `gui` (`GUI tests`, 40m40s). `Vercel Preview Comments` also passed. A docs-only report follow-up commit may follow; it does not change runtime behavior.
 
-## 9. Screenshots and visual inspection
+## 9. Hosted Vercel verification
+
+Verified on 2026-12-27 against the protected Vercel preview deployment for the
+LX5 runtime commit `7563d77b` on `feature/lexicon-v1-readiness`, using the
+authenticated Vercel CLI (`mcscwizzy`, Vercel CLI 69.10.0) and `vercel curl`
+automatic protection bypass. Deployment protection was **not** disabled.
+
+- Deployment: `https://biblical-hermeneutics-framework-2cyh1cjpe-mcscwizzys-projects.vercel.app`
+  (`dpl_DdpD9Ebsp9DeaZJajfyusukHDfv7`; project
+  `biblical-hermeneutics-framework`, target `preview`, status Ready;
+  `vercel inspect` confirmed Ready and `vercel list --json` matched
+  `githubCommitSha` `7563d77b77700f1363819c7fac27bfacaa016b3c`).
+- Hosted `GET /api/lexicon/entry?language=greek&strongs=G3056&book=John&chapter=1&verse=1`
+  returned HTTP 200 with lemma λόγος, `expanded_depth.status = expanded`,
+  `contextual_sense.status = attested`, sense `III`, and `uncertain = false`.
+- Hosted `GET /api/lexicon/entry?language=hebrew&strongs=H2617` returned HTTP
+  200 with lemma חֶסֶד, 2 expanded entries, 7 senses, six relation items,
+  `semantic_domains.status = not_available` with zero items, and
+  `contextual_sense.status = no_reference` when no verse was supplied.
+- Hosted `GET /api/lexicon/entry?language=hebrew&strongs=H1723` returned HTTP
+  200 with `expanded_depth.status = strongs_gloss_only` and the explicit
+  Strong's-gloss-only notice.
+- Hosted `GET /api/lexicon/entry?language=greek&strongs=G4151&book=John&chapter=3&verse=8`
+  returned `contextual_sense.status = multiple_attested`, `uncertain = true`,
+  two attested options, and the uncertainty note.
+- Hosted `GET /api/lexicon/verse-tokens?book=Genesis&chapter=1&verse=1`
+  returned HTTP 200 with `cache-control: public, max-age=300`, seven verified
+  tokens (`H7225`, `H1254`, `H430`, `H853`, `H8064`, `H853`, `H776`), the LX4
+  alignment object (`verified_edition_mappings: []` and the imported-translation
+  versification assumption), plain-language morphology on H1254, and
+  `contextual_sense.status = not_attested` for H1254. Hosted sentinel query
+  parameters (`selected_text`, `translation_text`) were absent from the
+  response. Hosted POST to the token endpoint returned HTTP 405. Hosted John
+  7:53 returned `versification.status = edition_gap`, zero tokens, and the
+  explicit no-equivalent notice.
+- Hosted `GET /api/lexicon/search?q=H2617&language=hebrew` returned H2617
+  חֶסֶד. Hosted `/` contained `style.css?v=20261227lx5final2`,
+  `htmx-lite.js?v=20261227lx5final2`, and
+  `lexicon-workspace.js?v=20261227lx5final2`; hosted `/static/style.css`
+  imported `lexicon.css?v=20261227lx5final2`; hosted `/sw.js` contained
+  `CACHE_VERSION = "v86"` and the `20261227lx5final2` precache entries.
+- A docs-only report follow-up commit may follow this runtime commit; it does
+  not change the verified runtime behavior.
+
+## 10. Screenshots and visual inspection
 
 Captured by Playwright Chromium on the local test server and committed under
 `docs/screenshots/`:
@@ -347,7 +392,7 @@ the existing floating close control sits near the grammar area; it did not
 cover required content in the inspected screenshot, but it is a small layout
 collision to watch in future UI work.
 
-## 10. Known limitations
+## 11. Known limitations
 
 - Semantic domains are intentionally empty (0 rows): no license-cleared
   semantic-domain dataset exists, and domains are not inferred.
@@ -376,7 +421,7 @@ collision to watch in future UI work.
 - Hosted deployment protection remains enabled; hosted verification uses the
   authenticated Vercel CLI and does not disable protection.
 
-## 11. Recommended LX6 scope
+## 12. Recommended LX6 scope
 
 1. Add semantic domains only from a source with cleared redistribution terms
    (for example explicitly cleared SDBH/MARBLE fields), with field-level
@@ -396,7 +441,7 @@ collision to watch in future UI work.
 6. Continue translation-independent operation and privacy guarantees; do not
    add LLM-generated definitions or import permission-restricted fields.
 
-## 12. Acceptance checklist
+## 13. Acceptance checklist
 
 - [x] Preserve LX2, LX3, and LX4 functionality and tests.
 - [x] Evaluate candidate sources and record accepted/excluded decisions.
@@ -416,8 +461,8 @@ collision to watch in future UI work.
 - [x] Gold-standard fixtures and LX2–LX5 regression, frontend, Playwright,
   WebKit, Selenium GUI, strict validation, CKL integrity, framework validation.
 - [x] Docker build/smoke and logical-hash verification (matching manifest).
-- [ ] Hosted Vercel preview and GitHub PR check results: see section 8.
+- [x] Hosted Vercel preview and GitHub PR check results: all passed (section 8/9).
 - [x] Create `docs/lexicon-v1-lx5-report.md` and update source/architecture
   documentation.
-- [ ] Commit LX5 changes to `feature/lexicon-v1-readiness` and update PR #131
+- [x] Commit LX5 changes to `feature/lexicon-v1-readiness` and update PR #131
   without merging or beginning LX6.
