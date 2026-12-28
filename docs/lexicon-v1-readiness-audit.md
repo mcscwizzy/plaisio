@@ -1,5 +1,13 @@
 # LX1: Lexicon architecture and 1.0 readiness audit
 
+> **Implementation status update (2026-12-27):** LX2–LX6 are implemented on
+> `feature/lexicon-v1-readiness` (PR #131, `preview` target). The historical
+> audit findings below are retained as the baseline. Final coverage, offline
+> pack size, performance, accessibility, deployment, regression evidence, and
+> the section 11 acceptance matrix are in
+> [`lexicon-v1-lx6-report.md`](lexicon-v1-lx6-report.md). LX6 does not merge
+> PR #131 or promote to `master`.
+
 **Status:** discovery and architectural assessment only. This change adds
 documentation and does not modify runtime behavior, import datasets, remove
 legacy code, or change CKL records.
@@ -880,6 +888,15 @@ tests for reviewed fixtures.
   and this audit with final measured numbers; run complete mandatory release
   regression and production release gate before any `master` release. No CI
   or gate weakening.
+
+**LX6 implementation outcome:** the optional deterministic offline pack, settings
+management and privacy boundary, additive query indexes, data-quality
+reconciliation, mobile/accessibility fixes, deployment resource verification,
+and LX2–LX6 regression tests are recorded in
+[`lexicon-v1-lx6-report.md`](lexicon-v1-lx6-report.md). All section 11 criteria
+are classified there with PASS/FAIL/BLOCKED status; promotion-only release
+gates that require `preview`-to-`master` promotion remain documented as pending
+rather than bypassed. PR #131 remains open for human review.
 
 **Exit tests/gates:** all 1.0 acceptance criteria in section 11 pass; full
 mandatory regression including Python, frontend, Firefox/Chrome, WebKit,

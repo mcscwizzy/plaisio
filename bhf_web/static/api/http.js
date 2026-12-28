@@ -30,6 +30,15 @@
   async function requestJson(url, options = {}, fallbackMessage = "Request failed.") {
     const resolvedUrl = resolveUrl(url);
     const method = String(options.method || "GET").toUpperCase();
+    const lexiconOfflineMode = typeof navigator !== "undefined" && navigator.onLine === false;
+    if (
+      lexiconOfflineMode
+      && window.BHFLexiconOfflinePack
+      && typeof window.BHFLexiconOfflinePack.handleRequest === "function"
+    ) {
+      const offlineResult = await window.BHFLexiconOfflinePack.handleRequest(url, options);
+      if (offlineResult !== undefined) return offlineResult;
+    }
     if (isDeviceOnlyPersonalPath(url)) {
       if (method === "GET") {
         const local = await localJsonResponse(url, {
@@ -65,6 +74,11 @@
       if (local) {
         return navigator.onLine === false ? markOffline(local) : local;
       }
+    }
+    if (method === "GET" && navigator.onLine === false && isCompanionContextRequest(url)) {
+      const fallback = await offlineFallback(url, method, options);
+      if (fallback) return markOffline(fallback);
+      throw new Error(fallbackMessage);
     }
     try {
       const requestOptions = preferLiveTranslationState || preferLiveCompanionContext
@@ -102,6 +116,14 @@
         ? markOffline(data)
         : data;
     } catch (error) {
+      if (
+        error?.name !== "AbortError"
+        && window.BHFLexiconOfflinePack
+        && typeof window.BHFLexiconOfflinePack.handleRequest === "function"
+      ) {
+        const offlineResult = await window.BHFLexiconOfflinePack.handleRequest(url, options);
+        if (offlineResult !== undefined) return offlineResult;
+      }
       const fallback = await offlineFallback(url, method, options);
       if (fallback) {
         return markOffline(fallback);

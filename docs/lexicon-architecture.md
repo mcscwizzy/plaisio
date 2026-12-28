@@ -207,6 +207,84 @@ no links; LX5 does not infer research relationships or modify CKL content.
 Device-local translation text and LX4 alignment uncertainty behavior remain
 unchanged, and no private translation text is sent to lexical APIs.
 
+## LX6 offline lexicon and performance
+
+The optional offline pack is a deterministic gzip JSON archive built from the
+committed schema-v5 SQLite database by
+`framework/lexical/tools/build_offline_pack.py`:
+
+```bash
+python -m framework.lexical.tools.build_offline_pack \
+  --output bhf_web/static/data/lexicon/lexicon-pack.json.gz
+```
+
+The build fails closed when the gzip artifact exceeds the **10,000,000-byte**
+budget. The LX6 artifact is **8,832,836 bytes gzip** (uncompressed
+52,185,725 bytes; SHA-256
+`29ae52cfcf3bc8a1fc1675e079c092a0ea7cebbd3e3fde97a784a532b0a868f9`,
+pack version `lx6-67b3b000bef50a0c`) and has a companion manifest. It carries
+a string-table/column-array encoding of 14,197 entries, 14,947 expanded source
+entries, 27,170 senses, 54,442 citations, 23,934 relations, 444,339 tokens
+across all 66 tokenized/represented books, 31,178 verse-map entries, 4,066
+morphology-code explanations, source attribution, and edition-gap metadata.
+Some token payload fields and sparse transliteration overrides are derived or
+omitted client-side to stay within the budget; the pack is not a replacement
+for the full server SQLite database.
+
+`bhf_web/static/lexicon-offline.js` is the client-side engine. It supports
+Strong's, lemma, transliteration, and word-form search; concise definitions;
+verse tokens; morphology; paginated concordance; Word Study; source
+attribution; versification/edition-gap states; and translation-independent
+alignment using the existing LX4 alignment module. It mirrors the server
+payload shapes for supported routes and never includes semantic domains,
+curated CKL word-study links, or private translation text. `lexicon-offline-pack.js`
+manages the optional pack in IndexedDB (`lexiconPack` store, metadata key
+`pack:lexicon`): explicit install only, manifest and SHA-256 verification,
+download progress/cancel/retry, atomic replacement, update detection, corrupt
+pack rejection, and removal that touches no personal store. The service worker
+bypasses `/static/data/lexicon/` with `cache: "no-store"` and never precaches
+the pack or manifest.
+
+Online behavior is unchanged: API requests use the server when online and keep
+LX5 scholarly depth. The browser falls back to the installed pack when
+`navigator.onLine === false` or a live fetch fails. With no installed pack or
+cached data, lexical actions show an explicit unavailable-offline message.
+
+For performance, schema v5 retains the same logical dataset hash
+(`67b3b000bef50a0c687089dd1227c90c4978116b39d4b60006f28809c5029c77`) and adds
+six additive indexes for the hot search/occurrence/depth lookups (schema
+version remains 5). The LX6 measurements are recorded in
+[`lexicon-v1-lx6-report.md`](lexicon-v1-lx6-report.md): direct-service search
+p95 is 0.08 ms, local HTTP search p95 is 1.73–1.75 ms, local HTTP Word Study
+p95 is 4.52–5.25 ms, cold-start extraction median is 3.38 s, browser offline
+alignment of a 58-token verse is under 4 ms, and browser offline search UI
+render p95 is about 36 ms on the documented test machine. These numbers
+exclude hosted network latency and do not claim hosted measurements.
+
+### Data coverage reconciliation
+
+LX6 corrected the LX5 coverage measurement that compared Greek expanded
+source entries with Greek dictionary entries. The dictionary-entry and
+expanded-source-entry aggregates are now reported separately:
+
+- Greek: 5,523 dictionary entries; 5,413 dictionary entries with at least one
+  citation; 5,598 expanded source entries with citations; 5,523 dictionary
+  entries with expanded data.
+- Hebrew: 8,021 dictionary entries; 2,532 dictionary entries with citations;
+  2,588 expanded source entries with citations; 7,990 with expanded data and
+  31 gloss-only entries.
+- Aramaic: 653 dictionary entries; 238 dictionary entries with citations; 243
+  expanded source entries with citations.
+- Total dictionary entries (14,197), expanded entries (14,947), senses
+  (27,170), citations (54,442), relations (23,934), morphology explanations
+  (2,385), sources (14), tokens (444,339), and word forms (136,361) remain
+  unchanged.
+
+The difference is source-entry versus dictionary-entry aggregation: TBESG has
+multiple source entries that map to the same Strong's/dictionary identity.
+No dictionary rows, CKL content, or scholarly source data were changed for
+this correction.
+
 ## Morphology
 
 `framework/canonical_library/lexicon_morphology.py` decodes Hebrew/Aramaic
@@ -245,5 +323,13 @@ expansions come from pinned TEHMC/TEGMC rows when available.
   are available only where TBESG/BDB explicitly cite a verse for a sense.
 - LX4 heuristic alignment and LX5 contextual sense are distinct: alignment
   candidates are not verified mappings and never imply a contextual sense.
-- Optional offline Word Study data packaging, accessibility polish, and 1.0
-  release budgets remain LX6 work.
+- The optional offline pack includes expanded source depth where practical
+  within the 10 MB gzip budget, but derived omissible token fields and
+  omitted online-only links (CKL research, semantic domains) mean it is not
+  the full server database. Offline source attribution and limitations are
+  shown explicitly in Settings and in lexical results.
+- Accessibility polish was verified with automated viewport, focus, target
+  size, overflow, RTL, and dark/light checks; a manual screen-reader review has
+  not been performed. See the LX6 report for the recorded manual-check status.
+- Deferred scholarly limitations remain semantic domains, unavailable Greek
+  root relationships, and expansion of the 31 gloss-only Hebrew entries.

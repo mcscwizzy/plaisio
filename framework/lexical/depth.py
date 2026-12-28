@@ -323,46 +323,67 @@ def _expanded_sources(
         """,
         (language, strongs_number),
     ).fetchall()
+    if not rows:
+        return []
+    expanded_ids = [row["id"] for row in rows]
+    placeholders = ",".join("?" for _ in expanded_ids)
+    all_sense_rows = connection.execute(
+        f"""
+        SELECT id, expanded_entry_id, sense_number, label, definition,
+               source_locator, sort_order, license, attribution
+        FROM lexical_senses
+        WHERE expanded_entry_id IN ({placeholders})
+        ORDER BY expanded_entry_id, sort_order, id
+        """,
+        tuple(expanded_ids),
+    ).fetchall()
+    senses_by_entry: dict[str, list[Any]] = {str(item): [] for item in expanded_ids}
+    for sense_row in all_sense_rows:
+        senses_by_entry.setdefault(str(sense_row["expanded_entry_id"]), []).append(sense_row)
+    sampled_sense_ids = [
+        str(sense["id"])
+        for sense_list in senses_by_entry.values()
+        for sense in sense_list[:MAX_SENSES_PER_SOURCE]
+    ]
+    citations_by_sense: dict[str, list[dict[str, Any]]] = {}
+    if sampled_sense_ids and _table_exists(connection, "lexical_sense_citations"):
+        placeholders = ",".join("?" for _ in sampled_sense_ids)
+        citation_rows = connection.execute(
+            f"""
+            SELECT sense_id, book, chapter, verse, source_reference
+            FROM (
+                SELECT sense_id, book, chapter, verse, source_reference,
+                       ROW_NUMBER() OVER (
+                           PARTITION BY sense_id
+                           ORDER BY book, chapter, verse
+                       ) AS sample_rank
+                FROM lexical_sense_citations
+                WHERE sense_id IN ({placeholders})
+            )
+            WHERE sample_rank <= ?
+            ORDER BY sense_id, book, chapter, verse
+            """,
+            (*sampled_sense_ids, MAX_SAMPLE_CITATIONS),
+        ).fetchall()
+        for item in citation_rows:
+            citations_by_sense.setdefault(str(item["sense_id"]), []).append(
+                {
+                    "reference": f"{item['book']} {item['chapter']}:{item['verse']}",
+                    "book": item["book"],
+                    "chapter": int(item["chapter"]),
+                    "verse": int(item["verse"]),
+                    "source_reference": item["source_reference"],
+                }
+            )
     result: list[dict[str, Any]] = []
     for row in rows:
         source = str(row["source"])
         metadata = sources.get(source, {})
-        sense_rows = connection.execute(
-            """
-            SELECT id, sense_number, label, definition, source_locator,
-                   sort_order, license, attribution
-            FROM lexical_senses
-            WHERE expanded_entry_id = ?
-            ORDER BY sort_order, id
-            LIMIT ?
-            """,
-            (row["id"], MAX_SENSES_PER_SOURCE + 1),
-        ).fetchall()
-        senses_truncated = len(sense_rows) > MAX_SENSES_PER_SOURCE
+        all_senses = senses_by_entry.get(str(row["id"]), [])
+        senses_truncated = len(all_senses) > MAX_SENSES_PER_SOURCE
         senses: list[dict[str, Any]] = []
-        for sense in sense_rows[:MAX_SENSES_PER_SOURCE]:
-            citations = []
-            if _table_exists(connection, "lexical_sense_citations"):
-                citation_rows = connection.execute(
-                    """
-                    SELECT book, chapter, verse, source_reference
-                    FROM lexical_sense_citations
-                    WHERE sense_id = ?
-                    ORDER BY book, chapter, verse
-                    LIMIT ?
-                    """,
-                    (sense["id"], MAX_SAMPLE_CITATIONS),
-                ).fetchall()
-                citations = [
-                    {
-                        "reference": f"{item['book']} {item['chapter']}:{item['verse']}",
-                        "book": item["book"],
-                        "chapter": int(item["chapter"]),
-                        "verse": int(item["verse"]),
-                        "source_reference": item["source_reference"],
-                    }
-                    for item in citation_rows
-                ]
+        for sense in all_senses[:MAX_SENSES_PER_SOURCE]:
+            citations = list(citations_by_sense.get(str(sense["id"]), []))
             senses.append(
                 {
                     "id": sense["id"],
@@ -389,7 +410,7 @@ def _expanded_sources(
                 "definition": _clip(row["definition"]),
                 "short_gloss": row["short_gloss"],
                 "senses": senses,
-                "senses_total": len(sense_rows),
+                "senses_total": len(all_senses),
                 "senses_truncated": senses_truncated,
                 "senses_limit": MAX_SENSES_PER_SOURCE,
                 "provenance": {
@@ -446,9 +467,9 @@ def _semantic_domains(
 
 def _relations(
     connection: sqlite3.Connection, language: str, strongs_number: str
-) -> list[dict[str, Any]]:
+) -> dict[str, Any]:
     if not _table_exists(connection, "lexical_relations"):
-        return []
+        return {"items": [], "total": 0, "truncated": False, "limit": MAX_RELATIONS}
     sources = _source_metadata(connection)
     rows = connection.execute(
         """

@@ -303,19 +303,19 @@ test("passage navigation and translation switching remain intact alongside compa
 
 test("updated reader assets and offline cache keys stay aligned", () => {
   const shellStyleVersion = template.match(/static_asset\('\/style\.css'\) \}\}\?v=([^"']+)/)?.[1];
-  assert.equal(shellStyleVersion, "20261227lx5final2");
+  assert.equal(shellStyleVersion, "20261227lx6");
   assert.match(template, /static_asset\('\/reader-appearance\.js'\) \}\}\?v=20261225reader2/);
   assert.match(template, /static_asset\('\/reader-gesture\.js'\) \}\}\?v=20261225reader1/);
-  assert.match(template, /static_asset\('\/htmx-lite\.js'\) \}\}\?v=20261227lx5final2/);
+  assert.match(template, /static_asset\('\/htmx-lite\.js'\) \}\}\?v=20261227lx6/);
   assert.match(styleCss, /styles\/reader\.css\?v=20261225reader2/);
-  assert.match(workerSource, /const CACHE_VERSION = "v86"/);
+  assert.match(workerSource, /const CACHE_VERSION = "v87"/);
   for (const asset of [
-    "/static/style.css?v=20261227lx5final2",
+    "/static/style.css?v=20261227lx6",
     "/static/styles/reader.css?v=20261225reader2",
     "/static/reader-gesture.js?v=20261225reader1",
     "/static/reader-appearance.js?v=20261225reader2",
     "/static/reader-appearance.js",
-    "/static/htmx-lite.js?v=20261227lx5final2",
+    "/static/htmx-lite.js?v=20261227lx6",
   ]) {
     assert.equal(workerSource.includes(`"${asset}"`), true, `service worker missing ${asset}`);
   }

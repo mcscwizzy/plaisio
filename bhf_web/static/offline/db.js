@@ -1,6 +1,6 @@
 (function () {
   const DB_NAME = "bhf-offline";
-  const DB_VERSION = 9;
+  const DB_VERSION = 10;
   const MAX_MAP_API_RESPONSE_BYTES = 512 * 1024;
   const STORES = [
     "apiResponses",
@@ -17,6 +17,7 @@
     "metadata",
     "tombstones",
     "vaultSettings",
+    "lexiconPack",
   ];
   // Personal records are portable. Rebuildable API and pack caches remain on
   // the device and are rehydrated from the server after a restore.
@@ -670,7 +671,9 @@
       await Promise.all(preserved.map((record) => put(storeName, record)));
     }
     const metadata = await list("metadata");
-    const packMetadata = metadata.filter((entry) => String(entry.id || "").startsWith("pack:"));
+    const packMetadata = metadata.filter(
+      (entry) => String(entry.id || "").startsWith("pack:") && entry.id !== "pack:lexicon"
+    );
     for (const entry of packMetadata) {
       await remove("metadata", entry.id);
     }
@@ -1139,6 +1142,34 @@
       && Number(record.chapter || 0) === Number(chapter || 0);
   }
 
+  async function saveLexiconPack(packRecord, metadataRecord) {
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction(["lexiconPack", "metadata"], "readwrite");
+      transaction.oncomplete = () => resolve({ installed: true, version: packRecord?.version || null });
+      transaction.onerror = () => reject(transaction.error || new Error("Offline lexicon storage failed."));
+      transaction.onabort = () => reject(transaction.error || new Error("Offline lexicon storage was aborted."));
+      transaction.objectStore("lexiconPack").put(packRecord);
+      transaction.objectStore("metadata").put(metadataRecord);
+    });
+  }
+
+  async function readLexiconPack() {
+    return get("lexiconPack", "pack");
+  }
+
+  async function removeLexiconPack() {
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction(["lexiconPack", "metadata"], "readwrite");
+      transaction.oncomplete = () => resolve({ removed: true });
+      transaction.onerror = () => reject(transaction.error || new Error("Offline lexicon removal failed."));
+      transaction.onabort = () => reject(transaction.error || new Error("Offline lexicon removal was aborted."));
+      transaction.objectStore("lexiconPack").delete("pack");
+      transaction.objectStore("metadata").delete("pack:lexicon");
+    });
+  }
+
   function normalizeUrlKey(url) {
     const resolved = new URL(String(url || "/"), window.location.origin);
     resolved.hash = "";
@@ -1186,5 +1217,8 @@
     upsertOfflineMapStudy,
     deleteOfflineMapStudy,
     purgeDeviceOnlyMutations,
+    saveLexiconPack,
+    readLexiconPack,
+    removeLexiconPack,
   };
 })();

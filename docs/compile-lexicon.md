@@ -337,6 +337,30 @@ creating or replacing the archive. Tests also decompress the packaged archive
 into a temporary directory and verify counters, provenance, morphology, word
 forms, and gold fixtures.
 
+## Build the optional offline lexicon pack (LX6)
+
+After the canonical SQLite database is rebuilt and validated, build the
+optional client-side pack deterministically:
+
+```bash
+python -m framework.lexical.tools.build_offline_pack \
+  --output bhf_web/static/data/lexicon/lexicon-pack.json.gz
+```
+
+The command writes the gzip artifact and `lexicon-pack.manifest.json`. It fails
+closed if the gzip artifact exceeds **10,000,000 bytes**. The LX6 artifact is
+**8,832,836 bytes gzip** (uncompressed 52,185,725 bytes; SHA-256
+`29ae52cfcf3bc8a1fc1675e079c092a0ea7cebbd3e3fde97a784a532b0a868f9`;
+pack version `lx6-67b3b000bef50a0c`). Rebuilding twice with the same database
+produces byte-identical output; the gzip mtime is fixed at 0. The command does
+not modify the SQLite database or CKL data. Do not commit a locally
+materialized `lexicon.sqlite`; only the compressed archive, manifest, pack, and
+pack manifest belong in Git. The pack is delivered as a static file and is not
+extracted to Vercel `/tmp`; runtime extraction continues to materialize only
+`lexicon.sqlite.gz` (expanded 381,272,064 bytes). See
+[`lexicon-v1-lx6-report.md`](lexicon-v1-lx6-report.md) for size, performance,
+and deployment measurements.
+
 ## Composite license and attribution
 
 The generated SQLite database and archive are an adapted dataset distributed

@@ -1682,7 +1682,7 @@
             unavailable.dataset.comparisonAlignmentUnavailable = "true";
             const offline = typeof navigator !== "undefined" && navigator.onLine === false;
             unavailable.textContent = offline
-              ? "Original-language token data is unavailable offline. Reconnect to compare token renderings. Full offline lexical support is planned for LX6."
+              ? "Original-language token data is unavailable offline. Install the optional offline lexicon in Settings > Install & offline data, or reconnect to compare token renderings."
               : "Original-language token data could not be loaded for this verse.";
             alignmentSection.append(unavailable);
           }

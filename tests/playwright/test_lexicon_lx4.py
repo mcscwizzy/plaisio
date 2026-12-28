@@ -67,6 +67,15 @@ def _github_alignment_xml(sentinel: str) -> str:
 
 
 def _select_text_in_active_verse(page, phrase: str, verse: int = 1) -> None:
+    page.wait_for_function(
+        """({phrase, verse}) => {
+          const root = document.querySelector(
+            `#chapter-reader .reader-pane.is-active [data-verse="${verse}"] .verse-text`
+          ) || document.querySelector(`#chapter-reader [data-verse="${verse}"] .verse-text`);
+          return Boolean(root && (root.textContent || "").includes(phrase));
+        }""",
+        arg={"phrase": phrase, "verse": verse},
+    )
     page.evaluate(
         """
         ({phrase, verse}) => {
@@ -452,7 +461,7 @@ def test_alignment_unavailable_state_is_explicit_when_tokens_cannot_load(
         unavailable = page.locator('[data-testid="alignment-unavailable"]')
         expect(unavailable).to_be_visible(timeout=30000)
         expect(unavailable).to_contain_text("Original-language data unavailable")
-        expect(unavailable).to_contain_text("LX6")
+        expect(unavailable).to_contain_text("offline lexicon")
         expect(unavailable).to_contain_text("not sent to the server")
     finally:
         page.unroute(re.compile(r".*/api/lexicon/verse-tokens.*"))

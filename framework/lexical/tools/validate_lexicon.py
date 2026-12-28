@@ -725,7 +725,47 @@ def _depth_report(connection: sqlite3.Connection) -> dict[str, Any]:
             "expanded_coverage_pct": (
                 round(with_expanded * 100.0 / total_entries, 2) if total_entries else 0.0
             ),
+            "entries_with_citation": 0,
+            "expanded_source_entries_with_citation": 0,
         }
+    for language, count in connection.execute(
+        """
+        SELECT e.language, COUNT(DISTINCT e.id) AS count
+        FROM lexical_entries AS e
+        WHERE EXISTS (
+            SELECT 1
+            FROM lexical_expanded_entries AS x
+            JOIN lexical_senses AS s ON s.expanded_entry_id = x.id
+            JOIN lexical_sense_citations AS c ON c.sense_id = s.id
+            WHERE x.language = e.language
+              AND x.strongs_number = e.strongs_number
+        )
+        GROUP BY e.language
+        ORDER BY e.language
+        """
+    ).fetchall():
+        key = str(language)
+        if key in coverage_by_language:
+            coverage_by_language[key]["entries_with_citation"] = int(count or 0)
+    for language, count in connection.execute(
+        """
+        SELECT x.language, COUNT(DISTINCT x.id) AS count
+        FROM lexical_expanded_entries AS x
+        WHERE EXISTS (
+            SELECT 1
+            FROM lexical_senses AS s
+            JOIN lexical_sense_citations AS c ON c.sense_id = s.id
+            WHERE s.expanded_entry_id = x.id
+        )
+        GROUP BY x.language
+        ORDER BY x.language
+        """
+    ).fetchall():
+        key = str(language)
+        if key in coverage_by_language:
+            coverage_by_language[key]["expanded_source_entries_with_citation"] = int(
+                count or 0
+            )
     sources_by_language: list[dict[str, Any]] = []
     for table in ("lexical_expanded_entries", "lexical_senses", "lexical_sense_citations"):
         for row in connection.execute(

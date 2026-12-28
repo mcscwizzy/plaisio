@@ -18,12 +18,12 @@
   },
   "database": {
     "archive": "framework/lexical/database/lexicon.sqlite.gz",
-    "archive_bytes": 69731260,
-    "archive_sha256": "fb387dfbedab0aa6d0fed997084fb5c10a3b1ef57df5c677d5d8f64e17a39d6c",
-    "compression_ratio": 0.1938,
-    "expanded_bytes": 359792640,
+    "archive_bytes": 74699072,
+    "archive_sha256": "9ce0d5b2e359c016d0334fc1991726ea78b0b11c21f27d9dca0fd46c319c5c98",
+    "compression_ratio": 0.1959,
+    "expanded_bytes": 381272064,
     "expanded_filename": "lexicon.sqlite",
-    "expanded_sha256": "5c864f6d2a705c73d660581fa207554fa2017513b83872096442a9ea78a5d04e",
+    "expanded_sha256": "3730ea0598151310a51b5d21efdc47f5293e8458e33c33286c67a82fba69fd72",
     "gzip_mtime": 0
   },
   "excluded_sources": [

@@ -1230,9 +1230,14 @@ html[data-theme="dark"] .word-study-uncertainty {
 }
 
 .word-study-grammar-advanced > summary,
-.alignment-token-contextual > summary {
+.alignment-token-contextual > summary,
+.word-study-depth-definition > summary,
+.word-study-scholar > summary {
   cursor: pointer;
-  min-height: 36px;
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 8px 4px;
   font-weight: 600;
 }
 
@@ -1323,4 +1328,91 @@ html[data-theme="dark"] .alignment-token-uncertainty {
     display: inline-block;
     margin: 4px 0 0;
   }
+}
+
+/* LX6 optional offline lexicon management */
+.lexicon-offline-manager {
+  min-width: 0;
+}
+
+.lexicon-offline-facts {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0;
+  padding: 0;
+}
+
+.lexicon-offline-facts > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  min-width: 0;
+}
+
+.lexicon-offline-facts dt {
+  color: var(--muted, #5b6470);
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.lexicon-offline-facts dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.lexicon-offline-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.lexicon-offline-actions button {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 10px 14px;
+  white-space: normal;
+}
+
+.lexicon-offline-progress {
+  width: 100%;
+  min-height: 12px;
+  margin: 8px 0;
+}
+
+.lexicon-offline-progress-text,
+.lexicon-offline-error,
+.lexicon-offline-note,
+.lexicon-offline-update {
+  margin: 8px 0;
+  overflow-wrap: anywhere;
+}
+
+.lexicon-offline-error {
+  color: var(--danger, #9b1c1c);
+  font-weight: 600;
+}
+
+.lexicon-offline-update {
+  color: var(--accent-text, #1d4f7c);
+  font-weight: 600;
+}
+
+.lexicon-offline-note {
+  color: var(--muted, #5b6470);
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+
+@media (min-width: 640px) {
+  .lexicon-offline-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.word-study-result .answer-actions button {
+  min-height: 44px;
 }

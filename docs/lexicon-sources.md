@@ -57,6 +57,31 @@ MARBLE/MARBLE semantic fields (permission restricted), MACULA Hebrew/SDBH
 TBESH or MACULA/MARBLE/SDBH fields without documented permission, and never
 import BDAG, HALOT, TWOT, or NIDNTT.
 
+## LX6 offline pack licensing and limitations
+
+The optional offline pack is a deterministic derivative of the committed
+schema-v5 lexical database, built at release/build time by
+`framework/lexical/tools/build_offline_pack.py` and delivered as a static
+client asset (`bhf_web/static/data/lexicon/lexicon-pack.json.gz` with a
+companion manifest). It adds no new source dataset and imports no new
+proprietary or uncleared text. All source attribution, license strings, pinned
+revisions, and source decisions from the database are carried into the pack
+and shown in the offline UI. The combined data obligations remain those
+documented in `framework/lexical/database/DATA-LICENSE.md`: public-domain
+Strong's text where verified, CC BY 4.0 for BDB/LexicalIndex, TBESG, and
+TEHMC/TEGMC (Open Scriptures and Tyndale House Cambridge/STEPBible.org), and
+CC BY-SA 3.0/CC BY 4.0 for MorphGNT SBLGNT morphology/text with the composite
+CC BY-SA 4.0 notice for the combined database/archive.
+
+The pack is 8,832,836 bytes gzip (budget 10,000,000 bytes) and deliberately
+omits or derives some omissible token fields and omits online-only content
+such as curated CKL word-study links and semantic domains. Semantic domains
+remain unimported (0 rows) because no license-cleared dataset exists; TBESH,
+MACULA/MARBLE/SDBH fields, Abbott-Smith standalone editions, LSJ/Middle
+Liddell, and proprietary dictionaries remain excluded. The pack is not a
+substitute for the full server SQLite database, and the offline UI states that
+limitation.
+
 ## Normalized JSON Import
 
 The importer accepts explicit normalized JSON payloads. It is used for fixtures

@@ -266,26 +266,51 @@
   }
 
   async function fetchJson(url, signal) {
-    const response = await fetch(resolveUrl(url), {
-      method: "GET",
-      headers: {Accept: "application/json"},
-      signal,
-    });
-    let data = null;
+    const offlineMode = isOffline();
+    const offlinePack = global?.BHFLexiconOfflinePack;
+    const canUseOfflinePack = Boolean(
+      offlinePack && typeof offlinePack.handleRequest === "function"
+    );
+    if (offlineMode && canUseOfflinePack) {
+      const offlineResult = await offlinePack.handleRequest(url, {
+        method: "GET",
+        headers: {Accept: "application/json"},
+        signal,
+      });
+      if (offlineResult !== undefined) return offlineResult;
+    }
     try {
-      data = await response.json();
-    } catch (_error) {
-      const error = new Error("The lexical service returned an invalid response.");
-      error.status = response.status;
+      const response = await fetch(resolveUrl(url), {
+        method: "GET",
+        headers: {Accept: "application/json"},
+        signal,
+      });
+      let data = null;
+      try {
+        data = await response.json();
+      } catch (_error) {
+        const error = new Error("The lexical service returned an invalid response.");
+        error.status = response.status;
+        throw error;
+      }
+      if (!response.ok) {
+        const error = new Error(data?.error || "The lexical request failed.");
+        error.status = response.status;
+        error.code = data?.code || "";
+        throw error;
+      }
+      return data;
+    } catch (error) {
+      if (error?.name !== "AbortError" && canUseOfflinePack) {
+        const offlineResult = await offlinePack.handleRequest(url, {
+          method: "GET",
+          headers: {Accept: "application/json"},
+          signal,
+        });
+        if (offlineResult !== undefined) return offlineResult;
+      }
       throw error;
     }
-    if (!response.ok) {
-      const error = new Error(data?.error || "The lexical request failed.");
-      error.status = response.status;
-      error.code = data?.code || "";
-      throw error;
-    }
-    return data;
   }
 
   function panelRoot() {
@@ -589,13 +614,6 @@
     if (ui.resultsPagination) ui.resultsPagination.hidden = true;
     setStatus(ui, "Searching the lexicon...", "loading");
     setBusy(ui, true);
-    if (isOffline()) {
-      if (ui.results) ui.results.innerHTML = "";
-      showError(ui, "Lexical search is not available offline. Connect to the internet to search the lexicon.");
-      setStatus(ui, "Offline — lexical resources are unavailable.");
-      setBusy(ui, false);
-      return;
-    }
     try {
       const params = new URLSearchParams({
         q: state.lastQuery,
@@ -613,7 +631,7 @@
       if (ui.results) ui.results.innerHTML = "";
       const message = lexicalErrorMessage(error, "Could not search the lexicon.");
       showError(ui, message);
-      setStatus(ui, "Lexicon search unavailable.");
+      setStatus(ui, isOffline() ? "Offline — lexical resources are unavailable." : "Lexicon search unavailable.");
       setBusy(ui, false);
     } finally {
       if (state.searchAbort === controller) state.searchAbort = null;
@@ -625,11 +643,14 @@
 
   function lexicalErrorMessage(error, fallback) {
     const message = String(error?.message || fallback);
+    if (error?.code === "offline_pack_not_installed" || error?.code === "corrupted_pack") {
+      return message;
+    }
     if (error?.code === "lexical_unavailable" || error?.status === 503) {
       return "Lexical data is unavailable right now. The lexical database has not been built or packaged.";
     }
     if (isOffline() || /failed to fetch|networkerror|load failed/i.test(message)) {
-      return "Lexical resources are not available offline. Connect to the internet and try again.";
+      return "Lexical resources are not available offline. Install the optional offline lexicon in Settings > Install & offline data, or connect to the internet and try again.";
     }
     return message || fallback;
   }
@@ -732,13 +753,6 @@
     if (ui.entryDetail) ui.entryDetail.innerHTML = `<p class="empty lexicon-loading">Loading dictionary entry...</p>`;
     setStatus(ui, "Loading dictionary entry...", "loading");
     setBusy(ui, true);
-    if (isOffline()) {
-      if (ui.entryDetail) ui.entryDetail.innerHTML = "";
-      showError(ui, "Dictionary entries are not available offline. Connect to the internet and try again.");
-      setStatus(ui, "Offline — lexical resources are unavailable.");
-      setBusy(ui, false);
-      return;
-    }
     try {
       let url;
       const referenceParams = new URLSearchParams();
@@ -768,7 +782,7 @@
       if (error?.name === "AbortError" || sequence !== state.entrySequence) return;
       if (ui.entryDetail) ui.entryDetail.innerHTML = "";
       showError(ui, lexicalErrorMessage(error, "Could not load the dictionary entry."));
-      setStatus(ui, "Dictionary entry unavailable.");
+      setStatus(ui, isOffline() ? "Offline — lexical resources are unavailable." : "Dictionary entry unavailable.");
       setBusy(ui, false);
     } finally {
       if (state.entryAbort === controller) state.entryAbort = null;
@@ -1165,13 +1179,6 @@
     if (ui.concordancePagination) ui.concordancePagination.hidden = true;
     setStatus(ui, "Loading concordance...", "loading");
     setBusy(ui, true);
-    if (isOffline()) {
-      if (ui.concordanceList) ui.concordanceList.innerHTML = "";
-      showError(ui, "Concordance data is not available offline. Connect to the internet and try again.");
-      setStatus(ui, "Offline — lexical resources are unavailable.");
-      setBusy(ui, false);
-      return;
-    }
     try {
       const params = new URLSearchParams({
         language: query.language,
@@ -1189,7 +1196,7 @@
       if (error?.name === "AbortError" || sequence !== state.concordanceSequence) return;
       if (ui.concordanceList) ui.concordanceList.innerHTML = "";
       showError(ui, lexicalErrorMessage(error, "Could not load the concordance."));
-      setStatus(ui, "Concordance unavailable.");
+      setStatus(ui, isOffline() ? "Offline — lexical resources are unavailable." : "Concordance unavailable.");
       setBusy(ui, false);
     } finally {
       if (state.concordanceAbort === controller) state.concordanceAbort = null;

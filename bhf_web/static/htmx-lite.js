@@ -7333,7 +7333,7 @@ async function requestAlignedWordStudy(studyAction, options = {}) {
       answerPanel.innerHTML = `
         <article class="answer deterministic-study-result word-study-result lexicon-alignment-result" data-alignment-result data-alignment-unavailable data-testid="alignment-unavailable">
           <header class="answer-header"><div><p class="answer-eyebrow">Original-language data unavailable</p><h2>Word Alignment</h2></div><div class="answer-actions"><button type="button" class="secondary" data-lexicon-show-search data-testid="lexicon-show-search">Lexicon search</button></div></header>
-          <p class="empty">${escapeHtml(offline ? "Original-language token data is unavailable offline. Reconnect to load the required verse tokens. Full offline lexical support is planned for LX6." : `${error.message || "Original-language data could not be loaded right now."} Full offline lexical support is planned for LX6.`)}</p>
+          <p class="empty">${escapeHtml(offline ? "Original-language token data is unavailable offline. Install the optional offline lexicon in Settings > Install & offline data, or reconnect to load the required verse tokens." : `${error.message || "Original-language data could not be loaded right now."} You can also install the optional offline lexicon in Settings > Install & offline data.`)}</p>
           <p class="alignment-confidence-note">Your selected translation text was not sent to the server. Alignment runs only in your browser when the token data is available.</p>
         </article>
       `;

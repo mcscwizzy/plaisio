@@ -128,9 +128,9 @@ test("service worker precaches the explorer module and updates the shell while r
   assert.equal(worker.cacheAssets.get(CURRENT_STATIC_CACHE)?.has("/static/reader-gesture.js?v=20261225reader1"), true);
   assert.equal(worker.cacheAssets.get(CURRENT_STATIC_CACHE)?.has("/static/reader-appearance.js"), true);
   assert.equal(worker.cacheAssets.get(CURRENT_STATIC_CACHE)?.has("/static/reader-appearance.js?v=20261225reader2"), true);
-  assert.equal(worker.cacheAssets.get(CURRENT_STATIC_CACHE)?.has("/static/style.css?v=20261227lx5final2"), true);
+  assert.equal(worker.cacheAssets.get(CURRENT_STATIC_CACHE)?.has("/static/style.css?v=20261227lx6"), true);
   assert.equal(worker.cacheAssets.get(CURRENT_STATIC_CACHE)?.has("/static/htmx-study-panels.js?v=20261219personalstudy1"), true);
-  assert.equal(worker.cacheAssets.get(CURRENT_STATIC_CACHE)?.has("/static/htmx-lite.js?v=20261227lx5final2"), true);
+  assert.equal(worker.cacheAssets.get(CURRENT_STATIC_CACHE)?.has("/static/htmx-lite.js?v=20261227lx6"), true);
   assert.equal(worker.cacheAssets.get(CURRENT_STATIC_CACHE)?.has("/static/research-trail-reader.js?v=20261224safari1"), true);
   assert.equal(worker.cacheAssets.get(CURRENT_STATIC_CACHE)?.has("/static/styles/utilities.css?v=20261221nav1"), true);
   assert.equal(worker.cacheAssets.get(CURRENT_STATIC_CACHE)?.has("/static/study-companion.js?v=20261227lx4"), true);
@@ -210,7 +210,7 @@ test("the versioned reader stylesheet stays available after an offline reload", 
   );
   const workspaceImport = styleSource.match(/@import url\("\.\/styles\/workspace\.css\?v=([^"']+)"\);/);
   assert.ok(workspaceImport, "style bundle must import the workspace stylesheet");
-  assert.equal(workspaceImport[1], "20261227translations1");
+  assert.equal(workspaceImport[1], "20261227lx6");
 
   const worker = createWorker({fetchResponse: async () => { throw new Error("offline"); }});
   let installPromise;

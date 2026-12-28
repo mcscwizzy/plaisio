@@ -188,16 +188,26 @@ CREATE INDEX IF NOT EXISTS idx_word_forms_language_transliteration
     ON word_forms(language, normalized_transliteration);
 CREATE INDEX IF NOT EXISTS idx_word_forms_strongs
     ON word_forms(strongs_number);
+CREATE INDEX IF NOT EXISTS idx_word_forms_lexicon_entry
+    ON word_forms(lexicon_entry_id);
+CREATE INDEX IF NOT EXISTS idx_word_forms_language_strongs
+    ON word_forms(language, strongs_number);
 CREATE INDEX IF NOT EXISTS idx_verse_words_reference_position
     ON verse_words(book, chapter, verse, word_position);
 CREATE INDEX IF NOT EXISTS idx_verse_words_strongs
     ON verse_words(strongs_number);
+CREATE INDEX IF NOT EXISTS idx_verse_words_lexicon_entry
+    ON verse_words(lexicon_entry_id);
+CREATE INDEX IF NOT EXISTS idx_verse_words_language_strongs
+    ON verse_words(language, strongs_number);
 CREATE INDEX IF NOT EXISTS idx_verse_words_language_lemma
     ON verse_words(language, normalized_lemma);
 CREATE INDEX IF NOT EXISTS idx_verse_words_language_exact_lemma
     ON verse_words(language, normalized_lemma_exact);
 CREATE INDEX IF NOT EXISTS idx_verse_map_english
     ON verse_map(book, english_chapter, english_verse);
+CREATE INDEX IF NOT EXISTS idx_verse_map_token
+    ON verse_map(book, token_chapter, token_verse);
 
 CREATE TABLE IF NOT EXISTS lexical_expanded_entries (
     id TEXT PRIMARY KEY,
@@ -315,6 +325,8 @@ CREATE INDEX IF NOT EXISTS idx_lexical_senses_entry
     ON lexical_senses(expanded_entry_id, sort_order);
 CREATE INDEX IF NOT EXISTS idx_lexical_sense_citations_lookup
     ON lexical_sense_citations(language, strongs_number, book, chapter, verse);
+CREATE INDEX IF NOT EXISTS idx_lexical_sense_citations_sense
+    ON lexical_sense_citations(sense_id, book, chapter, verse);
 CREATE INDEX IF NOT EXISTS idx_lexical_semantic_domains_lookup
     ON lexical_semantic_domains(language, strongs_number);
 CREATE INDEX IF NOT EXISTS idx_lexical_relations_lookup

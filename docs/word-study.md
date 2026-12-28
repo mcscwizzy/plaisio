@@ -47,6 +47,27 @@ If a selected English word cannot be aligned to one original-language token,
 the UI should present all original words in the verse and let the user choose.
 It should not guess silently.
 
+## Offline Word Study
+
+Settings > Offline Lexicon offers an optional, explicitly installed offline
+pack. PLAISIO never downloads the full lexical database automatically. The
+LX6 pack is 8,832,836 bytes gzip (budget 10,000,000 bytes) and includes search,
+concordance, verse tokens, morphology, Word Study, expanded source depth,
+source attribution, edition-gap handling, and client-side alignment for all
+tokenized books. Settings shows the download size, progress, status, dataset
+version, update availability, retry, cancellation, and removal controls.
+Verification uses the versioned manifest and SHA-256; incomplete or corrupt
+packs are rejected, and removal deletes no personal study data.
+
+When the device is offline with the pack installed, lexical actions use the
+client engine and make no network requests. Imported translations stay
+device-local; offline alignment never sends selected translation text to the
+server. Without the pack, lexical actions show an explicit unavailable-offline
+message. Online requests still use the server and keep the full LX5 depth.
+Semantic domains, curated CKL research links, and other online-only content
+remain unavailable offline. The offline pack is a compact summary dataset, not
+the complete server-SQLite scholarly lexicon.
+
 ## Interpretation Guardrails
 
 Word-study displays and model explanations should warn against:
@@ -75,6 +96,10 @@ contextual sense and state uncertainty when the data does not determine a single
 sense.
 
 ## Troubleshooting
+
+If the device is offline and the optional Offline Lexicon is not installed,
+reconnect or install the pack from Settings; the Lexicon and Word Study panels
+say that lexical resources are unavailable offline.
 
 If both the local database and `framework/lexical/database/lexicon.sqlite.gz`
 are missing, startup logs a diagnostic with the expected path and build

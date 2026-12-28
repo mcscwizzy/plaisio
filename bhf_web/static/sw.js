@@ -1,4 +1,4 @@
-const CACHE_VERSION = "v86";
+const CACHE_VERSION = "v87";
 const SHELL_CACHE = `bhf-shell-${CACHE_VERSION}`;
 const STATIC_CACHE = `bhf-static-${CACHE_VERSION}`;
 // Shell-only release. Keep the existing offline API and pack responses.
@@ -18,20 +18,20 @@ const SHELL_ASSETS = [
 const STATIC_ASSETS = [
   // Versioned shell assets. Keep these aligned with templates/index.html,
   // templates/offline.html, the CSS @import list, and the web manifest.
-  "/static/style.css?v=20261227lx5final2",
+  "/static/style.css?v=20261227lx6",
   "/static/styles/theme.css?v=20261219brand1",
   "/static/styles/layout.css?v=20261219brand1",
-  "/static/styles/workspace.css?v=20261227translations1",
+  "/static/styles/workspace.css?v=20261227lx6",
   "/static/styles/maps.css?v=20260813b",
   "/static/styles/utilities.css?v=20261221nav1",
   "/static/styles/companion.css?v=20261224phase6f1",
   "/static/styles/discoveries.css?v=20261219brand1",
   "/static/styles/reader.css?v=20261225reader2",
-  "/static/styles/lexicon.css?v=20261227lx5final2",
-  "/static/offline/db.js?v=20261219brand1",
+  "/static/styles/lexicon.css?v=20261227lx6",
+  "/static/offline/db.js?v=20261227lx6",
   "/static/study-vault.js?v=20261219brand1",
   "/static/api/backend-routing.js?v=20260822a",
-  "/static/api/http.js?v=20260821a",
+  "/static/api/http.js?v=20261227lx6",
   "/static/htmx-status.js?v=20260820a",
   "/static/htmx-study-panels.js?v=20261219personalstudy1",
   "/static/htmx-search.js?v=20261225reader2",
@@ -43,8 +43,10 @@ const STATIC_ASSETS = [
   "/static/runtime-config.js?v=phase6d1",
   "/static/github-translation-import.js?v=20261227translations1",
   "/static/lexicon-alignment.js?v=20261227lx4final1",
-  "/static/htmx-lite.js?v=20261227lx5final2",
-  "/static/lexicon-workspace.js?v=20261227lx5final2",
+  "/static/htmx-lite.js?v=20261227lx6",
+  "/static/lexicon-workspace.js?v=20261227lx6",
+  "/static/lexicon-offline.js?v=20261227lx6",
+  "/static/lexicon-offline-pack.js?v=20261227lx6",
   "/static/study-recommendations.js?v=20261007a",
   "/static/companion-context.js?v=20261218discoveryfix1",
   "/static/companion-context-controller.js?v=20261219research2",
@@ -56,13 +58,13 @@ const STATIC_ASSETS = [
   "/static/narrative-explorer.js?v=20261225researchcat1",
   "/static/unified-research-library.js?v=20261224phase6f1",
   "/static/research-trail-reader.js?v=20261224safari1",
-  "/static/resource-router.js?v=20261227lx4final1",
+  "/static/resource-router.js?v=20261227lx6",
   "/static/companion-discoveries.js?v=20261224phase6f1",
   "/static/companion-locations.js?v=20261026a",
   "/static/companion-places-locations.js?v=20261221nav1",
   "/static/study-companion.js?v=20261227lx4",
   "/static/commentary.js?v=20261030a",
-  "/static/pwa.js?v=20260806a",
+  "/static/pwa.js?v=20261227lx6",
   "/static/maps/MapPanel.js?v=20261225reader2",
   "/static/naked-bible-catalog.js?v=20261223nb2",
   "/static/icons/icon.svg?v=20261219brand1",
@@ -92,6 +94,8 @@ const STATIC_ASSETS = [
   "/static/lexicon-alignment.js",
   "/static/htmx-lite.js",
   "/static/lexicon-workspace.js",
+  "/static/lexicon-offline.js",
+  "/static/lexicon-offline-pack.js",
   "/static/htmx-study-panels.js",
   "/static/htmx-search.js",
   "/static/htmx-status.js",
@@ -225,6 +229,19 @@ self.addEventListener("fetch", (event) => {
   // let a service-worker cache or offline fallback retain that navigation.
   if (isAuthCallbackUrl(requestUrl)) {
     event.respondWith(fetch(event.request));
+    return;
+  }
+
+  // The optional offline lexicon pack is downloaded and stored explicitly in
+  // IndexedDB by the user. Never precache it, cache it in Cache Storage, or
+  // serve a stale copy from a previous service worker.
+  if (requestUrl.pathname.startsWith("/static/data/lexicon/")) {
+    event.respondWith(
+      fetch(event.request.url, {
+        cache: "no-store",
+        credentials: "same-origin",
+      }),
+    );
     return;
   }
 

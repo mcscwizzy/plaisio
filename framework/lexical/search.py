@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Iterable, Mapping
 
@@ -526,7 +527,12 @@ class LexicalSearchService:
             else None
         )
         return {
-            "entry": self._public_entry(entry, matched_on="entry", include_definition=True),
+            "entry": self._public_entry(
+                entry,
+                matched_on="entry",
+                include_definition=True,
+                occurrence_count=occurrence_total,
+            ),
             "primary_identity": {
                 "entry_id": entry["id"],
                 "language": entry_language,
@@ -696,6 +702,7 @@ class LexicalSearchService:
             (*parameters, current_page_size, offset),
         ).fetchall()
         mapping_cache: dict[tuple[str, int, int], dict[str, Any]] = {}
+        morphology_cache: dict[tuple[str, str], dict[str, Any]] = {}
         occurrences: list[dict[str, Any]] = []
         for row in rows:
             token_key = (str(row["book"]), int(row["chapter"]), int(row["verse"]))
@@ -705,11 +712,19 @@ class LexicalSearchService:
                 mapping_cache[token_key] = navigation
             occurrence = _occurrence_payload(row)
             occurrence["navigation"] = navigation
-            occurrence["morphology_explanation"] = morphology_payload(
-                self.repository.connection,
-                occurrence.get("language"),
-                occurrence.get("morphology_code"),
+            morphology_key = (
+                str(occurrence.get("language") or ""),
+                str(occurrence.get("morphology_code") or ""),
             )
+            explanation = morphology_cache.get(morphology_key)
+            if explanation is None:
+                explanation = morphology_payload(
+                    self.repository.connection,
+                    occurrence.get("language"),
+                    occurrence.get("morphology_code"),
+                )
+                morphology_cache[morphology_key] = explanation
+            occurrence["morphology_explanation"] = explanation
             occurrences.append(occurrence)
         total_pages = max(1, (total + current_page_size - 1) // current_page_size) if total else 0
         return {
@@ -1214,6 +1229,7 @@ class LexicalSearchService:
         matched_on: str,
         include_definition: bool = False,
         matched_forms: Iterable[str] = (),
+        occurrence_count: int | None = None,
     ) -> dict[str, Any]:
         language = str(entry["language"])
         source = self._source_for_name(str(entry["source"]))
@@ -1226,7 +1242,11 @@ class LexicalSearchService:
             "transliteration": entry.get("transliteration") or None,
             "part_of_speech": entry.get("part_of_speech") or None,
             "short_definition": entry.get("short_definition") or None,
-            "occurrence_count": self._count_entry_occurrences(entry),
+            "occurrence_count": (
+                self._count_entry_occurrences(entry)
+                if occurrence_count is None
+                else int(occurrence_count)
+            ),
             "matched_on": matched_on,
             "source": entry["source"],
             "license": entry["license"],
@@ -1841,10 +1861,11 @@ def _match_explicit_ckl_word(
     return None
 
 
-def _default_ckl_word_studies() -> list[dict[str, Any]]:
+@lru_cache(maxsize=1)
+def _default_ckl_word_studies() -> tuple[dict[str, Any], ...]:
     root = Path(__file__).resolve().parents[1] / "canonical_library" / "objects" / "word_studies"
     if not root.is_dir():
-        return []
+        return ()
     records: list[dict[str, Any]] = []
     for path in sorted(root.glob("*.json")):
         try:
@@ -1853,7 +1874,7 @@ def _default_ckl_word_studies() -> list[dict[str, Any]]:
             continue
         if isinstance(payload, dict):
             records.append(payload)
-    return records
+    return tuple(records)
 
 
 __all__ = [
