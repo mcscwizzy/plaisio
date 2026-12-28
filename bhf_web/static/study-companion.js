@@ -387,6 +387,7 @@
       renderEntities([]);
     }
     if (!restoringHistorySelection
+      && !window.__bhfLexiconOccurrenceNavigation
       && change?.source !== "subscribe"
       && selection?.book && selection?.chapter
       && selectionHistoryKey(previousSelection) !== selectionHistoryKey(selection)
@@ -908,6 +909,7 @@
       }] : []),
       {id: "archaeology", mode: "explore", label: "Browse the Archaeology collection", description: "Open the complete archaeology catalog and its record details.", icon: "▥"},
       {id: "maps", mode: "explore", label: "Open Biblical Geography", description: "Browse places, maps, and journeys.", icon: "⌖"},
+      {id: "word_study", mode: "explore", label: "Word Study", description: "Explore original-language tokens, lexical entries, and the concordance for the selected passage.", icon: "Aa"},
       {id: "commentary", mode: "explore", label: "Tyndale Study Notes", description: "Open the independently attributed passage commentary service.", icon: "▤"},
       {href: "/research/naked-bible", label: "Naked Bible Podcast episode catalogue", description: "Browse episode records. Catalogue entries do not imply a research observation.", icon: "◉"},
       ...(runtime.editorialPreviewEnabled === true ? [{
@@ -1197,6 +1199,11 @@
   async function openResource(resourceId, options = {}) {
     const requestedResourceId = resourceId;
     if (resourceId === "compare_translations") resourceId = "translation_comparison";
+    if (resourceId === "word_study" && !(selection?.book && selection?.chapter && selection?.startVerse)) {
+      ensureResourceVisible("word_study", {label: "Lexicon"}, {focus: options.focus});
+      window.BHFStudyActions?.openLexicon?.();
+      return true;
+    }
     cancelDiscoveryProjection();
     if (options.trigger) lastResourceTrigger = options.trigger;
     if (options.mode) currentMode = options.mode;
@@ -1535,6 +1542,7 @@
     lastTrigger = button;
     const action = button.dataset.passageAction;
     if (action === "explore") showOverview({mode: "passage", source: "navigation"});
+    else if (action === "word_study") void openResource("word_study", {trigger: button});
     else if (action === "note") performPersonalAction("note");
     else if (action === "highlight") window.BHFStudyActions?.perform?.("highlight");
   }

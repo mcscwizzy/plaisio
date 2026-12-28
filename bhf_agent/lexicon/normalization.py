@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from framework.canonical_library.lexicon_normalization import (
     normalize_language,
+    normalize_lemma_identity,
     normalize_script_form,
     normalize_strongs_number,
     normalize_transliteration,
@@ -12,6 +13,7 @@ from framework.canonical_library.lexicon_normalization import (
 
 __all__ = [
     "normalize_language",
+    "normalize_lemma_identity",
     "normalize_script_form",
     "normalize_strongs_number",
     "normalize_transliteration",

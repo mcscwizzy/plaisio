@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -36,6 +37,11 @@ def build_offline_manifest() -> dict[str, Any]:
     static_root = PACKAGE_DIR / "static"
     ckl_root = REPO_ROOT / "framework" / "canonical_library"
     sources_root = REPO_ROOT / "sources"
+    lexicon_pack = _lexicon_pack_metadata(static_root)
+    core_static_size = max(
+        0,
+        _safe_size(static_root) - _safe_size(static_root / "data" / "lexicon"),
+    )
 
     return {
         "schema_version": 1,
@@ -49,6 +55,7 @@ def build_offline_manifest() -> dict[str, Any]:
                 "canonical_library",
                 "maps",
                 "archaeology",
+                "lexicon",
                 "notes",
                 "highlights",
                 "saved_studies",
@@ -71,7 +78,7 @@ def build_offline_manifest() -> dict[str, Any]:
                 "label": "Reader core",
                 "required": True,
                 "strategy": "precache",
-                "size_bytes": _safe_size(static_root) + _safe_file_size(ASV_DATA_PATH) + _safe_file_size(KJV_DATA_PATH),
+                "size_bytes": core_static_size + _safe_file_size(ASV_DATA_PATH) + _safe_file_size(KJV_DATA_PATH),
                 "routes": [
                     "/",
                     "/offline",
@@ -194,6 +201,7 @@ def build_offline_manifest() -> dict[str, Any]:
                     "/api/maps/archaeology",
                 ],
             },
+            lexicon_pack,
         ],
         "client_stores": [
             "apiResponses",
@@ -208,6 +216,7 @@ def build_offline_manifest() -> dict[str, Any]:
             "mapStudies",
             "tombstones",
             "commentary",
+            "lexiconPack",
         ],
         "offline_mutations": [
             "POST /api/map-notes",
@@ -249,6 +258,22 @@ def build_offline_pack(
         return _build_sources_pack(pack_entry, study_db_path=study_db_path)
     if normalized == "archaeology":
         return _build_archaeology_pack(pack_entry, study_db_path=study_db_path)
+    if normalized == "lexicon":
+        return {
+            "schema_version": 1,
+            "pack_id": "lexicon",
+            "label": pack_entry["label"],
+            "strategy": pack_entry["strategy"],
+            "pack_version": pack_entry.get("pack_version"),
+            "dataset_logical_sha256": pack_entry.get("dataset_logical_sha256"),
+            "size_bytes": pack_entry.get("size_bytes", 0),
+            "url": pack_entry.get("url"),
+            "sha256": pack_entry.get("sha256"),
+            "auto_download": False,
+            "requires_explicit_install": True,
+            "routes": pack_entry.get("routes", []),
+            "limitations": pack_entry.get("limitations", {}),
+        }
     raise ValueError(f"unknown offline pack: {pack_id}")
 
 
@@ -391,6 +416,66 @@ def _build_archaeology_pack(pack_entry: dict[str, Any], *, study_db_path: str | 
         "media": media,
         "responses": responses,
     }
+
+
+def _lexicon_pack_metadata(static_root: Path) -> dict[str, Any]:
+    manifest_path = static_root / "data" / "lexicon" / "lexicon-pack.manifest.json"
+    base: dict[str, Any] = {
+        "id": "lexicon",
+        "label": "Offline Lexicon",
+        "required": False,
+        "strategy": "installable_pack",
+        "description": (
+            "Optional compressed lexical dataset for offline Strong's, lemma, "
+            "transliteration, concordance, verse-token, Word Study, and alignment use."
+        ),
+        "size_bytes": 0,
+        "pack_version": None,
+        "dataset_logical_sha256": None,
+        "url": "/static/data/lexicon/lexicon-pack.json.gz",
+        "sha256": None,
+        "format_version": 1,
+        "auto_download": False,
+        "requires_explicit_install": True,
+        "budget_bytes": 10_000_000,
+        "availability": "unavailable",
+        "routes": [
+            "/api/lexicon/search",
+            "/api/lexicon/entry",
+            "/api/lexicon/entries/{entry_id}",
+            "/api/lexicon/concordance",
+            "/api/lexicon/verse-tokens",
+            "/api/lexicon/options",
+        ],
+        "limitations": {
+            "semantic_domains": (
+                "No license-cleared semantic-domain dataset is included."
+            ),
+            "ckl_word_studies": "Curated CKL research links are online-only.",
+        },
+    }
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return base
+    if not isinstance(manifest, dict):
+        return base
+    base.update(
+        {
+            "size_bytes": int(manifest.get("bytes") or 0),
+            "pack_version": manifest.get("pack_version"),
+            "dataset_logical_sha256": manifest.get("dataset_logical_sha256"),
+            "url": manifest.get("url") or base["url"],
+            "sha256": manifest.get("sha256"),
+            "format_version": int(manifest.get("format_version") or 1),
+            "counts": manifest.get("counts") or {},
+            "books": manifest.get("books") or [],
+            "languages": manifest.get("languages") or [],
+            "limitations": manifest.get("limitations") or base["limitations"],
+            "availability": "available",
+        }
+    )
+    return base
 
 
 def _safe_size(path: Path) -> int:

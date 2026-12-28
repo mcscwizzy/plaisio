@@ -40,7 +40,7 @@ from framework.commentary.service import CommentaryService
 from framework.canonical_library import CKLRepositoryConfig
 from framework.canonical_library.narration import CanonicalNarrator
 from framework.canonical_library.scripture import parse_scripture_references
-from framework.lexical.service import DEFAULT_LEXICAL_DATABASE_PATH
+from framework.lexical.service import bundled_lexical_database_path
 from .companion_locations import compose_location_page, select_ckl_locations
 from .naked_bible import passage_observations
 
@@ -69,9 +69,11 @@ def _default_canonical_library() -> Any:
 
 def _default_word_study_service() -> WordStudyService:
     configured = str(os.environ.get("BHF_LEXICAL_DATABASE_PATH") or "").strip()
-    packaged = Path(DEFAULT_LEXICAL_DATABASE_PATH)
-    local_runtime = RUNTIME_DATA_PATHS.data_dir / "lexicon.sqlite"
-    path = Path(configured) if configured else packaged if packaged.exists() else local_runtime
+    if configured:
+        path = Path(configured)
+    else:
+        bundled = bundled_lexical_database_path()
+        path = bundled if bundled.exists() else RUNTIME_DATA_PATHS.data_dir / "lexicon.sqlite"
     return WordStudyService(database_path=path)
 
 

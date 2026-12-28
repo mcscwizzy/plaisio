@@ -60,6 +60,7 @@
     const selectedWord = source.selectedWord && typeof source.selectedWord === "object"
       ? Object.freeze({...source.selectedWord})
       : null;
+    const textSelection = Boolean(source.textSelection);
     const reference = formatReference(book, chapter, verses);
     const level = selectedWord
       ? "word"
@@ -82,6 +83,7 @@
       selectedText,
       translation,
       selectedWord,
+      textSelection,
       reference,
       level,
       hasPassageSelection: verses.length > 0,

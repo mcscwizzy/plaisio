@@ -93,6 +93,33 @@ PLAISIO, BHF, and CKL.
 - [Lexicon architecture](lexicon-architecture.md),
   [lexicon sources](lexicon-sources.md), [word study](word-study.md), and
   [translation management](translations.md).
+- [LX1 lexicon readiness audit](lexicon-v1-readiness-audit.md) — measured
+  architecture and coverage audit, prioritized gap analysis, LX2–LX6 phased
+  proposal, 1.0 acceptance criteria, and Hebrew/Aramaic/Greek test cases.
+- [LX2 lexical data integrity report](lexicon-v1-lx2-report.md) — implemented
+  Aramaic classification, Greek Strong's mapping, word forms, provenance,
+  normalization, coverage results, remaining blockers, and LX3 scope.
+- [LX3 search, concordance, and Word Study report](lexicon-v1-lx3-report.md) —
+  deterministic lexical search, lexicon workspace, entry detail, paginated
+  concordance, discoverable original-language Word Study, and acceptance
+  evidence.
+- [LX4 translation-independent word alignment report](lexicon-v1-lx4-report.md) —
+  client-side alignment engine, verified source-rendering sidecar, reader
+  Word Study confirmation flow, Compare Translations token matrix, privacy
+  sentinel coverage, verification cases, and known limitations.
+- [LX5 contextual lexical depth report](lexicon-v1-lx5-report.md) —
+  BDB/TBESG expanded definitions, numbered senses, source-cited contextual
+  lookups, plain-language morphology, source audit, coverage, performance, and
+  remaining limitations.
+- [LX6 offline, performance, and release readiness report](lexicon-v1-lx6-report.md) —
+  optional offline lexicon pack, privacy boundaries, query indexes,
+  deployment resource checks, mobile/accessibility fixes, and promotion
+  handoff.
+- [LX7 interactive interlinear Word Study report](lexicon-v1-lx7-report.md) —
+  compact interlinear Word Study, dual word-order modes, selection and
+  confirmation flow, alignment guardrails, selected-word detail panel, mobile
+  and accessibility evidence, offline compatibility, screenshots, performance,
+  and outstanding owner acceptance items (AC-O2 BLOCKED).
 - [Data retention](bhf-data-retention.md) — what is source data, runtime
   output, and historical evidence.
 

@@ -26,6 +26,8 @@ def _is_explicitly_excluded(path: str) -> bool:
     normalized = path.strip("/")
     for entry in _vercelignore_entries():
         pattern = entry.rstrip("/")
+        if pattern.startswith("/"):
+            pattern = pattern[1:]
         if pattern.endswith("/**"):
             prefix = pattern[:-3].rstrip("/")
             if normalized == prefix or normalized.startswith(prefix + "/"):
@@ -98,7 +100,9 @@ def test_vercel_function_explicitly_includes_built_tyndale_database():
     )
 
     assert "framework/commentary/data/tyndale.sqlite" in patterns
+    assert "framework/lexical/**" in patterns
     assert not _is_explicitly_excluded("framework/commentary/data/tyndale.sqlite")
+    assert not _is_explicitly_excluded("framework/lexical/database/lexicon.sqlite.gz")
 
 
 def test_vercel_uv_sync_does_not_install_project_twice():
@@ -123,6 +127,9 @@ def test_vercel_ignore_keeps_active_reader_resources_and_excludes_dev_inputs():
 
     excluded = {
         ".bhf-data/local-study-output.sqlite",
+        "framework/lexical/database/lexicon.sqlite",
+        "framework/lexical/database/lexicon.sqlite-wal",
+        "framework/lexical/database/lexicon.sqlite.tmp",
         "tools/ckl_coverage_report.py",
         "tests/test_vercel_packaging.py",
         "docs/architecture.md",

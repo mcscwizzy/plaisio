@@ -389,7 +389,7 @@
         const metadata = await offlineDb.list("metadata");
         for (const entry of metadata) {
           const match = String(entry.id || "").match(/^pack:(.+)$/);
-          if (match) {
+          if (match && match[1] !== "lexicon") {
             packIds.add(match[1]);
           }
         }
@@ -976,6 +976,12 @@
   async function installOfflinePack(packId) {
     const normalized = String(packId || "").trim().toLowerCase();
     if (!normalized) {
+      return null;
+    }
+    if (normalized === "lexicon") {
+      if (window.BHFLexiconOfflinePack && typeof window.BHFLexiconOfflinePack.install === "function") {
+        return window.BHFLexiconOfflinePack.install();
+      }
       return null;
     }
     const offlineDb = window.BHFOfflineDB;

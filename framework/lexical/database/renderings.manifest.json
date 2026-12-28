@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "purpose": "Source-provided Strong's usage/KJV renderings for lexical alignment candidates. This is lexical evidence, not a per-translation token alignment.",
+  "archive": {
+    "filename": "renderings.json.gz",
+    "bytes": 205138,
+    "sha256": "784265640a5326c5172573d92ea68c2b6008e5718801d2e3b62196874054ffbb",
+    "expanded_bytes": 2162217,
+    "expanded_sha256": "a81895ffe8db2b6e31ac6c7dd49ec37f5fa5ae444c42e6bae7bdedd73182df32"
+  },
+  "counts": {
+    "entries": 14298,
+    "with_renderings": 14048,
+    "without_renderings": 250
+  },
+  "sources": [
+    {
+      "name": "Open Scriptures Hebrew Lexicon",
+      "repository_url": "https://github.com/openscriptures/HebrewLexicon",
+      "revision": "21c9add13bc727d3a951361778e97e3ff7afd1ce",
+      "source_file": "HebrewStrong.xml",
+      "license": "CC BY 4.0",
+      "license_url": "https://creativecommons.org/licenses/by/4.0/",
+      "attribution": "Open Scriptures Hebrew Bible Project (HebrewStrong.xml); underlying Strong's Hebrew dictionary public domain",
+      "redistribution_status": "CC BY 4.0 attribution required",
+      "entries": 8674,
+      "file_sha256": "a628f4f89f8bdaf2483fd3faf1abc8653cc6717758dfc9f24beb7571d9bdd0c4"
+    },
+    {
+      "name": "Open Scriptures Greek Lexicon",
+      "repository_url": "https://github.com/openscriptures/strongs",
+      "revision": "0acd2f251c2d35ff8db2dece4e0593979d3ac223",
+      "source_file": "greek/StrongsGreekDictionaryXML_1.4/strongsgreek.xml",
+      "license": "Public Domain -- Copy Freely (strongsgreek.xml XML prologue)",
+      "license_url": "https://github.com/openscriptures/strongs/blob/0acd2f251c2d35ff8db2dece4e0593979d3ac223/greek/StrongsGreekDictionaryXML_1.4/strongsgreek.xml",
+      "attribution": "Strong's Exhaustive Concordance (1890) by James Strong; XML e-text prepared by Ulrik Petersen (Open Scriptures strongs)",
+      "redistribution_status": "Public domain; XML prologue states Public Domain -- Copy Freely",
+      "entries": 5624,
+      "file_sha256": "df928f01b37632f8af9f16289ce58d10b958014cb5dbd1e1ea715a8d311a0625"
+    }
+  ],
+  "license": "Combined sidecar under CC BY-SA 4.0 with composite attribution (see framework/lexical/database/DATA-LICENSE.md); HebrewLexicon CC BY 4.0; Greek Strong's public domain per XML prologue.",
+  "attribution": "Open Scriptures Hebrew Bible Project; Strong's Exhaustive Concordance (1890); Ulrik Petersen (strongsgreek.xml e-text)"
+}

@@ -126,10 +126,18 @@ supports installable data packs.
 | Notes, highlights, saved studies | Stored for the browser profile in IndexedDB and available offline. |
 | Imported translations | Device-only and available from that browser profile. |
 | Translation downloads and licensed-provider content | Require a network/provider. |
+| Optional Offline Lexicon | Must be installed explicitly from Settings; after installation, Strong's, lemma, transliteration, concordance, verse tokens, morphology, Word Study, source attribution, and client-side alignment work offline with the installed pack. Without it, lexical actions show an explicit unavailable-offline message. |
 
 The `study` and `maps` packs are installed by default after a successful online
 load. The larger `sources` pack is optional and must be installed explicitly
-from the offline controls. The Maps service also keeps a small browser-local
+from the offline controls. The optional **Offline Lexicon** pack is also
+explicitly installed from Settings and is never downloaded automatically. It
+contains the committed lexical dataset and expanded source depth in a compact
+deterministic JSON archive (8,832,836 bytes gzip; budget 10,000,000 bytes).
+Semantic domains, curated CKL research links, and other online-only content
+remain unavailable offline. The service worker bypasses the pack and its
+manifest with `cache: "no-store"` and never precaches them, so a stale shell
+cannot serve an old pack. The Maps service also keeps a small browser-local
 cache (16 entries and 2 MiB maximum) under `bhf.map-service:v2:` keys. On load
 it removes legacy unbounded `bhf.map-service:` entries and keeps working when
 browser storage is blocked or unavailable.
@@ -153,10 +161,18 @@ profiles therefore request the current research interface instead of reusing
 stale versions, while upgrades remove only old shell/static caches and preserve
 `bhf-api-v*` responses and IndexedDB personal study data (notes, highlights,
 saved studies, imported translations, and offline packs). The current shell
-cache is `bhf-shell-v79` and `bhf-static-v79`. Refreshed reader assets use
-`20261225reader2` cache keys for `style.css`, `reader.css`, `htmx-search.js`,
-`htmx-lite.js`, `reader-appearance.js`, `MapPanel.js`, and `mapService.js`, with
-`reader-gesture.js` at `20261225reader1`. The Playwright WebKit suite
+cache is `bhf-shell-v87` and `bhf-static-v87`. LX6 refreshes core shell assets
+with `20261227lx6` keys, including `style.css`, `htmx-lite.js`,
+`lexicon-workspace.js`, `lexicon-offline.js`, `lexicon-offline-pack.js`,
+`offline/db.js`, `api/http.js`, `pwa.js`, `resource-router.js`,
+`styles/lexicon.css`, and `styles/workspace.css`. Reader assets retain
+`20261225reader2` keys for `reader.css`, `htmx-search.js`,
+`reader-appearance.js`, `MapPanel.js`, and `mapService.js`, with
+`reader-gesture.js` at `20261225reader1`; alignment retains
+`20261227lx4final1`, and the third-party translation importer uses
+`20261227translations1` for `github-translation-import.js` and
+`workspace.css`.
+The Playwright WebKit suite
 (`tests/webkit/`) covers Dig Deeper research, the research library, detail
 navigation, an existing PWA upgrade on an iPhone-sized viewport, and the Phase
 6F Explore passage research flow.
@@ -172,6 +188,14 @@ The settings sheet provides:
   check for a new shell. The button reports when an update is available.
 - **Offline readiness** — summarizes the service worker, translations, packs,
   local records, and queued mutations.
+- **Optional Offline Lexicon** — shows the download size before installation,
+  download progress, installation status, dataset version, update
+  availability, retry, cancellation, and removal. Installation downloads a
+  versioned manifest and integrity-checked pack into a dedicated IndexedDB
+  store atomically; incomplete or corrupt packs never appear as installed.
+  Storage failures show an explicit insufficient-storage message. Removing the
+  pack deletes only the lexical pack and never deletes notes, highlights, saved
+  passages, imported translations, or other personal study data.
 - **Refresh offline data** — re-downloads rebuildable installed data without
   clearing user-created records.
 - **Clear offline cache** — removes rebuildable cache entries while preserving
@@ -210,6 +234,11 @@ when the shell or installed data packs need to be rebuilt.
   person explicitly shares.
 - Device-imported translations and offline records are not included in Git or
   a Docker image.
+- Imported Bible translations remain entirely device-local. Offline Word Study
+  and translation alignment run in the browser; selected translation text is
+  never sent to the server. With the offline lexicon installed and browser
+  network access disabled, offline lexical actions operate with zero network
+  requests. Online requests still use the server and keep LX5 scholarly depth.
 - Server-side `.bhf-data/study.sqlite` data and browser IndexedDB are separate
   storage layers. Export browser data before clearing site storage.
 - Map-note mutations may queue for replay when connectivity returns. Notes,
@@ -231,7 +260,10 @@ after the service worker registers, and check whether the browser supports PWA
 installation.
 
 **The app opens offline but a study area is empty:** reconnect, open settings,
-install or refresh the relevant study, maps, sources, or translation data.
+install or refresh the relevant study, maps, sources, translation, or optional
+Offline Lexicon data. If the Offline Lexicon is not installed, lexical actions
+show an explicit unavailable-offline message instead of implying content is
+complete.
 
 **A PWA update looks stuck:** use **App update**. It clears rebuildable/API
 cache data, checks for a new shell, and reloads the app. Reload all PLAISIO windows

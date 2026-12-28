@@ -2837,15 +2837,16 @@ html[data-theme="dark"] .map-panel-body {
   }
 
   .mobile-answer-close {
-    position: sticky;
-    top: 8px;
-    z-index: 2;
+    position: static;
     display: inline-flex;
+    flex: 0 0 auto;
     align-items: center;
     justify-content: center;
     align-self: flex-end;
-    width: 34px;
-    height: 34px;
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
     margin: 0 0 10px;
     padding: 0;
     border-radius: 999px;
@@ -3133,15 +3134,16 @@ html[data-theme="dark"] .map-panel-body {
   }
 
   .mobile-answer-close {
-    position: sticky;
-    top: 8px;
-    z-index: 2;
+    position: static;
     display: inline-flex;
+    flex: 0 0 auto;
     align-items: center;
     justify-content: center;
     align-self: flex-end;
-    width: 34px;
-    height: 34px;
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
     margin: 0 0 10px;
     padding: 0;
     border-radius: 999px;

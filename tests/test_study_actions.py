@@ -399,7 +399,9 @@ class StudyActionRouterTests(unittest.TestCase):
 
             self.assertEqual(result.status, "complete")
             self.assertEqual(result.surface_form, "οὕτως")
-            self.assertEqual(result.lemma, "οὕτω")
+            self.assertEqual(result.lemma, "οὕτω(ς)")
+            self.assertEqual(result.source_lemma, "οὕτω(ς)")
+            self.assertEqual(result.dictionary_lemma, "οὕτω")
             self.assertEqual(result.strongs_number, "G3779")
 
     def test_word_study_service_resolves_hebrew_oshb_token_by_strongs_with_noisy_lemma(self):

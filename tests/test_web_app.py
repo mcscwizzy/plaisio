@@ -562,7 +562,8 @@ class WebAssetTests(unittest.TestCase):
         self.assertNotIn("ENV BHF_STUDY_DB_PATH=", dockerfile)
         self.assertIn("initialize_database", entrypoint)
         self.assertIn('os.environ["BHF_STUDY_DB_PATH"]', entrypoint)
-        self.assertNotIn("data_sources/", dockerignore)
+        self.assertNotIn("data_sources/\n", dockerignore)
+        self.assertIn("data_sources/lexicons/", dockerignore)
 
     def test_status_script_collapses_active_panel_after_success(self):
         status_script = Path("bhf_web/static/htmx-status.js").read_text(encoding="utf-8")
@@ -1330,8 +1331,8 @@ class WebAppTests(unittest.TestCase):
         )
 
         self.assertEqual(response["status"], 200)
-        self.assertIn('href="/static/style.css?v=20261227translations1"', response["body"])
-        self.assertIn('src="/static/htmx-lite.js?v=20261227translations1"', response["body"])
+        self.assertIn('href="/static/style.css?v=20261227lx7"', response["body"])
+        self.assertIn('src="/static/htmx-lite.js?v=20261227lx7"', response["body"])
         self.assertIn('src="/static/reader-appearance.js?v=20261225reader2"', response["body"])
         self.assertIn('src="/static/htmx-study-panels.js?v=20261219personalstudy1"', response["body"])
         self.assertIn('src="/static/reader-gesture.js?v=20261225reader1"', response["body"])
@@ -1340,13 +1341,15 @@ class WebAppTests(unittest.TestCase):
         self.assertIn('<optgroup label="Old Testament">', response["body"])
         self.assertIn('<optgroup label="New Testament">', response["body"])
         self.assertIn("@import url(\"./styles/reader.css?v=20261225reader2\");", Path("bhf_web/static/style.css").read_text(encoding="utf-8"))
-        self.assertIn("@import url(\"./styles/workspace.css?v=20261227translations1\");", Path("bhf_web/static/style.css").read_text(encoding="utf-8"))
+        self.assertIn("@import url(\"./styles/workspace.css?v=20261227lx6\");", Path("bhf_web/static/style.css").read_text(encoding="utf-8"))
+        self.assertIn("@import url(\"./styles/lexicon.css?v=20261227lx7\");", Path("bhf_web/static/style.css").read_text(encoding="utf-8"))
+        self.assertIn('src="/static/lexicon-alignment.js?v=20261227lx4final1"', response["body"])
         self.assertIn('src="/static/companion-context.js?v=20261218discoveryfix1"', response["body"])
         self.assertIn('src="/static/companion-context-controller.js?v=20261219research2"', response["body"])
         self.assertIn('src="/static/companion-discoveries.js?v=20261224phase6f1"', response["body"])
-        self.assertIn('src="/static/resource-router.js?v=20261225researchcat1"', response["body"])
+        self.assertIn('src="/static/resource-router.js?v=20261227lx6"', response["body"])
         self.assertIn('src="/static/companion-history.js?v=20261224safari1"', response["body"])
-        self.assertIn('src="/static/study-companion.js?v=20261224phase6f1"', response["body"])
+        self.assertIn('src="/static/study-companion.js?v=20261227lx4"', response["body"])
         self.assertIn('src="/static/unified-research-library.js?v=20261224phase6f1"', response["body"])
         self.assertIn('src="/static/research-trail-reader.js?v=20261224safari1"', response["body"])
         self.assertIn('href="/static/vendor/leaflet/leaflet.css"', response["body"])
@@ -1406,11 +1409,13 @@ class WebAppTests(unittest.TestCase):
         self.assertIn('/static/reader-navigation.js', service_worker["body"])
         self.assertIn('/static/reader-navigation.js?v=20261219passagenav1', service_worker["body"])
         self.assertIn('/static/reader-selection.js', service_worker["body"])
-        self.assertIn('/static/style.css?v=20261227translations1', service_worker["body"])
+        self.assertIn('/static/style.css?v=20261227lx7', service_worker["body"])
+        self.assertIn('/static/styles/lexicon.css?v=20261227lx7', service_worker["body"])
+        self.assertIn('/static/lexicon-alignment.js?v=20261227lx4final1', service_worker["body"])
         self.assertIn('/static/styles/companion.css?v=20261224phase6f1', service_worker["body"])
         self.assertIn('/static/research-trail-reader.js?v=20261224safari1', service_worker["body"])
         self.assertIn('/static/htmx-study-panels.js?v=20261219personalstudy1', service_worker["body"])
-        self.assertIn('/static/htmx-lite.js?v=20261227translations1', service_worker["body"])
+        self.assertIn('/static/htmx-lite.js?v=20261227lx7', service_worker["body"])
         self.assertIn('/static/companion-context.js', service_worker["body"])
         self.assertIn('/static/companion-context-controller.js', service_worker["body"])
         self.assertIn('/static/saved-passage-state.js', service_worker["body"])
@@ -1442,7 +1447,7 @@ class WebAppTests(unittest.TestCase):
         self.assertIn("installed_translations", offline_data["offline_boundary"]["available"])
         self.assertEqual(
             [pack["id"] for pack in offline_data["packs"]],
-            ["core", "study", "maps", "sources", "archaeology"],
+            ["core", "study", "maps", "sources", "archaeology", "lexicon"],
         )
         self.assertTrue(offline_data["packs"][0]["required"])
         self.assertIn("mutationQueue", offline_data["client_stores"])
@@ -1469,7 +1474,7 @@ class WebAppTests(unittest.TestCase):
         for path, version in sorted(versioned):
             self.assertIn(f'"/static{path}?v={version}"', service_worker)
 
-        self.assertIn('const CACHE_VERSION = "v80"', service_worker)
+        self.assertIn('const CACHE_VERSION = "v88"', service_worker)
         for obsolete in (
             "phase5d5",
             "/static/style.css?v=20261221nav1",

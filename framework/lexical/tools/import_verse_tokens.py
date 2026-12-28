@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 import json
 import re
 import sqlite3
@@ -13,74 +14,16 @@ from pathlib import Path
 from typing import Any, Iterable, Mapping
 
 from framework.canonical_library.lexicon_normalization import (
+    normalize_lemma_identity,
     normalize_script_form,
     normalize_transliteration as normalize_lexical_transliteration,
 )
 from framework.canonical_library.lexicon_morphology import decode_morphology
 
+from ..provenance import hash_source_paths
+from ..schema import SCHEMA_VERSION, ensure_lexical_schema
 from ..service import DEFAULT_LEXICAL_DATABASE_PATH
-
-
-TOKEN_SCHEMA_SQL = """
-CREATE TABLE IF NOT EXISTS word_forms (
-    id INTEGER PRIMARY KEY,
-    language TEXT NOT NULL CHECK (language IN ('hebrew', 'greek', 'aramaic')),
-    surface_form TEXT NOT NULL,
-    normalized_form TEXT NOT NULL,
-    lemma TEXT NOT NULL,
-    normalized_lemma TEXT NOT NULL,
-    transliteration TEXT,
-    normalized_transliteration TEXT,
-    strongs_number TEXT,
-    morphology_code TEXT,
-    morphology_json TEXT NOT NULL DEFAULT '{}',
-    lexicon_entry_id INTEGER,
-    source TEXT,
-    source_word_id TEXT,
-    FOREIGN KEY (lexicon_entry_id) REFERENCES lexical_entries(id) ON DELETE SET NULL,
-    UNIQUE (source, source_word_id)
-);
-
-CREATE TABLE IF NOT EXISTS verse_words (
-    id INTEGER PRIMARY KEY,
-    book TEXT NOT NULL,
-    chapter INTEGER NOT NULL,
-    verse INTEGER NOT NULL,
-    word_position INTEGER NOT NULL,
-    source_word_id TEXT,
-    language TEXT NOT NULL CHECK (language IN ('hebrew', 'greek', 'aramaic')),
-    surface_form TEXT NOT NULL,
-    normalized_form TEXT NOT NULL,
-    lemma TEXT NOT NULL,
-    normalized_lemma TEXT NOT NULL,
-    transliteration TEXT,
-    normalized_transliteration TEXT,
-    strongs_number TEXT,
-    morphology_code TEXT,
-    morphology_json TEXT NOT NULL DEFAULT '{}',
-    lexicon_entry_id INTEGER,
-    source TEXT,
-    FOREIGN KEY (lexicon_entry_id) REFERENCES lexical_entries(id) ON DELETE SET NULL,
-    UNIQUE (book, chapter, verse, word_position, language)
-);
-
-CREATE INDEX IF NOT EXISTS idx_word_forms_language_lemma
-    ON word_forms(language, normalized_lemma);
-CREATE INDEX IF NOT EXISTS idx_word_forms_strongs
-    ON word_forms(strongs_number);
-CREATE INDEX IF NOT EXISTS idx_word_forms_source_word
-    ON word_forms(source_word_id);
-CREATE INDEX IF NOT EXISTS idx_verse_words_reference
-    ON verse_words(book, chapter, verse);
-CREATE INDEX IF NOT EXISTS idx_verse_words_reference_position
-    ON verse_words(book, chapter, verse, word_position);
-CREATE INDEX IF NOT EXISTS idx_verse_words_strongs
-    ON verse_words(strongs_number);
-CREATE INDEX IF NOT EXISTS idx_verse_words_language_lemma
-    ON verse_words(language, normalized_lemma);
-CREATE INDEX IF NOT EXISTS idx_verse_words_source_word
-    ON verse_words(source_word_id);
-"""
+from .greek_lemma_compat import GreekLemmaClassifier
 
 OSIS_BOOKS = {
     "Gen": "Genesis",
@@ -184,7 +127,7 @@ def import_verse_tokens(
             for word in verse_words:
                 _insert_verse_word(connection, word, source_name=source["name"])
                 counts["verse_words"] += 1
-            connection.execute("PRAGMA user_version = 2")
+            connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         if strict:
             from .validate_lexicon import validate_database
 
@@ -195,7 +138,7 @@ def import_verse_tokens(
 
 
 def ensure_token_schema(connection: sqlite3.Connection) -> None:
-    connection.executescript(TOKEN_SCHEMA_SQL)
+    ensure_lexical_schema(connection)
 
 
 def read_tsv(path: str | Path) -> list[dict[str, Any]]:
@@ -234,13 +177,14 @@ def read_oshb_osis(path: str | Path) -> list[dict[str, Any]]:
                 continue
             position_by_reference[key] = position_by_reference.get(key, 0) + 1
             strongs = _strongs_from_oshb_lemma(word.attrib.get("lemma"))
+            morph = _optional_text(word.attrib.get("morph"))
             rows.append(
                 {
                     "book": book,
                     "chapter": chapter,
                     "verse": verse_number,
                     "word_position": position_by_reference[key],
-                    "language": "hebrew",
+                    "language": _oshb_token_language(morph),
                     "surface_form": surface,
                     "lemma": _optional_text(word.attrib.get("lemma")),
                     "strongs_number": strongs,
@@ -251,14 +195,20 @@ def read_oshb_osis(path: str | Path) -> list[dict[str, Any]]:
     return rows
 
 
-def read_oshb_osis_dir(path: str | Path) -> list[dict[str, Any]]:
+def oshb_osis_source_files(path: str | Path) -> list[Path]:
     directory = Path(path)
     if not directory.is_dir():
         raise NotADirectoryError(f"OSHB OSIS directory not found: {directory}")
+    return [
+        file_path
+        for file_path in sorted(directory.glob("*.xml"))
+        if file_path.name != "VerseMap.xml"
+    ]
+
+
+def read_oshb_osis_dir(path: str | Path) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
-    for file_path in sorted(directory.glob("*.xml")):
-        if file_path.name == "VerseMap.xml":
-            continue
+    for file_path in oshb_osis_source_files(path):
         rows.extend(read_oshb_osis(file_path))
     return rows
 
@@ -302,12 +252,16 @@ def read_morphgnt(path: str | Path) -> list[dict[str, Any]]:
     return rows
 
 
-def read_morphgnt_dir(path: str | Path) -> list[dict[str, Any]]:
+def morphgnt_source_files(path: str | Path) -> list[Path]:
     directory = Path(path)
     if not directory.is_dir():
         raise NotADirectoryError(f"MorphGNT directory not found: {directory}")
+    return sorted(directory.glob("*-morphgnt.txt"))
+
+
+def read_morphgnt_dir(path: str | Path) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
-    for file_path in sorted(directory.glob("*-morphgnt.txt")):
+    for file_path in morphgnt_source_files(path):
         rows.extend(read_morphgnt(file_path))
     return rows
 
@@ -320,31 +274,61 @@ def _insert_word_form(
 ) -> None:
     language = _language(row)
     strongs = _normalize_strongs(row.get("strongs_number"), language)
-    lemma, transliteration, entry_id = _entry_metadata(connection, language, strongs, row.get("lemma"))
+    source_lemma = _optional_text(row.get("lemma")) or ""
+    (
+        lemma,
+        effective_source_lemma,
+        dictionary_lemma,
+        transliteration,
+        entry_id,
+        entry_language,
+        compatibility,
+        rejected_reason,
+    ) = _identity_metadata(connection, language, strongs, source_lemma)
+    if rejected_reason:
+        strongs = None
     surface = _required_text(row, "surface_form")
     morphology_code = _optional_text(row.get("morphology_code"))
     morphology = _morphology(row, language, morphology_code)
+    status, reason = _resolution_fields(
+        language,
+        strongs,
+        entry_id,
+        entry_language,
+        source_lemma,
+        morphology_code,
+    )
+    if rejected_reason:
+        status, reason = "source_gap", rejected_reason
     connection.execute(
         """
         INSERT INTO word_forms (
             language, surface_form, normalized_form, lemma, normalized_lemma,
-            transliteration, normalized_transliteration, strongs_number,
-            morphology_code, morphology_json, lexicon_entry_id, source,
-            source_word_id
+            normalized_lemma_exact, transliteration, normalized_transliteration,
+            strongs_number, morphology_code, morphology_json, lexicon_entry_id,
+            source, source_word_id, strongs_source, resolution_status,
+            resolution_reason, source_lemma, dictionary_lemma, lemma_compatibility
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(source, source_word_id) DO UPDATE SET
             language = excluded.language,
             surface_form = excluded.surface_form,
             normalized_form = excluded.normalized_form,
             lemma = excluded.lemma,
             normalized_lemma = excluded.normalized_lemma,
+            normalized_lemma_exact = excluded.normalized_lemma_exact,
             transliteration = excluded.transliteration,
             normalized_transliteration = excluded.normalized_transliteration,
             strongs_number = excluded.strongs_number,
             morphology_code = excluded.morphology_code,
             morphology_json = excluded.morphology_json,
-            lexicon_entry_id = excluded.lexicon_entry_id
+            lexicon_entry_id = excluded.lexicon_entry_id,
+            strongs_source = excluded.strongs_source,
+            resolution_status = excluded.resolution_status,
+            resolution_reason = excluded.resolution_reason,
+            source_lemma = excluded.source_lemma,
+            dictionary_lemma = excluded.dictionary_lemma,
+            lemma_compatibility = excluded.lemma_compatibility
         """,
         (
             language,
@@ -352,14 +336,21 @@ def _insert_word_form(
             _normalize_form(surface, language=language),
             lemma,
             _normalize_form(lemma, language=language),
+            _normalize_identity(lemma, language=language),
             _optional_text(row.get("transliteration")) or transliteration,
             _normalize_transliteration(row.get("transliteration") or transliteration),
             strongs,
             morphology_code,
-            json.dumps(morphology, sort_keys=True, ensure_ascii=False),
+            json.dumps(morphology, sort_keys=True, ensure_ascii=False, separators=(",", ":")),
             entry_id,
             source_name,
             _optional_text(row.get("source_word_id")),
+            source_name if strongs else None,
+            status,
+            reason,
+            effective_source_lemma,
+            dictionary_lemma,
+            compatibility,
         ),
     )
 
@@ -372,32 +363,63 @@ def _insert_verse_word(
 ) -> None:
     language = _language(row)
     strongs = _normalize_strongs(row.get("strongs_number"), language)
-    lemma, transliteration, entry_id = _entry_metadata(connection, language, strongs, row.get("lemma"))
+    source_lemma = _optional_text(row.get("lemma")) or ""
+    (
+        lemma,
+        effective_source_lemma,
+        dictionary_lemma,
+        transliteration,
+        entry_id,
+        entry_language,
+        compatibility,
+        rejected_reason,
+    ) = _identity_metadata(connection, language, strongs, source_lemma)
+    if rejected_reason:
+        strongs = None
     surface = _required_text(row, "surface_form")
     morphology_code = _optional_text(row.get("morphology_code"))
     morphology = _morphology(row, language, morphology_code)
+    status, reason = _resolution_fields(
+        language,
+        strongs,
+        entry_id,
+        entry_language,
+        source_lemma,
+        morphology_code,
+    )
+    if rejected_reason:
+        status, reason = "source_gap", rejected_reason
     connection.execute(
         """
         INSERT INTO verse_words (
             book, chapter, verse, word_position, source_word_id, language,
             surface_form, normalized_form, lemma, normalized_lemma,
-            transliteration, normalized_transliteration, strongs_number,
-            morphology_code, morphology_json, lexicon_entry_id, source
+            normalized_lemma_exact, transliteration, normalized_transliteration,
+            strongs_number, morphology_code, morphology_json, lexicon_entry_id,
+            source, strongs_source, resolution_status, resolution_reason,
+            source_lemma, dictionary_lemma, lemma_compatibility
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(book, chapter, verse, word_position, language) DO UPDATE SET
             source_word_id = excluded.source_word_id,
             surface_form = excluded.surface_form,
             normalized_form = excluded.normalized_form,
             lemma = excluded.lemma,
             normalized_lemma = excluded.normalized_lemma,
+            normalized_lemma_exact = excluded.normalized_lemma_exact,
             transliteration = excluded.transliteration,
             normalized_transliteration = excluded.normalized_transliteration,
             strongs_number = excluded.strongs_number,
             morphology_code = excluded.morphology_code,
             morphology_json = excluded.morphology_json,
             lexicon_entry_id = excluded.lexicon_entry_id,
-            source = excluded.source
+            source = excluded.source,
+            strongs_source = excluded.strongs_source,
+            resolution_status = excluded.resolution_status,
+            resolution_reason = excluded.resolution_reason,
+            source_lemma = excluded.source_lemma,
+            dictionary_lemma = excluded.dictionary_lemma,
+            lemma_compatibility = excluded.lemma_compatibility
         """,
         (
             _required_text(row, "book"),
@@ -410,56 +432,88 @@ def _insert_verse_word(
             _normalize_form(surface, language=language),
             lemma,
             _normalize_form(lemma, language=language),
+            _normalize_identity(lemma, language=language),
             _optional_text(row.get("transliteration")) or transliteration,
             _normalize_transliteration(row.get("transliteration") or transliteration),
             strongs,
             morphology_code,
-            json.dumps(morphology, sort_keys=True, ensure_ascii=False),
+            json.dumps(morphology, sort_keys=True, ensure_ascii=False, separators=(",", ":")),
             entry_id,
             source_name,
+            source_name if strongs else None,
+            status,
+            reason,
+            effective_source_lemma,
+            dictionary_lemma,
+            compatibility,
         ),
     )
 
 
 def _upsert_source(connection: sqlite3.Connection, source: Mapping[str, str]) -> None:
     now = datetime.now(timezone.utc).isoformat()
+    name = _required_text(source, "name")
+    license_name = _required_text(source, "license")
+    attribution = _required_text(source, "attribution")
+    source_url = str(source.get("source_url") or source.get("repository_url") or "")
+    revision = _required_text(source, "revision")
+    source_file = str(source.get("source_file") or "")
+    content_hash = str(source.get("content_hash") or "").strip()
+    if not content_hash:
+        content_hash = hashlib.sha256(
+            "\0".join((name, revision, license_name, attribution)).encode("utf-8")
+        ).hexdigest()
     connection.execute(
         """
         INSERT INTO lexical_sources (
-            source, license, attribution, source_url, revision, imported_at, source_file
+            source, license, attribution, source_url, revision, imported_at,
+            source_file, license_url, redistribution_status, content_hash,
+            retrieved_at
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(source) DO UPDATE SET
             license = excluded.license,
             attribution = excluded.attribution,
             source_url = excluded.source_url,
             revision = excluded.revision,
             imported_at = excluded.imported_at,
-            source_file = excluded.source_file
+            source_file = excluded.source_file,
+            license_url = excluded.license_url,
+            redistribution_status = excluded.redistribution_status,
+            content_hash = excluded.content_hash,
+            retrieved_at = excluded.retrieved_at
         """,
         (
-            _required_text(source, "name"),
-            _required_text(source, "license"),
-            _required_text(source, "attribution"),
-            str(source.get("source_url") or source.get("repository_url") or ""),
-            _required_text(source, "revision"),
+            name,
+            license_name,
+            attribution,
+            source_url,
+            revision,
             now,
-            str(source.get("source_file") or ""),
+            source_file,
+            str(
+                source.get("license_url")
+                or source_url
+                or "not_recorded_local_or_fixture_source"
+            ),
+            str(source.get("redistribution_status") or "local_or_fixture_source"),
+            content_hash,
+            str(source.get("retrieved_at") or now),
         ),
     )
 
 
-def _entry_metadata(
+def _lookup_entry(
     connection: sqlite3.Connection,
     language: str,
     strongs: str | None,
-    fallback_lemma: object,
-) -> tuple[str, str | None, int | None]:
+    source_lemma: str,
+) -> sqlite3.Row | None:
     row = None
     if strongs:
         row = connection.execute(
             """
-            SELECT id, lemma, transliteration
+            SELECT id, lemma, transliteration, language
             FROM lexical_entries
             WHERE language = ? AND strongs_number = ?
             ORDER BY source, id
@@ -467,23 +521,129 @@ def _entry_metadata(
             """,
             (language, strongs),
         ).fetchone()
-    if row is None and fallback_lemma:
-        row = connection.execute(
-            """
-            SELECT id, lemma, transliteration
-            FROM lexical_entries
-            WHERE language = ? AND normalized_lemma = ?
-            ORDER BY source, id
-            LIMIT 1
-            """,
-            (language, _normalize_form(str(fallback_lemma), language=language)),
-        ).fetchone()
-    if row:
-        return str(row["lemma"]), _optional_text(row["transliteration"]), int(row["id"])
-    lemma = _optional_text(fallback_lemma) or strongs
-    if not lemma:
+        if row is None:
+            # Strong's identifiers are unique across the Hebrew/Aramaic H range,
+            # so a shared proper-name entry can still resolve by its identifier.
+            row = connection.execute(
+                """
+                SELECT id, lemma, transliteration, language
+                FROM lexical_entries
+                WHERE strongs_number = ?
+                ORDER BY source, id
+                LIMIT 1
+                """,
+                (strongs,),
+            ).fetchone()
+    if row is None and source_lemma:
+        identity = _normalize_identity(source_lemma, language=language)
+        if identity:
+            matches = connection.execute(
+                """
+                SELECT id, lemma, transliteration, language
+                FROM lexical_entries
+                WHERE language = ? AND normalized_lemma_exact = ?
+                ORDER BY source, id
+                LIMIT 2
+                """,
+                (language, identity),
+            ).fetchall()
+            if len(matches) == 1:
+                row = matches[0]
+    return row
+
+
+def _identity_metadata(
+    connection: sqlite3.Connection,
+    language: str,
+    strongs: str | None,
+    source_lemma: str,
+) -> tuple[str, str, str | None, str | None, int | None, str | None, str, str | None]:
+    """Return display/search identity, source lemma, and dictionary entry identity."""
+
+    row = _lookup_entry(connection, language, strongs, source_lemma)
+    entry_id = int(row["id"]) if row else None
+    entry_lemma = str(row["lemma"]) if row else None
+    transliteration = _optional_text(row["transliteration"]) if row else None
+    entry_language = str(row["language"]) if row else None
+    compatibility = ""
+    rejected_reason: str | None = None
+    if row and language == "greek":
+        classifier = GreekLemmaClassifier()
+        result = classifier.classify_mapping(source_lemma, strongs or "", entry_lemma or "")
+        compatibility = result.classification
+        if not result.accepted:
+            rejected_reason = (
+                f"incompatible_strongs_mapping:{strongs}:{source_lemma}->{entry_lemma}:"
+                f"{result.classification}"
+            )
+            entry_id = None
+            entry_lemma = None
+            transliteration = None
+            entry_language = None
+    elif row:
+        if _normalize_identity(source_lemma, language=language) == _normalize_identity(
+            entry_lemma or "", language=language
+        ):
+            compatibility = "exact"
+        elif _normalize_form(source_lemma, language=language) == _normalize_form(
+            entry_lemma or "", language=language
+        ):
+            compatibility = "normalized_script"
+        elif strongs and any(character.isdigit() for character in source_lemma):
+            compatibility = "strongs_coded_source_lemma"
+        else:
+            compatibility = "source_strongs_entry"
+
+    if language == "greek":
+        display_lemma = source_lemma or entry_lemma or strongs or ""
+    else:
+        display_lemma = entry_lemma or source_lemma or strongs or ""
+    if not display_lemma:
         raise ValueError("token row must include lemma or Strong's number")
-    return lemma, None, None
+    # Keep the raw source lemma even when it is a Strong's-coded OSHB value or
+    # an inflection. It is never replaced by the dictionary headword.
+    effective_source_lemma = source_lemma or display_lemma
+    dictionary_lemma = entry_lemma if entry_id is not None else None
+    return (
+        display_lemma,
+        effective_source_lemma,
+        dictionary_lemma,
+        transliteration,
+        entry_id,
+        entry_language,
+        compatibility,
+        rejected_reason,
+    )
+
+
+_PREFIX_LEMMA_TOKENS = {
+    "l", "b", "m", "k", "c", "d", "s", "i", "w", "h", "a",
+}
+
+
+def _resolution_fields(
+    language: str,
+    strongs: str | None,
+    entry_id: int | None,
+    entry_language: str | None,
+    lemma: object,
+    morphology_code: str | None,
+) -> tuple[str, str | None]:
+    if entry_id is not None:
+        if entry_language and entry_language != language:
+            return "resolved", f"shared_strongs_entry_language:{entry_language}"
+        return "resolved", None
+    if strongs:
+        return "source_gap", f"strongs_not_in_dictionary:{strongs}"
+    lemma_text = str(lemma or "").strip()
+    parts = [part.strip().lower() for part in lemma_text.split("/") if part.strip()]
+    is_prefix_lemma = bool(parts) and all(part in _PREFIX_LEMMA_TOKENS for part in parts)
+    if is_prefix_lemma:
+        return "prefix_or_particle", f"prefix_token_without_strongs:{lemma_text}"
+    morph = str(morphology_code or "").strip()
+    if morph and "/" in morph:
+        return "prefix_or_particle", f"segmented_token_without_strongs:{lemma_text}"
+    return "source_gap", f"no_matching_entry:{lemma_text or 'unknown'}"
 
 
 def _record_from_row(row: Mapping[str, str]) -> dict[str, Any]:
@@ -561,6 +721,12 @@ def _language_from_strongs(value: object) -> str | None:
     return None
 
 
+def _oshb_token_language(morphology_code: str | None) -> str:
+    """OSHB prefixes each morphology code with H (Hebrew) or A (Aramaic)."""
+
+    return "aramaic" if str(morphology_code or "").strip().startswith("A") else "hebrew"
+
+
 def _normalize_strongs(value: object, language: str) -> str | None:
     raw = str(value or "").strip().upper()
     if not raw:
@@ -569,7 +735,7 @@ def _normalize_strongs(value: object, language: str) -> str | None:
     if not match:
         return raw
     prefix, digits = match.groups()
-    expected = "H" if language == "hebrew" else "G"
+    expected = "H" if language in {"hebrew", "aramaic"} else "G"
     if prefix and prefix != expected:
         raise ValueError(f"Strong's prefix {prefix} does not match language {language}")
     return f"{expected}{int(digits)}"
@@ -577,6 +743,10 @@ def _normalize_strongs(value: object, language: str) -> str | None:
 
 def _normalize_form(value: object, *, language: str) -> str:
     return normalize_script_form(str(value or ""), language=language)
+
+
+def _normalize_identity(value: object, *, language: str) -> str:
+    return normalize_lemma_identity(str(value or ""), language=language)
 
 
 def _normalize_transliteration(value: object) -> str | None:
@@ -630,6 +800,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--source-url", default="")
     parser.add_argument("--revision", required=True)
     parser.add_argument("--license", required=True)
+    parser.add_argument("--license-url", default="")
+    parser.add_argument("--redistribution-status", default="")
     parser.add_argument("--attribution", required=True)
     parser.add_argument("--rebuild-tokens", action="store_true")
     parser.add_argument(
@@ -653,13 +825,13 @@ def main(argv: list[str] | None = None) -> int:
         source_files.append(str(path))
     for path in args.oshb_osis_dir:
         verse_words.extend(read_oshb_osis_dir(path))
-        source_files.append(str(path))
+        source_files.extend(str(file_path) for file_path in oshb_osis_source_files(path))
     for path in args.morphgnt:
         verse_words.extend(read_morphgnt(path))
         source_files.append(str(path))
     for path in args.morphgnt_dir:
         verse_words.extend(read_morphgnt_dir(path))
-        source_files.append(str(path))
+        source_files.extend(str(file_path) for file_path in morphgnt_source_files(path))
 
     counts = import_verse_tokens(
         args.database,
@@ -668,8 +840,11 @@ def main(argv: list[str] | None = None) -> int:
             "source_url": args.source_url,
             "revision": args.revision,
             "license": args.license,
+            "license_url": args.license_url,
+            "redistribution_status": args.redistribution_status,
             "attribution": args.attribution,
             "source_file": ";".join(source_files),
+            "content_hash": hash_source_paths(source_files),
         },
         verse_words=verse_words,
         word_forms=word_forms,
