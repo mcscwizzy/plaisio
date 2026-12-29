@@ -809,8 +809,8 @@ body:not(.workspace-minimized) .app-dock {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-width: 42px;
-  min-height: 42px;
+  min-width: 44px;
+  min-height: 44px;
   padding: 0 10px;
   border: 1px solid var(--border-strong);
   border-radius: 12px;
@@ -1393,8 +1393,8 @@ html[data-theme="dark"] .map-panel-status[data-state="error"] {
   justify-content: center;
   flex: 0 0 auto;
   gap: 6px;
-  min-width: 42px;
-  min-height: 42px;
+  min-width: 44px;
+  min-height: 44px;
   padding: 0 10px;
   border: 1px solid var(--border-strong);
   border-radius: 12px;

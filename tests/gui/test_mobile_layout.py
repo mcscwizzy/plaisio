@@ -373,13 +373,29 @@ def test_mobile_reading_appearance_persists_preserves_position_and_resets(driver
     ).click()
     dialog = wait.until(EC.visibility_of_element_located((By.CSS_SELECTOR, "#reader-appearance-dialog[open]")))
     assert "Reading appearance" in dialog.text
-    assert "Classic Serif" in dialog.text and "Traditional Serif" in dialog.text
-    assert "Modern Sans Serif" in dialog.text and "System" in dialog.text
+    font_options = driver.execute_script(
+        """
+        return Array.from(document.querySelector('[data-testid="reader-appearance-font"]').options)
+          .map((option) => option.textContent.trim());
+        """
+    )
+    for label in (
+        "Classic Serif",
+        "Traditional Serif",
+        "Modern Sans Serif",
+        "System",
+        "Literata",
+        "Source Serif 4",
+        "Lexend",
+        "Atkinson Hyperlegible",
+        "OpenDyslexic",
+    ):
+        assert label in font_options, (label, font_options)
     brand_font_before = driver.execute_script(
         "return getComputedStyle(document.querySelector('[data-testid=\"app-title\"]')).fontFamily;"
     )
 
-    dialog.find_element(By.CSS_SELECTOR, '[data-testid="reader-appearance-font-modern-sans"]').click()
+    Select(dialog.find_element(By.CSS_SELECTOR, '[data-testid="reader-appearance-font"]')).select_by_value("modern-sans")
     font_size = dialog.find_element(By.CSS_SELECTOR, '[data-testid="reader-appearance-font-size"]')
     driver.execute_script(
         "arguments[0].value = '21'; arguments[0].dispatchEvent(new Event('input', {bubbles: true}));",
@@ -460,14 +476,14 @@ def test_mobile_reading_appearance_persists_preserves_position_and_resets(driver
     reset_state = driver.execute_script(
         """
         return {
-          classic: document.querySelector('[data-testid="reader-appearance-font-classic-serif"]').checked,
+          font: document.querySelector('[data-testid="reader-appearance-font"]').value,
           size: document.querySelector('[data-testid="reader-appearance-font-size"]').value,
           lineHeight: document.querySelector('[data-testid="reader-appearance-line-height"]').value,
           chapterLineHeight: parseFloat(getComputedStyle(document.querySelector('#chapter-reader .reader-pane.is-active .chapter-text')).lineHeight),
         };
         """
     )
-    assert reset_state["classic"] is True
+    assert reset_state["font"] == "classic-serif"
     assert reset_state["size"] == "18"
     assert abs(float(reset_state["lineHeight"]) - 1.8) < 0.001
     assert abs(reset_state["chapterLineHeight"] - 32.4) < 0.2
@@ -958,8 +974,8 @@ def test_mobile_reading_appearance_retains_preferences_when_local_storage_is_blo
         const size = document.querySelector('[data-testid="reader-appearance-font-size"]');
         size.value = '21';
         size.dispatchEvent(new Event('input', {bubbles: true}));
-        const font = document.querySelector('[data-testid="reader-appearance-font-modern-sans"]');
-        font.checked = true;
+        const font = document.querySelector('[data-testid="reader-appearance-font"]');
+        font.value = 'modern-sans';
         font.dispatchEvent(new Event('change', {bubbles: true}));
         """
     )
@@ -982,13 +998,13 @@ def test_mobile_reading_appearance_retains_preferences_when_local_storage_is_blo
         """
         return {
           size: document.querySelector('[data-testid="reader-appearance-font-size"]').value,
-          modernSans: document.querySelector('[data-testid="reader-appearance-font-modern-sans"]').checked,
+          font: document.querySelector('[data-testid="reader-appearance-font"]').value,
           status: document.querySelector('[data-reader-appearance-status]')?.textContent || '',
         };
         """
     )
     assert retained["size"] == "21", retained
-    assert retained["modernSans"] is True, retained
+    assert retained["font"] == "modern-sans", retained
     assert "21 px" in retained["status"], retained
     driver.find_element(By.CSS_SELECTOR, '[data-testid="reader-appearance-reset"]').click()
     wait.until(lambda _driver: _driver.execute_script(
@@ -998,11 +1014,11 @@ def test_mobile_reading_appearance_retains_preferences_when_local_storage_is_blo
         """
         return {
           size: document.querySelector('[data-testid="reader-appearance-font-size"]').value,
-          classic: document.querySelector('[data-testid="reader-appearance-font-classic-serif"]').checked,
+          font: document.querySelector('[data-testid="reader-appearance-font"]').value,
         };
         """
     )
-    assert reset_state == {"size": "18", "classic": True}, reset_state
+    assert reset_state == {"size": "18", "font": "classic-serif"}, reset_state
     driver.find_element(By.CSS_SELECTOR, '[data-testid="reader-appearance-done"]').click()
 
 

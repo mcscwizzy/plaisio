@@ -19,22 +19,42 @@
     "traditional-serif": "\"Palatino Linotype\", \"Book Antiqua\", Palatino, \"Iowan Old Style\", \"Times New Roman\", serif",
     "modern-sans": "\"Avenir Next\", \"Segoe UI\", \"Helvetica Neue\", Arial, sans-serif",
     "system": "system-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif",
+    "literata": "\"BHF Literata\", Literata, Georgia, \"Times New Roman\", \"Noto Serif Hebrew\", \"Noto Serif Greek\", serif",
+    "source-serif-4": "\"BHF Source Serif 4\", \"Source Serif 4\", \"Source Serif Pro\", Georgia, \"Times New Roman\", \"Noto Serif Hebrew\", \"Noto Serif Greek\", serif",
+    "lexend": "\"BHF Lexend\", Lexend, \"Avenir Next\", \"Segoe UI\", \"Noto Sans Hebrew\", \"Noto Sans Greek\", sans-serif",
+    "atkinson-hyperlegible": "\"BHF Atkinson Hyperlegible\", \"Atkinson Hyperlegible\", Verdana, \"Segoe UI\", \"Noto Sans Hebrew\", \"Noto Sans Greek\", sans-serif",
+    "opendyslexic": "\"BHF OpenDyslexic\", OpenDyslexic, Verdana, \"Segoe UI\", \"Noto Sans Hebrew\", \"Noto Sans Greek\", sans-serif",
   });
   const FONT_LABELS = Object.freeze({
     "classic-serif": "Classic Serif",
     "traditional-serif": "Traditional Serif",
     "modern-sans": "Modern Sans Serif",
     "system": "System",
+    "literata": "Literata",
+    "source-serif-4": "Source Serif 4",
+    "lexend": "Lexend",
+    "atkinson-hyperlegible": "Atkinson Hyperlegible",
+    "opendyslexic": "OpenDyslexic",
+  });
+  // Families bundled locally from pinned upstream SIL OFL releases. System
+  // choices above rely on installed platform fonts and never fetch a CDN.
+  const FONT_LOAD_FAMILIES = Object.freeze({
+    "literata": "BHF Literata",
+    "source-serif-4": "BHF Source Serif 4",
+    "lexend": "BHF Lexend",
+    "atkinson-hyperlegible": "BHF Atkinson Hyperlegible",
+    "opendyslexic": "BHF OpenDyslexic",
   });
   const FONT_OPTIONS = Object.freeze(
     Object.keys(FONT_FAMILIES).map((id) => Object.freeze({
       id,
       label: FONT_LABELS[id],
       stack: FONT_FAMILIES[id],
+      bundled: Object.prototype.hasOwnProperty.call(FONT_LOAD_FAMILIES, id),
     })),
   );
   const LIMITS = Object.freeze({
-    fontSize: Object.freeze({ min: 15, max: 24, step: 1 }),
+    fontSize: Object.freeze({ min: 15, max: 48, step: 1 }),
     lineHeight: Object.freeze({ min: 1.4, max: 2.2, step: 0.05 }),
   });
   const DEFAULTS = Object.freeze({
@@ -167,6 +187,34 @@
     return normalized;
   }
 
+  function isBundledFont(fontId) {
+    return Object.prototype.hasOwnProperty.call(FONT_LOAD_FAMILIES, fontId);
+  }
+
+  function whenFontReady(fontId, options = {}) {
+    const family = FONT_LOAD_FAMILIES[fontId];
+    const doc = options.document || root?.document;
+    const fonts = doc?.fonts;
+    if (!family || !fonts || typeof fonts.load !== "function") {
+      return Promise.resolve(false);
+    }
+    const loads = [];
+    for (const style of ["normal", "italic"]) {
+      try {
+        loads.push(fonts.load(`${style} 16px "${family}"`));
+      } catch (_error) {
+        // A browser without FontFaceSet support keeps the fallback stack.
+      }
+    }
+    if (!loads.length) {
+      return Promise.resolve(false);
+    }
+    return Promise.all(loads)
+      .then(() => (fonts.ready && typeof fonts.ready.then === "function" ? fonts.ready : true))
+      .then(() => true)
+      .catch(() => false);
+  }
+
   function resetPreferences(storage, target = root?.document?.documentElement) {
     const defaults = clearPreferences(storage);
     applyPreferences(defaults, target);
@@ -182,6 +230,7 @@
     STORAGE_KEY,
     FONT_FAMILIES,
     FONT_LABELS,
+    FONT_LOAD_FAMILIES,
     FONT_OPTIONS,
     LIMITS,
     DEFAULTS,
@@ -192,6 +241,8 @@
     savePreferences,
     clearPreferences,
     applyPreferences,
+    isBundledFont,
+    whenFontReady,
     resetPreferences,
     preferenceSummary,
   };

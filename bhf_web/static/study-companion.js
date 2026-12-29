@@ -2,7 +2,7 @@
 (function () {
   "use strict";
 
-  const STATES = new Set(["closed", "peek", "study", "full"]);
+  const STATES = new Set(["closed", "peek", "study", "full", "minimized"]);
   const RESOURCE_ACTIONS = new Set([
     "historical_context", "cultural_context", "literary_context", "original_audience",
     "covenant_context", "word_study", "cross_references", "people", "places",
@@ -22,6 +22,7 @@
   let exploreCatalogue;
   let actionStrip;
   let currentState = "closed";
+  let minimizedFromState = "study";
   let currentMode = "passage";
   let currentResource = null;
   let currentResearchState = null;
@@ -77,6 +78,9 @@
           : requestedState;
         setState(nextState, {source: "control"});
       });
+    });
+    companionRestoreControls().forEach((button) => {
+      button.addEventListener("click", restoreMinimizedCompanion);
     });
     panel.querySelector("[data-companion-back]")?.addEventListener("click", navigateBackFromResource);
     panel.querySelectorAll("[data-companion-action]").forEach((button) => {
@@ -272,10 +276,37 @@
     });
   }
 
+  function companionRestoreControls() {
+    if (typeof document.querySelectorAll === "function") {
+      return Array.from(document.querySelectorAll("[data-companion-restore-control]"));
+    }
+    const control = panel?.querySelector?.("[data-companion-restore-control]");
+    return control ? [control] : [];
+  }
+
+  function restoreMinimizedCompanion() {
+    if (currentState !== "minimized") {
+      return;
+    }
+    const target = STATES.has(minimizedFromState) && minimizedFromState !== "minimized"
+      ? minimizedFromState
+      : "study";
+    setState(target, {source: "control"});
+  }
+
   function setState(nextState, options = {}) {
     const previousState = currentState;
     let normalized = STATES.has(nextState) ? nextState : "study";
     if (!compactViewport() && normalized === "closed") normalized = "study";
+    if (compactViewport() && normalized === "minimized") {
+      normalized = selection?.hasPassageSelection ? "study" : "closed";
+    }
+    if (normalized === "minimized" && previousState !== "minimized") {
+      minimizedFromState = previousState === "full" ? "full" : "study";
+    }
+    const restoreAnchor = (normalized === "minimized" || previousState === "minimized")
+      ? window.BHFReader?.captureReadingAnchor?.()
+      : null;
     if (normalized === "closed") {
       cancelDiscoveryProjection();
       resourceRouter?.cancelPendingRouteHandoff?.();
@@ -293,10 +324,12 @@
     }
     currentState = normalized;
     panel.dataset.companionState = normalized;
-    panel.setAttribute("aria-expanded", String(normalized !== "closed"));
+    const visibleState = normalized !== "closed" && normalized !== "minimized";
+    panel.setAttribute("aria-expanded", String(visibleState));
     document.body.classList.toggle("companion-sheet-open", compactViewport() && normalized !== "closed" && normalized !== "peek");
     document.body.classList.toggle("companion-sheet-peek", compactViewport() && normalized === "peek");
     document.body.classList.toggle("companion-sheet-full", normalized === "full");
+    document.body.classList.toggle("companion-minimized", normalized === "minimized");
     const peek = panel.querySelector("[data-companion-state-control='study'].companion-peek");
     if (peek) peek.hidden = normalized !== "peek";
     panel.querySelectorAll("[data-companion-state-control]").forEach((control) => {
@@ -316,9 +349,23 @@
         control.removeAttribute("aria-expanded");
       }
     });
-    panel.inert = normalized === "closed";
+    companionRestoreControls().forEach((control) => {
+      control.hidden = normalized !== "minimized";
+      control.setAttribute("aria-expanded", String(normalized !== "minimized"));
+    });
+    panel.inert = normalized === "closed" || normalized === "minimized";
     updateReaderAccessibility(normalized);
-    if (options.focus !== false && (normalized === "study" || normalized === "full")) {
+    if (restoreAnchor) {
+      const applyAnchor = () => window.BHFReader?.restoreReadingAnchor?.(restoreAnchor);
+      applyAnchor();
+      window.requestAnimationFrame(applyAnchor);
+    }
+    if (options.focus !== false && normalized === "minimized") {
+      window.requestAnimationFrame(() => {
+        const restoreControl = companionRestoreControls().find((control) => !control.hidden);
+        restoreControl?.focus?.({preventScroll: true});
+      });
+    } else if (options.focus !== false && (normalized === "study" || normalized === "full")) {
       window.requestAnimationFrame(() => {
         const target = currentResource
           ? panel.querySelector("[data-companion-back]")
@@ -335,10 +382,11 @@
     }
     if (normalized === "closed" && lastTrigger?.isConnected) lastTrigger.focus({preventScroll: true});
     const transientSource = ["drag", "drag-cancel", "selection", "breakpoint", "keyboard"].includes(options.source);
+    const layoutOnlyChange = normalized === "minimized" || previousState === "minimized";
     if (historyController && options.history !== false && !transientSource && !currentResource && previousState !== normalized) {
       const expanding = stateIndex(normalized) > stateIndex(previousState);
-      if (expanding) historyController.push(historySnapshot());
-      else historyController.replace(historySnapshot());
+      if (layoutOnlyChange || !expanding) historyController.replace(historySnapshot());
+      else historyController.push(historySnapshot());
     } else if (historyController && options.source === "drag" && previousState !== normalized) {
       historyController.replace(historySnapshot());
     } else if (historyController && currentResource && options.source === "control" && previousState !== normalized) {
@@ -1668,7 +1716,7 @@
 
   function historySnapshot() {
     return {
-      state: currentState,
+      state: currentState === "minimized" ? minimizedFromState : currentState,
       mode: currentMode,
       resource: currentResource,
       ...(currentResource && currentDetailId ? {detailId: currentDetailId} : {}),
