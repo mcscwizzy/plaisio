@@ -9,7 +9,7 @@ or promotion was performed, and PR #141 remains a draft.
 
 All measurements below use the same local host, study database copy, and
 disposable CKL SQLite index for baseline and optimized runs. Raw JSON logs are
-in the ignored local directory `.bhf-data/ckp2-results/`. The baseline was
+in the ignored local directory `.bhf-benchmark-evidence/ckp2-results/`. The baseline was
 commit `73611bf7`; the optimized tree includes the CKP2 changes described
 below.
 
@@ -49,13 +49,13 @@ export BHF_CKL_DATABASE_PATH="$PWD/.bhf-data/ckp1-ckl.sqlite"
 export BHF_CKL_STALE_DATABASE_POLICY=error
 
 .venv/bin/python tools/ckp2/study_db.py \
-  --output "$PWD/.bhf-data/ckp2-results/optimized-study-db.json"
-.venv/bin/python tools/ckp1/matrix.py > .bhf-data/ckp2-results/optimized-matrix.log
-.venv/bin/python tools/ckp1/components.py > .bhf-data/ckp2-results/optimized-components.log
-.venv/bin/python tools/ckp1/research.py > .bhf-data/ckp2-results/optimized-research.log
-.venv/bin/python tools/ckp1/concurrency.py > .bhf-data/ckp2-results/optimized-concurrency.log
-.venv/bin/python tools/ckp1/memory.py > .bhf-data/ckp2-results/optimized-memory.log
-.venv/bin/python tools/ckp1/browser.py > .bhf-data/ckp2-results/optimized-browser.log
+  --output "$PWD/.bhf-benchmark-evidence/ckp2-results/optimized-study-db.json"
+.venv/bin/python tools/ckp1/matrix.py > .bhf-benchmark-evidence/ckp2-results/optimized-matrix.log
+.venv/bin/python tools/ckp1/components.py > .bhf-benchmark-evidence/ckp2-results/optimized-components.log
+.venv/bin/python tools/ckp1/research.py > .bhf-benchmark-evidence/ckp2-results/optimized-research.log
+.venv/bin/python tools/ckp1/concurrency.py > .bhf-benchmark-evidence/ckp2-results/optimized-concurrency.log
+.venv/bin/python tools/ckp1/memory.py > .bhf-benchmark-evidence/ckp2-results/optimized-memory.log
+.venv/bin/python tools/ckp1/browser.py > .bhf-benchmark-evidence/ckp2-results/optimized-browser.log
 ```
 
 Baseline runs used the same commands and environment with a temporary archive
@@ -65,8 +65,8 @@ compared with:
 
 ```bash
 .venv/bin/python tools/ckp2/equivalence.py \
-  --baseline .bhf-data/ckp2-results/baseline.json \
-  --compare .bhf-data/ckp2-results/current.json
+  --baseline .bhf-benchmark-evidence/ckp2-results/baseline.json \
+  --compare .bhf-benchmark-evidence/ckp2-results/current.json
 ```
 
 ## Implementation
@@ -307,7 +307,7 @@ Response bytes are identical in every row.
 ### Research Library service scenarios
 
 `tools/ckp1/research.py` service-level results (selected; full log in
-`.bhf-data/ckp2-results/`):
+`.bhf-benchmark-evidence/ckp2-results/`):
 
 | Scenario | Baseline median | Optimized median | Baseline p95 | Optimized p95 |
 |---|---:|---:|---:|---:|

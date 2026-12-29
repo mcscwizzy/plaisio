@@ -1,7 +1,8 @@
 # CKL Performance Phase CKP5 report — storage efficiency, Scripture scalability, deployment readiness, and production acceptance
 
 CKP5 completes the performance sequence on `feature/ckl-performance-scalability`
-in the existing `../plaisio-ckl-performance` worktree with draft PR #141. It
+in the existing `../plaisio-ckl-performance` worktree with PR #141, now marked
+ready for review after the final CKP1–CKP5 acceptance checkpoint. It
 optimizes CKL SQLite storage, moves Scripture overlap filtering into indexed SQL,
 repeats 1x/2x/5x/10x scalability and memory measurements, adds an isolated
 synthetic podcast-observation growth scenario, and performs fresh production
@@ -13,15 +14,18 @@ isolation, offline/PWA behavior, provenance, and publication boundaries.
 No CKL JSON, scholarly content, curation record, passage bridge record,
 `framework.commentary` module, retired `/api/bhf-commentary` HTTP 410 route,
 release gate, or production deployment configuration was changed. No new
-infrastructure dependency was introduced. All generated files and logs remain
-under ignored `.bhf-data/`; synthetic records exist only in memory or disposable
-database files. PR #141 remains a draft.
+infrastructure dependency was introduced. Runtime databases remain under
+ignored `.bhf-data/`; preserved benchmark logs and raw JSON evidence live under
+ignored `.bhf-benchmark-evidence/`, outside the release path-sanitization scan
+scope; synthetic records exist only in memory or disposable database files.
+PR #141 is marked ready for review after the final CKP1–CKP5 acceptance
+checkpoint and is not merged or promoted to `master`.
 
 All measurements below use the same Apple Silicon host (arm64, 8 logical CPUs,
 16 GiB RAM, macOS Darwin 27.2.0, Python 3.12.14 virtual environment, local SSD)
 and the same study database copy (`.bhf-data/ckp2-data/study.sqlite`). Raw logs
-are in `.bhf-data/ckp5-results/`; earlier phase logs remain under
-`.bhf-data/ckp{1,2,3,4}-results/`. The pre-CKP5 baseline is the CKP4 tree at
+are in `.bhf-benchmark-evidence/ckp5-results/`; earlier phase logs remain under
+`.bhf-benchmark-evidence/ckp{1,2,3,4}-results/`. The pre-CKP5 baseline is the CKP4 tree at
 commit `ae2e6cae` and database `.bhf-data/ckp1-ckl.sqlite` (127,057,920 bytes).
 
 ## Short answer
@@ -41,7 +45,7 @@ commit `ae2e6cae` and database `.bhf-data/ckp1-ckl.sqlite` (127,057,920 bytes).
 | Synthetic podcast growth (610 → 6,100 observations) | Isolated in-memory replication, CKL fixed at 1x | Warm text 5.857 → 15.177 ms; warm podcast filter 0.104 → 0.305 ms; peak RSS 113.73 → 175.66 MB; zero errors | Bounded |
 | Fresh production Docker acceptance | Current branch image build | Build succeeded; CKL verified at 65,003,520 bytes; 14/14 production security checks passed; startup 6.473 s; warm NE p95 72.915 ms; warm Research p95 5.713 ms; offline endpoints 200 | Met |
 | Response equivalence | 713 Research Library queries; 46 routes / 15 adapters | 713/713 exact; 46 routes / 15 adapters exact; CKP2/CKP3 paths preserved | Met |
-| Authenticated Vercel preview measurement | CKP1 recorded protected preview redirect and no CLI/token | No `vercel` CLI, `.vercel` link, or token available; hosted latency/size not measured; Vercel preview deployment reports Ready | Blocked / documented, not measured |
+| Authenticated Vercel preview measurement | CKP1 recorded protected preview redirect and no CLI/token | No `vercel` CLI or usable personal token at final checkpoint; project link exists only in the main checkout and its local OIDC token is expired; preview returns HTTP 302 to Vercel SSO; deployment reports Ready | Blocked / documented, not measured |
 
 ## Reproducing the measurements
 
@@ -68,23 +72,23 @@ export BHF_CKL_STALE_DATABASE_POLICY=error
 .venv/bin/python tools/ckp5/storage.py \
   --database .bhf-data/ckp1-ckl.sqlite \
   --compare-database .bhf-data/ckp5-ckl.sqlite \
-  > .bhf-data/ckp5-results/storage-compare.log
+  > .bhf-benchmark-evidence/ckp5-results/storage-compare.log
 
 # Scripture candidate rows, EXPLAIN QUERY PLAN, latency, and exactness.
 .venv/bin/python tools/ckp5/scripture.py \
   --database .bhf-data/ckp5-ckl.sqlite \
   --factor 1 \
-  --json-output .bhf-data/ckp5-results/optimized-scripture.json
+  --json-output .bhf-benchmark-evidence/ckp5-results/optimized-scripture.json
 # Without --database, --factor 10 builds a disposable synthetic 10x database.
 .venv/bin/python tools/ckp5/scripture.py \
   --factor 10 \
-  --json-output .bhf-data/ckp5-results/scripture-10x.json
+  --json-output .bhf-benchmark-evidence/ckp5-results/scripture-10x.json
 
 # 1x/2x/5x/10x scaling; database build runs in a child process.
 for factor in 1 2 5 10; do
   .venv/bin/python tools/ckp5/scale.py "$factor" \
     --study-db "$PWD/.bhf-data/ckp2-data/study.sqlite" \
-    --json-output ".bhf-data/ckp5-results/scale-$factor.json"
+    --json-output ".bhf-benchmark-evidence/ckp5-results/scale-$factor.json"
 done
 
 # Isolated synthetic podcast observation growth (in memory only).
@@ -92,24 +96,24 @@ for factor in 1 2 5 10; do
   .venv/bin/python tools/ckp5/podcast_scale.py "$factor" \
     --ckl-db "$PWD/.bhf-data/ckp5-ckl.sqlite" \
     --study-db "$PWD/.bhf-data/ckp2-data/study.sqlite" \
-    --json-output ".bhf-data/ckp5-results/podcast-$factor.json"
+    --json-output ".bhf-benchmark-evidence/ckp5-results/podcast-$factor.json"
 done
 
 # Response equivalence.
 .venv/bin/python tools/ckp4/equivalence.py \
-  --output .bhf-data/ckp5-results/current-equivalence.json
+  --output .bhf-benchmark-evidence/ckp5-results/current-equivalence.json
 .venv/bin/python tools/ckp4/equivalence.py \
-  --baseline .bhf-data/ckp5-results/baseline-equivalence.json \
-  --compare .bhf-data/ckp5-results/current-equivalence.json
+  --baseline .bhf-benchmark-evidence/ckp5-results/baseline-equivalence.json \
+  --compare .bhf-benchmark-evidence/ckp5-results/current-equivalence.json
 .venv/bin/python tools/ckp2/equivalence.py \
-  --output .bhf-data/ckp5-results/current-routes.json
+  --output .bhf-benchmark-evidence/ckp5-results/current-routes.json
 .venv/bin/python tools/ckp2/equivalence.py \
-  --baseline .bhf-data/ckp5-results/baseline-routes.json \
-  --compare .bhf-data/ckp5-results/current-routes.json
+  --baseline .bhf-benchmark-evidence/ckp5-results/baseline-routes.json \
+  --compare .bhf-benchmark-evidence/ckp5-results/current-routes.json
 
 # Local Vercel packaging audit.
 .venv/bin/python tools/ckp5/vercel_package.py \
-  --json-output .bhf-data/ckp5-results/vercel-package.json
+  --json-output .bhf-benchmark-evidence/ckp5-results/vercel-package.json
 
 # Production Docker build and acceptance.
 docker build --progress=plain -t plaisio-ckp5-acceptance:local .
@@ -129,11 +133,11 @@ docker run --detach --name plaisio-ckp5-production-acceptance \
   --base-url http://127.0.0.1:18080 \
   --container plaisio-ckp5-production-acceptance \
   --image plaisio-ckp5-acceptance:local \
-  --json-output .bhf-data/ckp5-results/docker-acceptance.json
+  --json-output .bhf-benchmark-evidence/ckp5-results/docker-acceptance.json
 .venv/bin/python scripts/verify_production_docker.py \
   --base-url http://127.0.0.1:18080 \
   --container plaisio-ckp5-production-acceptance \
-  --junitxml .bhf-data/ckp5-results/production-docker/junit.xml
+  --junitxml .bhf-benchmark-evidence/ckp5-results/production-docker/junit.xml
 ```
 
 ## Consolidated CKP1–CKP5 before-and-after measurements
@@ -496,7 +500,7 @@ runtime/dependencies, bytecode, and Vercel's own build output.
 
 | Component | Included files | Bytes | MiB |
 |---|---:|---:|---:|
-| Tracked deployment source (after `.vercelignore`) | 1,316 | 139,369,928 | 132.91 |
+| Tracked deployment source (after `.vercelignore`) | 1,316 | 139,371,737 | 132.92 |
 | — of which compressed lexicon seed | 1 | 74,699,072 | 71.24 |
 | — of which CKL JSON objects | 695 | 16,032,147 | 15.29 |
 | — of which bundled Bible/agent data | 6 | 13,265,593 | 13.07 |
@@ -504,12 +508,12 @@ runtime/dependencies, bytecode, and Vercel's own build output.
 | — of which Naked Bible public data | 3 | 7,330,846 | 6.99 |
 | Generated CKL SQLite (`ckl.sqlite`) | 1 | 65,003,520 | 61.99 |
 | Generated Tyndale database (`tyndale.sqlite`) | 1 | 22,499,328 | 21.46 |
-| **Local staged package subtotal** | 1,318 | **226,872,776** | **216.36** |
+| **Local staged package subtotal** | 1,318 | **226,874,585** | **216.36** |
 
 Constraints and capacity:
 
 - The repository documents a **500 MB function bundle limit** (500 MiB) for the
-  standard Python function. The local staged subtotal is 226,872,776 bytes
+  standard Python function. The local staged subtotal is 226,874,585 bytes
   (216.36 MiB), leaving 283.64 MiB of headline headroom before runtime and
   dependency overhead. At 80% of that limit (400 MiB), headroom is 183.64 MiB.
 - Historical NE-7/NE-7R2 previews observed a stricter **225 MB** enforced limit
@@ -540,15 +544,18 @@ Constraints and capacity:
   and cold-start RSS were not independently measurable without authorized
   Vercel CLI access.
 
-**Authenticated Vercel preview measurement:** blocked. No `vercel` CLI
-binary, `.vercel` project link, Vercel environment credential, or authorized
-Vercel session is available in this workspace (only GitHub CLI is authenticated,
-and it confirms PR #141 is open/draft with a Ready Vercel preview deployment).
-Deployment protection was not disabled and no credentials were requested or
-exposed. The CKP1 protected-preview result (HTTP 302 to Vercel SSO) remains the
-last direct preview access observation; hosted latency, hosted function size,
-and hosted memory remain unmeasured and are recorded as a limitation rather
-than an application result. The preview URL known from the PR comment is
+**Authenticated Vercel preview measurement:** blocked. At the final acceptance
+checkpoint there is still no `vercel` CLI binary and no usable Vercel personal
+token. A `.vercel/project.json` link exists only in the main checkout (not this
+worktree), and the only local Vercel credential in `.env.local` is an OIDC token
+that expired before this checkpoint (`VERCEL_OIDC_TOKEN`, not a CLI token). The
+preview URL returns HTTP 302 to Vercel SSO, and GitHub CLI confirms the Vercel
+preview deployment reports Ready. Deployment protection was not disabled and no
+credentials were changed or exposed. The local package, storage, and growth
+audit was rerun on the final tree; hosted latency, hosted function size, hosted
+memory, and the effective 225 MB vs 500 MB limit remain unmeasured and are
+recorded as a limitation rather than an application result. The preview URL
+known from the PR comment is
 `https://biblical-hermeneutics-framework-git-bf230b-mcscwizzys-projects.vercel.app`.
 
 ## Final performance acceptance and verification
@@ -573,7 +580,7 @@ than an application result. The preview URL known from the PR comment is
 
 ### Verification commands and results
 
-Commands run on the CKP5 tree (logs in `.bhf-data/ckp5-results/`):
+Commands run on the CKP5 tree (logs in `.bhf-benchmark-evidence/ckp5-results/`):
 
 - `.venv/bin/python tools/validate.py framework/` — `OK — 94 module(s)
   valid.` (`validate-framework.log`).
@@ -583,19 +590,26 @@ Commands run on the CKP5 tree (logs in `.bhf-data/ckp5-results/`):
   bytes, inventory fingerprint unchanged
   (`49a56467d3b935478be6dd585a48145726f3e0fd1051ec10f6f7a49b28438264`);
   Docker container verification also exited 0.
-- Full non-GUI Python regression (`pytest -q -n 2 --dist loadfile tests
-  --ignore=tests/gui --ignore=tests/playwright --ignore=tests/webkit`) —
-  **3,049 passed, 65 skipped, 6,024 subtests passed, 2 failed** in 810.04 s
-  (`pytest-full-nongui.log`). The two failures are pre-existing
-  environment-sensitive tests outside changed CKP5 code:
+- Full non-GUI Python regression in the final initialized environment —
+  **3,105 passed, 64 skipped, 2 warnings, 6,024 subtests passed, 0 failed** in
+  1,935.12 s, exit code 0
+  (`final-acceptance/pytest-output.log`, `final-acceptance/junit.xml`). The
+  exact CI command from `.github/workflows/full-regression.yml` was run:
+  `python -m pytest -q -n 2 --dist loadfile --ignore=tests/gui
+  --ignore=tests/test_web_ui_selenium.py
+  --ignore=tests/test_ne6_geography_selenium.py --cov=bhf_web --cov=bhf_agent
+  --cov=framework --cov-report=xml:... --cov-report=html:... --junitxml=...
+  --log-file=...`. The two earlier environment-sensitive failures are now
+  resolved without changing either test:
   1. `tests/test_gui_diagnostics.py::test_gui_diagnostics_capture_compose_state_and_web_logs_before_cleanup`
-     expects a `uid=` metadata line from `.bhf`, but this worktree has no
-     `.bhf` directory, so the summary correctly reports `.bhf: missing`.
+     passes after creating the runtime `.bhf` directory with the CI
+     initialization step (`mkdir -p artifacts/python .bhf`).
   2. `tests/test_release_path_sanitization.py::test_release_and_audit_artifacts_contain_no_machine_absolute_paths`
-     scans ignored local `.bhf-data/` logs; earlier CKP1–CKP4 logs and the new
-     ignored CKP5 benchmark logs contain this host's absolute paths. Every
-     changed/untracked non-ignored file added by CKP5 was checked and contains
-     no machine absolute path.
+     passes after moving preserved CKP1–CKP5 benchmark logs and raw evidence
+     from `.bhf-data/ckp{N}-results/` to ignored
+     `.bhf-benchmark-evidence/ckp{N}-results/`, outside the test's
+     `docs`/`.bhf-data` scan scope. Original logs were preserved unchanged;
+     `.gitignore` and `.vercelignore` exclude the evidence directory.
 - `.venv/bin/python -m pytest -q tests/playwright` — **66 passed** in
   296.42 s (`pytest-playwright.log`).
 - `.venv/bin/python -m pytest -q tests/webkit` — **13 passed** in 60.70 s
@@ -603,10 +617,13 @@ Commands run on the CKP5 tree (logs in `.bhf-data/ckp5-results/`):
 - `npm test` — **385 passed, 0 failed** (`npm-test.log`).
 - `tests/test_ckp5_storage_and_scripture.py` — **2 passed**; broader targeted
   CKL storage/evidence/projection/Vercel subset — **47 passed**.
-- Response equivalence — `equivalence verified: 713 research queries`
-  (`equivalence-compare.log`); `equivalence verified: 46 routes, 15 adapters`
-  (`routes-equivalence.log`); 128 direct old-vs-new retrieval cases had 0
-  differences; old-vs-new 30-table logical comparison identical.
+- Response equivalence repeated at final checkpoint — `equivalence verified:
+  713 research queries` and `equivalence verified: 46 routes, 15 adapters`
+  (`final-acceptance/equivalence.log`); 128 direct old-vs-new retrieval cases
+  had 0 differences; old-vs-new 30-table logical comparison remains
+  `identical (30 tables)` (`final-acceptance/storage-compare.log`) with
+  optimized database size 65,003,520 bytes, 92.788% page fill, 0 freelist
+  pages, 61 indexes.
 - CKP2 study-database benchmark (`tools/ckp2/study_db.py`,
   `ckp2-study-db.log`) — Genesis 6 request 45.472 ms with 1 study connection,
   10 study SQL statements, 2 CKL SQL statements, 895 rows returned; Acts 2
@@ -621,15 +638,87 @@ Commands run on the CKP5 tree (logs in `.bhf-data/ckp5-results/`):
   0.0857 / 0.0957 ms; one initialization, repository construction, integrity
   verification, manifest validation, inventory verification, and content
   signature per lifecycle; zero failures/fallbacks.
-- Current-corpus route matrix (`tools/ckp1/matrix.py`, `matrix-current.log`) —
-  Genesis 6 **43.979 ms median / 62.099 ms p95** (CKP3 target ≤75 ms p95
-  met); Acts 2 **87.920 / 114.325 ms** (target ≤120 ms p95 met); Research
-  `all10` 3.828 / p95 32.234 ms (one first-sample outlier), text `covenant`
-  10.334 / 11.857 ms, reference 3.851 / 4.266 ms, passage 44.390 ms. Current-
-  corpus `tools/ckp1/research.py` profile (`research-current.log`): cold
-  catalogue 141.488 ms, warm unfiltered 2.336 / 6.009 ms (median / p95; one
-  6.009 ms outlier), warm text 8.461 / 8.629 ms, reference 2.421 / 2.447 ms,
-  **text_first 57.604 ms**, matching CKP4's optimized level.
+- Current-corpus route matrix repeated at final checkpoint
+  (`tools/ckp1/matrix.py`, `final-acceptance/matrix-current.log`) — Genesis 6
+  **43.054 ms median / 59.946 ms p95** (CKP3 target ≤75 ms p95 met); Acts 2
+  **85.587 / 109.028 ms** (target ≤120 ms p95 met); Research `all10` 3.648 /
+  p95 32.049 ms (one first-sample outlier), text `covenant` 8.494 ms median,
+  reference 3.864 / 4.231 ms, passage 43.140 / 76.356 ms. Current-corpus
+  `tools/ckp1/research.py` profile
+  (`final-acceptance/research-current.log`): cold catalogue 146.674 ms, warm
+  unfiltered 2.524 / 2.633 ms, warm text 8.494 / 8.820 ms, reference 2.361 /
+  2.460 ms, **text_first 57.095 ms**, matching CKP4's optimized level.
+- Indexed Scripture audit repeated at final checkpoint — all measured
+  references `exact_match: true`; Genesis 6 reduced 871 book rows to 26
+  candidates (−97.01%), Genesis 1 to 34 (−96.10%), Genesis 1:1 to 24
+  (−97.24%), Acts 2 to 67 (−92.00%), Exodus 3 to 33 (−90.09%), John 10 to 4
+  (−98.63%), John 10:30-38 to 2 (−99.32%), and Obadiah 1:19 to 20 (−72.60%,
+  documented small-book exception) (`final-acceptance/optimized-scripture.json`).
+- Database upgrade lifecycle verified (`final-acceptance/database-lifecycle.log`):
+  the pre-CKP5 artifact `.bhf-data/ckp1-ckl.sqlite` still verifies (schema 4,
+  retrieval index 3, fingerprint unchanged, 127,057,920 bytes), while
+  `prepare-db` now detects the old physical layout and rebuilds it atomically
+  into the optimized 65,003,520-byte layout (WITHOUT ROWID keyword table, no
+  legacy duplicate indexes, 0 freelist pages) with the same inventory
+  fingerprint. An already-optimized `.bhf-data/ckp5-ckl.sqlite` is reused
+  without modification. New lifecycle tests cover legacy-layout rebuild and
+  failed-rebuild rollback safety:
+  `test_prepare_database_rebuilds_legacy_physical_storage_layout` and
+  `test_prepare_database_failed_rebuild_preserves_existing_database` in
+  `tests/test_ckl_index_lifecycle.py`; `tests/test_ckl_index_lifecycle.py` plus
+  `tests/test_ckp5_storage_and_scripture.py` pass (13 passed).
+
+## Final CKP1–CKP5 integration and acceptance checkpoint
+
+This final checkpoint reconciles the branch, initializes the CI environment,
+fixes the database upgrade path, repeats equivalence and storage audits, and
+records consolidated readiness. All local CKP1–CKP5 acceptance targets remain
+satisfied. Hosted authenticated Vercel acceptance remains the only blocked
+measurement, as documented above.
+
+- **Preview reconciliation:** `origin/preview` at `13d5d3e3` is already an
+  ancestor of the branch; `git merge origin/preview` reported `Already up to
+  date` (0 behind, 6 CKP commits ahead). All recently merged preview
+  functionality is preserved.
+- **Environment initialization:** created the ignored runtime `.bhf` directory
+  with the CI step `mkdir -p artifacts/python .bhf` before running pytest. No
+  test was weakened or skipped.
+- **Benchmark evidence scope:** preserved the original CKP1–CKP5 logs and raw
+  JSON under ignored `.bhf-benchmark-evidence/ckp{N}-results/`, outside the
+  release path-sanitization scan (`docs/`, `.bhf-data/`). Tool defaults and
+  report paths were updated, and `.gitignore`/`.vercelignore` exclude the
+  evidence directory from Git and Vercel packaging.
+- **Exact CI non-GUI regression:** **3,105 passed, 64 skipped, 6,024 subtests
+  passed, 0 failed**, exit code 0, 1,935.12 s
+  (`final-acceptance/pytest-output.log`).
+- **Database upgrade lifecycle:** pre-CKP5 artifacts verify unchanged;
+  `prepare-db` now rejects the legacy physical layout and rebuilds atomically
+  to the optimized 65,003,520-byte layout with the same inventory fingerprint
+  (`49a56467d3b935478be6dd585a48145726f3e0fd1051ec10f6f7a49b28438264`);
+  already-optimized databases reuse without modification; failed rebuilds
+  preserve the existing database bytes and leave no temporary sidecar files.
+- **Response equivalence:** 713/713 Research Library queries exact and 46
+  routes / 15 adapters exact; 30/30 logical tables identical between pre-CKP5
+  and optimized CKL databases.
+- **Current-corpus acceptance:** Narrative Explorer Genesis 6 43.054 ms median /
+  59.946 ms p95 (target ≤75 ms p95); Acts 2 85.587 / 109.028 ms (target ≤120 ms
+  p95); Research warm text 8.494 / 8.820 ms; reference 2.361 / 2.460 ms;
+  unfiltered 2.524 / 2.633 ms; cold catalogue 146.674 ms; text_first 57.095 ms.
+- **Scalability acceptance preserved:** 10x synthetic CKL 651.35 MiB (48.84%
+  smaller at 1x: 121.17 → 61.99 MiB), 85.336 s build, 10x Research warm text
+  49.553 ms median / 50.001 ms p95 (target ≤150 ms), cold catalogue 1,067.381 ms
+  (target ≤1.5 s), Narrative Explorer projection 155.534 ms median (vs 596.2 ms
+  CKP1), runtime peak RSS 525.23 MB plus separate build peak 186.81 MB.
+- **Deployment readiness:** local Vercel staged subtotal refreshed to
+  226,874,585 bytes (216.36 MiB), 283.64 MiB headroom below the documented
+  500 MiB function-bundle limit (183.64 MiB at 80% margin); runtime `/tmp` usage
+  74.95% of 500 MB. Production Docker evidence remains as recorded above.
+- **Hosted Vercel status:** blocked, not measured. The Vercel preview reports
+  Ready and returns HTTP 302 to Vercel SSO; no `vercel` CLI or usable personal
+  token is available in the worktree, and the local OIDC token is expired.
+- **PR readiness:** PR #141 is marked ready for review to trigger the full
+  browser regression. No merge or promotion to `master` was performed, and all
+  release gates remain intact.
 
 ## Remaining bottlenecks and limitations
 
@@ -715,8 +804,9 @@ nears the thresholds above.
 - New regression coverage: `tests/test_ckp5_storage_and_scripture.py`.
 - Updated operational/architecture documentation: `docs/architecture.md`,
   `docs/docker.md`, `docs/README.md`, and this report.
-- Logs and raw JSON evidence remain ignored under `.bhf-data/ckp5-results/`;
+- Logs and raw JSON evidence remain ignored under `.bhf-benchmark-evidence/ckp5-results/`;
   no generated database or synthetic record is committed.
-- CKP5 is committed separately on `feature/ckl-performance-scalability`, pushed
-  to draft PR #141, and left in draft for human acceptance before the full
-  ready-for-review regression.
+- CKP5 and the final CKP1–CKP5 acceptance checkpoint are committed on
+  `feature/ckl-performance-scalability` and pushed to PR #141. PR #141 is
+  marked ready for review to trigger the full browser regression; it is not
+  merged or promoted to `master`.

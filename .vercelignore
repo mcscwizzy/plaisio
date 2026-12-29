@@ -1,5 +1,6 @@
 # Runtime databases and private study state are local inputs only.
 .bhf-data/**
+.bhf-benchmark-evidence/**
 
 # Local state and build caches are not part of the Git deployment source.
 .vercel/

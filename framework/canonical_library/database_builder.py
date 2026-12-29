@@ -42,6 +42,18 @@ from .schema import CanonicalObject, CanonicalValidationError, validate_library,
 LOGGER = logging.getLogger(__name__)
 _PREPARE_LOCKS: dict[str, threading.RLock] = {}
 _PREPARE_LOCKS_LOCK = threading.Lock()
+_LEGACY_REMOVED_INDEXES = frozenset(
+    {
+        "idx_aliases_normalized_alias",
+        "idx_claim_sources_claim",
+        "idx_claims_object",
+        "idx_keywords_term",
+        "idx_keywords_term_type",
+        "idx_relationships_source",
+        "idx_scripture_book",
+        "idx_sources_object",
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -156,8 +168,46 @@ def prepare_database(
         )
 
 
+def optimized_storage_layout_is_current(path: str | Path) -> bool:
+    """Return whether a CKL database has the compact CKP5 physical layout."""
+
+    db_path = Path(path)
+    if not db_path.is_file():
+        return False
+    connection = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    try:
+        keywords_table = connection.execute(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'canonical_keywords'"
+        ).fetchone()
+        if keywords_table is None or "WITHOUT ROWID" not in str(keywords_table[0] or "").upper():
+            return False
+        indexes = {
+            str(row[0])
+            for row in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'idx_%'"
+            )
+        }
+        if indexes & _LEGACY_REMOVED_INDEXES:
+            return False
+        autoindex = connection.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'index' "
+            "AND name = 'sqlite_autoindex_canonical_keywords_1'"
+        ).fetchone()
+        if autoindex is not None:
+            return False
+        if int(connection.execute("PRAGMA freelist_count").fetchone()[0]) != 0:
+            return False
+        return True
+    except (OSError, RuntimeError, sqlite3.DatabaseError, ValueError):
+        return False
+    finally:
+        connection.close()
+
+
 def _current_database_result(path: Path, root: Path) -> BuildDatabaseResult | None:
     if not path.is_file():
+        return None
+    if not optimized_storage_layout_is_current(path):
         return None
     try:
         report = verify_database(

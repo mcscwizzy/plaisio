@@ -10,8 +10,8 @@ merge or promotion was performed, and PR #141 remains a draft.
 
 All measurements below use the same local host, study database copy, and
 disposable CKL SQLite index as the CKP2 report. Raw JSON logs are in the ignored
-local directory `.bhf-data/ckp3-results/`; CKP1/CKP2 baseline logs remain in
-`.bhf-data/ckp1-results/` and `.bhf-data/ckp2-results/`. The direct performance
+local directory `.bhf-benchmark-evidence/ckp3-results/`; CKP1/CKP2 baseline logs remain in
+`.bhf-benchmark-evidence/ckp1-results/` and `.bhf-benchmark-evidence/ckp2-results/`. The direct performance
 baseline for CKP3 is the CKP2 optimized tree at commit `c2e77d1e`; pre-CKP2
 (CKP1-tree) results are shown where useful.
 
@@ -47,29 +47,29 @@ export BHF_CKL_BACKEND=sqlite
 export BHF_CKL_DATABASE_PATH="$PWD/.bhf-data/ckp1-ckl.sqlite"
 export BHF_CKL_STALE_DATABASE_POLICY=error
 
-.venv/bin/python tools/ckp1/matrix.py > .bhf-data/ckp3-results/optimized-matrix.log
-.venv/bin/python tools/ckp1/components.py > .bhf-data/ckp3-results/optimized-components.log
-.venv/bin/python tools/ckp1/research.py > .bhf-data/ckp3-results/optimized-research.log
-.venv/bin/python tools/ckp1/concurrency.py > .bhf-data/ckp3-results/optimized-concurrency.log
-.venv/bin/python tools/ckp1/memory.py > .bhf-data/ckp3-results/optimized-memory.log
-.venv/bin/python tools/ckp1/browser.py > .bhf-data/ckp3-results/optimized-browser.log
+.venv/bin/python tools/ckp1/matrix.py > .bhf-benchmark-evidence/ckp3-results/optimized-matrix.log
+.venv/bin/python tools/ckp1/components.py > .bhf-benchmark-evidence/ckp3-results/optimized-components.log
+.venv/bin/python tools/ckp1/research.py > .bhf-benchmark-evidence/ckp3-results/optimized-research.log
+.venv/bin/python tools/ckp1/concurrency.py > .bhf-benchmark-evidence/ckp3-results/optimized-concurrency.log
+.venv/bin/python tools/ckp1/memory.py > .bhf-benchmark-evidence/ckp3-results/optimized-memory.log
+.venv/bin/python tools/ckp1/browser.py > .bhf-benchmark-evidence/ckp3-results/optimized-browser.log
 .venv/bin/python tools/ckp2/study_db.py \
-  --output "$PWD/.bhf-data/ckp3-results/optimized-study-db.json"
+  --output "$PWD/.bhf-benchmark-evidence/ckp3-results/optimized-study-db.json"
 .venv/bin/python tools/ckp3/provider.py \
-  > .bhf-data/ckp3-results/optimized-provider-modes.log
+  > .bhf-benchmark-evidence/ckp3-results/optimized-provider-modes.log
 ```
 
 Response-equivalence snapshots were captured and compared with:
 
 ```bash
 .venv/bin/python tools/ckp2/equivalence.py \
-  --output .bhf-data/ckp3-results/current.json
+  --output .bhf-benchmark-evidence/ckp3-results/current.json
 .venv/bin/python tools/ckp2/equivalence.py \
-  --baseline .bhf-data/ckp2-results/current.json \
-  --compare .bhf-data/ckp3-results/current.json
+  --baseline .bhf-benchmark-evidence/ckp2-results/current.json \
+  --compare .bhf-benchmark-evidence/ckp3-results/current.json
 .venv/bin/python tools/ckp2/equivalence.py \
-  --baseline .bhf-data/ckp2-results/baseline.json \
-  --compare .bhf-data/ckp3-results/current.json
+  --baseline .bhf-benchmark-evidence/ckp2-results/baseline.json \
+  --compare .bhf-benchmark-evidence/ckp3-results/current.json
 ```
 
 Both comparisons reported `equivalence verified: 46 routes, 15 adapters` with
@@ -339,7 +339,7 @@ Commands run on the CKP3 tree:
   projection parity, provider/lifecycle/Vercel/startup, consumers, scope
   semantics, Research Library, archaeology, maps, public cache, and new CKP3
   tests) — `816 passed, 1 skipped` in 148.44 s. Log:
-  `.bhf-data/ckp3-results/pytest-final.log`.
+  `.bhf-benchmark-evidence/ckp3-results/pytest-final.log`.
 - Canonical library index, storage, loader, manifest, schema, schema package,
   and evidence architecture tests — `124 passed, 13 subtests passed` in 27.71 s.
 - `.venv/bin/python -m pytest -q tests/playwright` — `66 passed` in
@@ -347,7 +347,7 @@ Commands run on the CKP3 tree:
 - `.venv/bin/python -m pytest -q tests/webkit` — `13 passed` in 59.62 s.
 - `npm test` — `385 passed`, 0 failed.
 - Response equivalence — 46 routes and 15 adapters matched both CKP1 and CKP2
-  snapshots; log `.bhf-data/ckp3-results/equivalence-compare.log`.
+  snapshots; log `.bhf-benchmark-evidence/ckp3-results/equivalence-compare.log`.
 
 New CKP3 regression tests cover:
 

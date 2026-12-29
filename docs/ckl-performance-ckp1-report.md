@@ -7,7 +7,7 @@ without changing scholarly data or production architecture.
 Environment: Apple Silicon (`arm64`), 8 logical CPUs, 16 GiB RAM, macOS
 `Darwin 27.2.0`, Python 3.12.14 virtual environment, local SSD. Timings are
 single-host measurements. Raw JSON logs are in the ignored local directory
-`.bhf-data/ckp1-results/`. The benchmark scripts are committed under
+`.bhf-benchmark-evidence/ckp1-results/`. The benchmark scripts are committed under
 `tools/ckp1/` so every table below can be reproduced.
 
 ## Reproducing the measurements

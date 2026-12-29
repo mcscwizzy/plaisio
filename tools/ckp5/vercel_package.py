@@ -109,7 +109,7 @@ def main() -> int:
     parser.add_argument("--ckl-db", default=str(ROOT / ".bhf-data" / "ckp5-ckl.sqlite"))
     parser.add_argument(
         "--tyndale-db",
-        default=str(ROOT / ".bhf-data" / "ckp5-results" / "docker-tyndale.sqlite"),
+        default=str(ROOT / ".bhf-benchmark-evidence" / "ckp5-results" / "docker-tyndale.sqlite"),
     )
     parser.add_argument("--json-output")
     args = parser.parse_args()

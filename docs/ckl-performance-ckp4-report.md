@@ -11,12 +11,12 @@ promotion was performed, CKP5 was not started, and PR #141 remains a draft.
 
 All measurements below use the same local host, study database copy, and
 disposable CKL SQLite index as the CKP2 and CKP3 reports. Raw logs are in the
-ignored local directory `.bhf-data/ckp4-results/`; CKP1/CKP2/CKP3 baseline
-logs remain under `.bhf-data/ckp{1,2,3}-results/`. The pre-CKP4 baseline for
+ignored local directory `.bhf-benchmark-evidence/ckp4-results/`; CKP1/CKP2/CKP3 baseline
+logs remain under `.bhf-benchmark-evidence/ckp{1,2,3}-results/`. The pre-CKP4 baseline for
 the current corpus is the CKP3 optimized tree at commit `74967130`; the
-pre-change Research Library profile is `.bhf-data/ckp4-results/baseline-research.log`
+pre-change Research Library profile is `.bhf-benchmark-evidence/ckp4-results/baseline-research.log`
 and the pre-change response snapshot is
-`.bhf-data/ckp4-results/baseline-equivalence.json`.
+`.bhf-benchmark-evidence/ckp4-results/baseline-equivalence.json`.
 
 ## Short answer
 
@@ -52,27 +52,27 @@ export BHF_CKL_STALE_DATABASE_POLICY=error
 
 # Current-corpus Research Library profile (same scenarios as CKP1/CKP2/CKP3)
 .venv/bin/python tools/ckp1/research.py \
-  > .bhf-data/ckp4-results/optimized-research.log
+  > .bhf-benchmark-evidence/ckp4-results/optimized-research.log
 
 # 1x/2x/5x/10x disposable synthetic SQLite benchmarks
 for factor in 1 2 5 10; do
   .venv/bin/python tools/ckp4/scale.py "$factor" \
-    > ".bhf-data/ckp4-results/scale-$factor.log"
+    > ".bhf-benchmark-evidence/ckp4-results/scale-$factor.log"
 done
 
 # Exact Research Library response equivalence
 .venv/bin/python tools/ckp4/equivalence.py \
-  --output .bhf-data/ckp4-results/current-equivalence.json
+  --output .bhf-benchmark-evidence/ckp4-results/current-equivalence.json
 .venv/bin/python tools/ckp4/equivalence.py \
-  --baseline .bhf-data/ckp4-results/baseline-equivalence.json \
-  --compare .bhf-data/ckp4-results/current-equivalence.json
+  --baseline .bhf-benchmark-evidence/ckp4-results/baseline-equivalence.json \
+  --compare .bhf-benchmark-evidence/ckp4-results/current-equivalence.json
 
 # Cross-route regression against the CKP3 snapshot
 .venv/bin/python tools/ckp2/equivalence.py \
-  --output .bhf-data/ckp4-results/routes-equivalence.json
+  --output .bhf-benchmark-evidence/ckp4-results/routes-equivalence.json
 .venv/bin/python tools/ckp2/equivalence.py \
-  --baseline .bhf-data/ckp3-results/current.json \
-  --compare .bhf-data/ckp4-results/routes-equivalence.json
+  --baseline .bhf-benchmark-evidence/ckp3-results/current.json \
+  --compare .bhf-benchmark-evidence/ckp4-results/routes-equivalence.json
 ```
 
 The synthetic scale tool copies only the canonical CKL object inventory into a
@@ -293,7 +293,7 @@ single current snapshot and its lazily built layers, not by query count.
   unavailable general-research scope. Comparison checked raw JSON bytes and
   canonical sorted-key SHA-256 hashes; all 713 matched exactly.
 - `tools/ckp2/equivalence.py` captured 46 routes and 15 adapters on the CKP4
-  tree and matched the CKP3 snapshot `.bhf-data/ckp3-results/current.json`
+  tree and matched the CKP3 snapshot `.bhf-benchmark-evidence/ckp3-results/current.json`
   exactly (`equivalence verified: 46 routes, 15 adapters`).
 - CKP3 provider measurements remained at the CKP3 level: immutable deployment
   warm p95 0.0924 ms, mutable local strict warm p95 2.3565 ms, one
@@ -320,23 +320,23 @@ Commands run on the CKP4 tree:
   lifecycle, Vercel, startup, consumers, archaeology, maps, public cache,
   Naked Bible public/preview tests, and public-beta feedback privacy checks) —
   `896 passed, 1 skipped` in 170.45 s. Log:
-  `.bhf-data/ckp4-results/pytest-broad.log`.
+  `.bhf-benchmark-evidence/ckp4-results/pytest-broad.log`.
 - `.venv/bin/python -m pytest -q tests/playwright` — `66 passed` in 293.87 s.
-  Log: `.bhf-data/ckp4-results/pytest-playwright.log`.
+  Log: `.bhf-benchmark-evidence/ckp4-results/pytest-playwright.log`.
 - `.venv/bin/python -m pytest -q tests/webkit` — `13 passed` in 60.52 s. Log:
-  `.bhf-data/ckp4-results/pytest-webkit.log`.
+  `.bhf-benchmark-evidence/ckp4-results/pytest-webkit.log`.
 - `npm test` — `385 passed`, 0 failed (including the frontend alignment
-  privacy test). Log: `.bhf-data/ckp4-results/npm-test.log`.
+  privacy test). Log: `.bhf-benchmark-evidence/ckp4-results/npm-test.log`.
 - Response equivalence — 713 Research Library queries matched raw JSON and
   canonical hashes; 46 routes and 15 adapters matched the CKP3 snapshot.
-  Logs: `.bhf-data/ckp4-results/equivalence-compare.log` and
-  `.bhf-data/ckp4-results/routes-equivalence.log`.
+  Logs: `.bhf-benchmark-evidence/ckp4-results/equivalence-compare.log` and
+  `.bhf-benchmark-evidence/ckp4-results/routes-equivalence.log`.
 - CKP2 study-database benchmark (`tools/ckp2/study_db.py`) exited 0 and
   preserved the indexed query plans in
-  `.bhf-data/ckp4-results/optimized-study-db.json`. CKP3 provider/acquisition
+  `.bhf-benchmark-evidence/ckp4-results/optimized-study-db.json`. CKP3 provider/acquisition
   benchmark (`tools/ckp3/provider.py`) exited 0 with immutable deployment
   warm p95 0.0924 ms and mutable local strict warm p95 2.3565 ms;
-  log `.bhf-data/ckp4-results/optimized-provider-modes.log`.
+  log `.bhf-benchmark-evidence/ckp4-results/optimized-provider-modes.log`.
 
 Pre-existing verification notes: the broad Python run skipped one existing
 test and emitted the repository's existing Starlette `httpx` deprecation

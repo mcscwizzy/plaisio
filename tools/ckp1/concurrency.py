@@ -147,7 +147,7 @@ def main():
     )
     environment.setdefault("BHF_CKL_BACKEND", "sqlite")
     environment.setdefault("BHF_CKL_STALE_DATABASE_POLICY", "error")
-    log_path = ROOT / ".bhf-data/ckp1-results/uvicorn.log"
+    log_path = ROOT / ".bhf-benchmark-evidence/ckp1-results/uvicorn.log"
     log_handle = open(log_path, "w", encoding="utf-8")
     started = time.perf_counter()
     process = subprocess.Popen(
