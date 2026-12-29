@@ -120,6 +120,7 @@ let readerSearchPanelReturnFocus = null;
 let readerLibraryPanelReturnFocus = null;
 let readerAppearanceDialogReturnFocus = null;
 let translationSelectorReturnFocus = null;
+let readerAppearanceApplySequence = 0;
 const BHF_HTTP = window.BHFApi || {};
 const readerGestureTracker = window.BHFReaderGesture?.createGestureTracker
   ? window.BHFReaderGesture.createGestureTracker()
@@ -1373,6 +1374,8 @@ function initializeWorkspaceBridge() {
       persistReaderTabs();
       return scrollToVerseWithOffset(tab.verse, tab.verseOffset, "auto");
     },
+    captureReadingAnchor: () => captureVisibleReaderAppearanceAnchor(),
+    restoreReadingAnchor: (anchor) => restoreReaderAppearanceAnchor(anchor),
     loadChapterData: loadReaderChapterData,
   };
   window.BHFStudyActions = {
@@ -3024,11 +3027,28 @@ function syncReaderAppearanceControls(preferences) {
     ? api.normalizePreferences(preferences)
     : preferences;
   for (const input of document.querySelectorAll("[data-reader-appearance-font]")) {
-    input.checked = input.value === normalized.font;
+    if (String(input.tagName || "").toUpperCase() === "SELECT") {
+      input.value = normalized.font;
+    } else {
+      input.checked = input.value === normalized.font;
+    }
   }
+  const fontSizeLimits = api?.LIMITS?.fontSize || {min: 15, max: 48, step: 1};
   const fontSizeInput = document.querySelector("[data-reader-appearance-font-size]");
   if (fontSizeInput) {
+    fontSizeInput.min = String(fontSizeLimits.min);
+    fontSizeInput.max = String(fontSizeLimits.max);
+    fontSizeInput.step = String(fontSizeLimits.step);
     fontSizeInput.value = String(normalized.fontSize);
+    fontSizeInput.setAttribute?.("aria-valuetext", `${normalized.fontSize} pixels`);
+  }
+  const decrease = document.querySelector("[data-reader-appearance-font-size-decrease]");
+  if (decrease) {
+    decrease.disabled = normalized.fontSize <= fontSizeLimits.min;
+  }
+  const increase = document.querySelector("[data-reader-appearance-font-size-increase]");
+  if (increase) {
+    increase.disabled = normalized.fontSize >= fontSizeLimits.max;
   }
   const lineHeightInput = document.querySelector("[data-reader-appearance-line-height]");
   if (lineHeightInput) {
@@ -3050,17 +3070,44 @@ function syncReaderAppearanceControls(preferences) {
   }
 }
 
+function restoreReaderAppearanceAnchorWhenFontLoads(anchor, font, sequence) {
+  const api = window.BHFReaderAppearance;
+  if (!api?.whenFontReady) {
+    return;
+  }
+  api.whenFontReady(font).then(() => {
+    if (sequence !== readerAppearanceApplySequence) {
+      return;
+    }
+    restoreReaderAppearanceAnchor(anchor);
+    if (typeof window.requestAnimationFrame === "function") {
+      window.requestAnimationFrame(() => {
+        if (sequence === readerAppearanceApplySequence) {
+          restoreReaderAppearanceAnchor(anchor);
+        }
+      });
+    }
+  });
+}
+
 function applyReaderAppearanceWithPosition(preferences) {
   const api = window.BHFReaderAppearance;
   if (!api?.applyPreferences) {
     return preferences;
   }
   const anchor = captureVisibleReaderAppearanceAnchor();
+  readerAppearanceApplySequence += 1;
+  const sequence = readerAppearanceApplySequence;
   const normalized = api.applyPreferences(preferences, document.documentElement);
   restoreReaderAppearanceAnchor(anchor);
   if (typeof window.requestAnimationFrame === "function") {
-    window.requestAnimationFrame(() => restoreReaderAppearanceAnchor(anchor));
+    window.requestAnimationFrame(() => {
+      if (sequence === readerAppearanceApplySequence) {
+        restoreReaderAppearanceAnchor(anchor);
+      }
+    });
   }
+  restoreReaderAppearanceAnchorWhenFontLoads(anchor, normalized.font, sequence);
   syncReaderAppearanceControls(normalized);
   return normalized;
 }
@@ -3070,7 +3117,10 @@ function updateReaderAppearanceFromControls() {
   if (!api?.savePreferences) {
     return;
   }
-  const selectedFont = document.querySelector("[data-reader-appearance-font]:checked");
+  const fontSelect = document.querySelector("[data-reader-appearance-font]");
+  const selectedFont = fontSelect
+    ? fontSelect
+    : document.querySelector("[data-reader-appearance-font]:checked");
   const fontSizeInput = document.querySelector("[data-reader-appearance-font-size]");
   const lineHeightInput = document.querySelector("[data-reader-appearance-line-height]");
   const preferences = {
@@ -3082,12 +3132,30 @@ function updateReaderAppearanceFromControls() {
   applyReaderAppearanceWithPosition(normalized);
 }
 
+function stepReaderAppearanceFontSize(direction) {
+  const input = document.querySelector("[data-reader-appearance-font-size]");
+  if (!input) {
+    return;
+  }
+  const limits = window.BHFReaderAppearance?.LIMITS?.fontSize || {min: 15, max: 48, step: 1};
+  const current = Number(input.value);
+  const step = Number(limits.step) || 1;
+  const requested = Number.isFinite(current) ? current + direction * step : limits.min;
+  const next = Math.min(limits.max, Math.max(limits.min, Number(requested.toFixed(2))));
+  if (next === current) {
+    return;
+  }
+  input.value = String(next);
+  updateReaderAppearanceFromControls();
+}
+
 function resetReaderAppearancePreferences() {
   const api = window.BHFReaderAppearance;
   if (!api?.resetPreferences) {
     return;
   }
   const anchor = captureVisibleReaderAppearanceAnchor();
+  readerAppearanceApplySequence += 1;
   const defaults = api.resetPreferences(undefined, document.documentElement);
   restoreReaderAppearanceAnchor(anchor);
   if (typeof window.requestAnimationFrame === "function") {
@@ -3138,7 +3206,8 @@ function openReaderAppearanceDialog(opener) {
     toggle.setAttribute("aria-expanded", "true");
     toggle.classList.add("is-active");
   }
-  const selectedFont = dialog.querySelector("[data-reader-appearance-font]:checked");
+  const selectedFont = dialog.querySelector("[data-reader-appearance-font]")
+    || dialog.querySelector("[data-reader-appearance-font]:checked");
   (selectedFont || dialog.querySelector("[data-reader-appearance-close]"))?.focus?.();
   updateReaderMobileChrome();
 }
@@ -3183,15 +3252,19 @@ function initializeReaderAppearance() {
     });
   }
   for (const input of document.querySelectorAll("[data-reader-appearance-font]")) {
-    input.addEventListener("change", () => {
-      if (input.checked) {
-        updateReaderAppearanceFromControls();
-      }
-    });
+    input.addEventListener("change", updateReaderAppearanceFromControls);
   }
   document.querySelector("[data-reader-appearance-font-size]")?.addEventListener(
     "input",
     updateReaderAppearanceFromControls,
+  );
+  document.querySelector("[data-reader-appearance-font-size-decrease]")?.addEventListener(
+    "click",
+    () => stepReaderAppearanceFontSize(-1),
+  );
+  document.querySelector("[data-reader-appearance-font-size-increase]")?.addEventListener(
+    "click",
+    () => stepReaderAppearanceFontSize(1),
   );
   document.querySelector("[data-reader-appearance-line-height]")?.addEventListener(
     "input",

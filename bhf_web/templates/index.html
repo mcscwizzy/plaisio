@@ -16,7 +16,7 @@
   <script src="{{ static_asset('/theme-init.js') }}?v=phase6d1"></script>
   <script id="BHFRuntimeConfig" type="application/json">{{ {"config": runtime_config, "testMode": test_mode}|tojson }}</script>
   <script src="{{ static_asset('/runtime-config.js') }}?v=phase6d1"></script>
-  <link rel="stylesheet" href="{{ static_asset('/style.css') }}?v=20261227lx7">
+  <link rel="stylesheet" href="{{ static_asset('/style.css') }}?v=20261228reader1">
   <!-- Legacy cache-key references retained for clients that inspect the shell during upgrades. -->
   <!-- href="/static/style.css?v=20260906a" src="/static/htmx-lite.js?v=20260906a" -->
   {# static_asset('/style.css') }}?v=20260906a #}
@@ -30,14 +30,14 @@
   <script src="{{ static_asset('/htmx-search.js') }}?v=20261225reader2" defer></script>
   <script src="{{ static_asset('/reader-selection.js') }}?v=20261227lx4" defer></script>
   <script src="{{ static_asset('/reader-gesture.js') }}?v=20261225reader1" defer></script>
-  <script src="{{ static_asset('/reader-appearance.js') }}?v=20261225reader2" defer></script>
+  <script src="{{ static_asset('/reader-appearance.js') }}?v=20261228reader1" defer></script>
   <script src="{{ static_asset('/reader-navigation.js') }}?v=20261219passagenav1" defer></script>
   <script src="{{ static_asset('/github-translation-import.js') }}?v=20261227translations1" defer></script>
   <script src="{{ static_asset('/lexicon-alignment.js') }}?v=20261227lx4final1" defer></script>
   <script src="{{ static_asset('/lexicon-interlinear.js') }}?v=20261227lx7" defer></script>
   <script src="{{ static_asset('/lexicon-offline.js') }}?v=20261227lx6" defer></script>
   <script src="{{ static_asset('/lexicon-offline-pack.js') }}?v=20261227lx6" defer></script>
-  <script src="{{ static_asset('/htmx-lite.js') }}?v=20261227lx7" defer></script>
+  <script src="{{ static_asset('/htmx-lite.js') }}?v=20261228reader1" defer></script>
   <script src="{{ static_asset('/lexicon-workspace.js') }}?v=20261227lx6" defer></script>
   <script src="{{ static_asset('/study-recommendations.js') }}?v=20261007a" defer></script>
   <script src="{{ static_asset('/companion-context.js') }}?v=20261218discoveryfix1" defer></script>
@@ -56,7 +56,7 @@
   <script src="{{ static_asset('/companion-discoveries.js') }}?v=20261224phase6f1" defer></script>
   <script src="{{ static_asset('/companion-locations.js') }}?v=20261026a" defer></script>
   <script src="{{ static_asset('/companion-places-locations.js') }}?v=20261221nav1" defer></script>
-  <script src="{{ static_asset('/study-companion.js') }}?v=20261227lx4" defer></script>
+  <script src="{{ static_asset('/study-companion.js') }}?v=20261228reader1" defer></script>
   <script src="{{ static_asset('/commentary.js') }}?v=20261030a" defer></script>
   <script src="{{ static_asset('/pwa.js') }}?v=20261227lx6" defer></script>
   {% if not test_mode %}
@@ -130,6 +130,7 @@
                 <svg aria-hidden="true" viewBox="0 0 24 24" focusable="false"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
               </button>
               <button type="button" class="secondary reader-mobile-icon reader-toolbar-toggle reader-appearance-toggle" data-reader-appearance-toggle data-testid="reader-appearance-toggle" aria-controls="reader-appearance-dialog" aria-label="Reading appearance" title="Reading appearance">Aa</button>
+              <button type="button" class="secondary reader-companion-restore" data-companion-restore-control data-testid="companion-restore-control" aria-controls="study-panel" aria-label="Restore Study Companion" title="Restore Study Companion" hidden>Restore Study Companion</button>
               <button type="button" class="secondary reader-mobile-icon reader-toolbar-toggle" data-reader-tabs-toggle data-testid="reader-tabs-toggle" aria-controls="reader-library-panel" aria-expanded="false" aria-label="Reading tabs and recent passages" title="Reading tabs and recent passages">
                 <svg aria-hidden="true" viewBox="0 0 24 24" focusable="false"><rect x="3.5" y="6" width="17" height="5" rx="1.5"/><rect x="3.5" y="13" width="17" height="5" rx="1.5"/></svg>
               </button>
@@ -266,6 +267,7 @@
               <p class="companion-selected-text" data-companion-selected-text></p>
             </div>
             <div class="companion-header-actions">
+              <button type="button" class="companion-icon-button companion-minimize-button secondary" data-companion-state-control="minimized" aria-controls="study-panel" aria-label="Minimize Study Companion" title="Minimize Study Companion">Minimize</button>
               <button type="button" class="companion-icon-button companion-collapse-button secondary" data-companion-state-control="peek" aria-controls="study-panel" aria-label="Collapse Study Companion" title="Collapse Study Companion">⌄</button>
               <button type="button" class="companion-icon-button secondary" data-companion-state-control="full" aria-controls="study-panel" aria-expanded="false" aria-label="Expand Study Companion" title="Expand Study Companion">↗</button>
               <button type="button" class="companion-icon-button secondary" data-companion-state-control="closed" aria-controls="study-panel" aria-label="Close Study Companion" title="Close Study Companion">×</button>
@@ -1133,29 +1135,30 @@
       <div class="reader-appearance-body">
         <fieldset class="reader-appearance-group">
           <legend>Font</legend>
-          <div class="reader-appearance-fonts">
-            <label class="reader-appearance-font-option">
-              <input type="radio" name="reader-font" value="classic-serif" data-reader-appearance-font data-testid="reader-appearance-font-classic-serif">
-              <span class="reader-appearance-font-sample reader-appearance-font-sample--classic">Aa <span>Classic Serif</span></span>
-            </label>
-            <label class="reader-appearance-font-option">
-              <input type="radio" name="reader-font" value="traditional-serif" data-reader-appearance-font data-testid="reader-appearance-font-traditional-serif">
-              <span class="reader-appearance-font-sample reader-appearance-font-sample--traditional">Aa <span>Traditional Serif</span></span>
-            </label>
-            <label class="reader-appearance-font-option">
-              <input type="radio" name="reader-font" value="modern-sans" data-reader-appearance-font data-testid="reader-appearance-font-modern-sans">
-              <span class="reader-appearance-font-sample reader-appearance-font-sample--modern">Aa <span>Modern Sans Serif</span></span>
-            </label>
-            <label class="reader-appearance-font-option">
-              <input type="radio" name="reader-font" value="system" data-reader-appearance-font data-testid="reader-appearance-font-system">
-              <span class="reader-appearance-font-sample reader-appearance-font-sample--system">Aa <span>System</span></span>
-            </label>
-          </div>
+          <label class="reader-appearance-font-field" for="reader-appearance-font">
+            <span class="visually-hidden">Scripture reading font</span>
+            <select id="reader-appearance-font" name="reader-font" data-reader-appearance-font data-testid="reader-appearance-font">
+              <option value="classic-serif">Classic Serif</option>
+              <option value="traditional-serif">Traditional Serif</option>
+              <option value="modern-sans">Modern Sans Serif</option>
+              <option value="system">System</option>
+              <option value="literata">Literata</option>
+              <option value="source-serif-4">Source Serif 4</option>
+              <option value="lexend">Lexend</option>
+              <option value="atkinson-hyperlegible">Atkinson Hyperlegible</option>
+              <option value="opendyslexic">OpenDyslexic</option>
+            </select>
+          </label>
+          <p class="reader-appearance-note">Each font is a personal reading preference. A font is not a treatment and does not guarantee a reading result.</p>
         </fieldset>
-        <label class="reader-appearance-slider">
-          <span class="reader-appearance-slider-label">Scripture font size <output data-reader-appearance-font-size-value>18 px</output></span>
-          <input type="range" min="15" max="24" step="1" value="18" data-reader-appearance-font-size data-testid="reader-appearance-font-size">
-        </label>
+        <div class="reader-appearance-slider">
+          <label class="reader-appearance-slider-label" for="reader-appearance-font-size">Scripture font size <output for="reader-appearance-font-size" data-reader-appearance-font-size-value aria-live="polite">18 px</output></label>
+          <div class="reader-appearance-size-controls">
+            <button type="button" class="secondary reader-appearance-step" data-reader-appearance-font-size-decrease data-testid="reader-appearance-font-size-decrease" aria-label="Decrease Scripture font size">−</button>
+            <input id="reader-appearance-font-size" type="range" min="15" max="48" step="1" value="18" data-reader-appearance-font-size data-testid="reader-appearance-font-size" aria-valuetext="18 pixels">
+            <button type="button" class="secondary reader-appearance-step" data-reader-appearance-font-size-increase data-testid="reader-appearance-font-size-increase" aria-label="Increase Scripture font size">+</button>
+          </div>
+        </div>
         <label class="reader-appearance-slider">
           <span class="reader-appearance-slider-label">Line spacing <output data-reader-appearance-line-height-value>1.8</output></span>
           <input type="range" min="1.4" max="2.2" step="0.05" value="1.8" data-reader-appearance-line-height data-testid="reader-appearance-line-height">

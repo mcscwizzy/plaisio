@@ -168,7 +168,7 @@ def test_static_route_serves_the_catalog_and_shell_loads_the_helper():
     assert index.status_code == 200
     body = index.text
     helper_position = body.find("github-translation-import.js")
-    htmx_position = body.find("htmx-lite.js?v=20261227lx7")
+    htmx_position = body.find("htmx-lite.js?v=20261228reader1")
     assert helper_position != -1 and htmx_position != -1
     assert helper_position < htmx_position
     htmx_source = (ROOT / "bhf_web/static/htmx-lite.js").read_text(encoding="utf-8")

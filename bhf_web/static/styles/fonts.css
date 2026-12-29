@@ -1,0 +1,73 @@
+/* Self-hosted Scripture reading fonts from pinned upstream SIL OFL releases.
+   Files and required license notices live in /static/fonts/. */
+@font-face {
+  font-family: "BHF Literata";
+  src: url("../fonts/literata-regular.woff2?v=20261228reader1") format("woff2");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "BHF Literata";
+  src: url("../fonts/literata-italic.woff2?v=20261228reader1") format("woff2");
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "BHF Source Serif 4";
+  src: url("../fonts/source-serif-4-regular.woff2?v=20261228reader1") format("woff2");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "BHF Source Serif 4";
+  src: url("../fonts/source-serif-4-italic.woff2?v=20261228reader1") format("woff2");
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "BHF Lexend";
+  src: url("../fonts/lexend-regular.woff2?v=20261228reader1") format("woff2");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "BHF Atkinson Hyperlegible";
+  src: url("../fonts/atkinson-hyperlegible-regular.woff2?v=20261228reader1") format("woff2");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "BHF Atkinson Hyperlegible";
+  src: url("../fonts/atkinson-hyperlegible-italic.woff2?v=20261228reader1") format("woff2");
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "BHF OpenDyslexic";
+  src: url("../fonts/opendyslexic-regular.woff2?v=20261228reader1") format("woff2");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "BHF OpenDyslexic";
+  src: url("../fonts/opendyslexic-italic.woff2?v=20261228reader1") format("woff2");
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+}

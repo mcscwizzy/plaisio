@@ -161,17 +161,18 @@ profiles therefore request the current research interface instead of reusing
 stale versions, while upgrades remove only old shell/static caches and preserve
 `bhf-api-v*` responses and IndexedDB personal study data (notes, highlights,
 saved studies, imported translations, and offline packs). The current shell
-cache is `bhf-shell-v87` and `bhf-static-v87`. LX6 refreshes core shell assets
-with `20261227lx6` keys, including `style.css`, `htmx-lite.js`,
+cache is `bhf-shell-v89` and `bhf-static-v89`. Reader accessibility refinements
+refresh `style.css`, `styles/fonts.css`, `styles/reader.css`,
+`styles/companion.css`, `reader-appearance.js`, `htmx-lite.js`, and
+`study-companion.js` with `20261228reader1` keys, and precache the self-hosted
+WOFF2 Scripture fonts (613.6 KiB). LX6 keeps its `20261227lx6` keys for
 `lexicon-workspace.js`, `lexicon-offline.js`, `lexicon-offline-pack.js`,
-`offline/db.js`, `api/http.js`, `pwa.js`, `resource-router.js`,
-`styles/lexicon.css`, and `styles/workspace.css`. Reader assets retain
-`20261225reader2` keys for `reader.css`, `htmx-search.js`,
-`reader-appearance.js`, `MapPanel.js`, and `mapService.js`, with
-`reader-gesture.js` at `20261225reader1`; alignment retains
-`20261227lx4final1`, and the third-party translation importer uses
-`20261227translations1` for `github-translation-import.js` and
-`workspace.css`.
+`offline/db.js`, `api/http.js`, `pwa.js`, `resource-router.js`, and
+`styles/workspace.css`. Reader assets retain `20261225reader2` keys for
+`htmx-search.js`, `MapPanel.js`, and `mapService.js`, with `reader-gesture.js`
+at `20261225reader1`; alignment retains `20261227lx4final1`, and the
+third-party translation importer uses `20261227translations1` for
+`github-translation-import.js` and `workspace.css`.
 The Playwright WebKit suite
 (`tests/webkit/`) covers Dig Deeper research, the research library, detail
 navigation, an existing PWA upgrade on an iPhone-sized viewport, and the Phase

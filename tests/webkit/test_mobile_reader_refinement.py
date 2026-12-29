@@ -164,8 +164,8 @@ def test_webkit_mobile_reader_refinements_with_blocked_storage(webkit_base_url):
                   const size = document.querySelector('[data-testid="reader-appearance-font-size"]');
                   size.value = '21';
                   size.dispatchEvent(new Event('input', {bubbles: true}));
-                  const font = document.querySelector('[data-testid="reader-appearance-font-modern-sans"]');
-                  font.checked = true;
+                  const font = document.querySelector('[data-testid="reader-appearance-font"]');
+                  font.value = 'modern-sans';
                   font.dispatchEvent(new Event('change', {bubbles: true}));
                 }
                 """
@@ -188,11 +188,11 @@ def test_webkit_mobile_reader_refinements_with_blocked_storage(webkit_base_url):
                 """
                 () => ({
                   size: document.querySelector('[data-testid="reader-appearance-font-size"]').value,
-                  modernSans: document.querySelector('[data-testid="reader-appearance-font-modern-sans"]').checked,
+                  font: document.querySelector('[data-testid="reader-appearance-font"]').value,
                 })
                 """
             )
-            assert retained == {"size": "21", "modernSans": True}, retained
+            assert retained == {"size": "21", "font": "modern-sans"}, retained
             page.locator('[data-testid="reader-appearance-reset"]').tap()
             page.wait_for_function(
                 "() => document.querySelector('[data-testid=\"reader-appearance-font-size\"]').value === '18'"
