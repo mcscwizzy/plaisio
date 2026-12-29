@@ -49,7 +49,7 @@ CREATE TABLE canonical_keywords (
     FOREIGN KEY (object_id)
         REFERENCES canonical_objects(id)
         ON DELETE CASCADE
-);
+) WITHOUT ROWID;
 
 CREATE TABLE canonical_relationships (
     source_id TEXT NOT NULL,
@@ -416,23 +416,8 @@ ON canonical_objects(type);
 CREATE INDEX idx_objects_normalized_title
 ON canonical_objects(normalized_title);
 
-CREATE INDEX idx_aliases_normalized_alias
-ON canonical_aliases(normalized_alias);
-
-CREATE INDEX idx_keywords_term
-ON canonical_keywords(term);
-
-CREATE INDEX idx_keywords_term_type
-ON canonical_keywords(term, field_name);
-
-CREATE INDEX idx_relationships_source
-ON canonical_relationships(source_id);
-
 CREATE INDEX idx_relationships_target
 ON canonical_relationships(target_id);
-
-CREATE INDEX idx_scripture_book
-ON canonical_scripture_references(book);
 
 CREATE INDEX idx_scripture_range
 ON canonical_scripture_references(
@@ -443,23 +428,14 @@ ON canonical_scripture_references(
     end_verse
 );
 
-CREATE INDEX idx_claims_object
-ON canonical_claims(object_id);
-
 CREATE INDEX idx_claims_type
 ON canonical_claims(claim_type);
 
 CREATE INDEX idx_claim_scripture_book
 ON canonical_claim_scripture_references(book, start_chapter, start_verse);
 
-CREATE INDEX idx_sources_object
-ON canonical_sources(object_id);
-
 CREATE INDEX idx_sources_type
 ON canonical_sources(source_type);
-
-CREATE INDEX idx_claim_sources_claim
-ON canonical_claim_sources(object_id, claim_id);
 
 CREATE INDEX idx_claim_sources_source
 ON canonical_claim_sources(object_id, source_id);
@@ -562,19 +538,11 @@ ON lexicon_relations(target_entry_id);
 REQUIRED_INDEXES = {
     "idx_objects_type",
     "idx_objects_normalized_title",
-    "idx_aliases_normalized_alias",
-    "idx_keywords_term",
-    "idx_keywords_term_type",
-    "idx_relationships_source",
     "idx_relationships_target",
-    "idx_scripture_book",
     "idx_scripture_range",
-    "idx_claims_object",
     "idx_claims_type",
     "idx_claim_scripture_book",
-    "idx_sources_object",
     "idx_sources_type",
-    "idx_claim_sources_claim",
     "idx_claim_sources_source",
     "idx_source_supports_item",
     "idx_temporal_scopes_range",

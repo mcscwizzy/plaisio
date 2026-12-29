@@ -505,6 +505,9 @@ def _write_database(
         journal_mode = str(conn.execute("PRAGMA journal_mode = DELETE").fetchone()[0]).lower()
         if journal_mode != "delete":
             raise RuntimeError(f"CKL SQLite database could not leave WAL mode: {journal_mode}")
+        # Insertion order leaves uneven btree pages. Compaction bounds file
+        # size for the immutable deployment artifact without changing rows.
+        conn.execute("VACUUM")
     finally:
         conn.close()
 
