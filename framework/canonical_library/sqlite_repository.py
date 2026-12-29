@@ -924,6 +924,17 @@ class SQLiteCanonicalRepository:
         ).fetchall()
         return [json.loads(str(row["payload_json"])) for row in rows]
 
+    def iter_object_payload_stream(self) -> Iterator[dict[str, Any]]:
+        """Yield canonical object payloads in stable id order without buffering all JSON."""
+
+        cursor = self._conn.execute(
+            "SELECT payload_json FROM canonical_objects ORDER BY id"
+        )
+        for row in cursor:
+            payload = json.loads(str(row["payload_json"]))
+            if isinstance(payload, dict):
+                yield payload
+
     def _objects_for_rows(self, rows: Sequence[sqlite3.Row]) -> list[CanonicalObject]:
         objects: list[CanonicalObject] = []
         for row in rows:
@@ -1084,6 +1095,11 @@ class SQLiteCanonicalLibrary(CanonicalLibrary):
         """Return canonical object payloads directly from the verified index."""
 
         return self.repository.iter_object_payloads()
+
+    def iter_canonical_payload_stream(self) -> Iterator[dict[str, Any]]:
+        """Yield canonical object payloads directly from the verified index."""
+
+        return self.repository.iter_object_payload_stream()
 
     def close(self) -> None:
         """Close the SQLite repository backing this compatibility facade."""

@@ -33,22 +33,41 @@ DEFAULT_COMMUNITY_REVIEW_DISCLOSURE = (
 )
 
 
-@lru_cache(maxsize=1)
+def _json_file_stamp(path: Path) -> tuple[int, int, int, int, int] | None:
+    try:
+        stat = path.stat()
+    except OSError:
+        return None
+    return (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+
+
+@lru_cache(maxsize=4)
+def _load_archive_version(path_text: str, _stamp: tuple[int, int, int, int, int] | None) -> dict[str, Any]:
+    return json.loads(Path(path_text).read_text(encoding="utf-8"))
+
+
 def load_archive() -> dict[str, Any]:
-    return json.loads(ARCHIVE_PATH.read_text(encoding="utf-8"))
+    path = ARCHIVE_PATH
+    return _load_archive_version(str(path), _json_file_stamp(path))
 
 
-@lru_cache(maxsize=1)
-def load_public_beta() -> dict[str, Any]:
-    path = COMMUNITY_BETA_PATH if COMMUNITY_BETA_PATH.is_file() else PUBLIC_BETA_PATH
-    if not path.is_file():
+@lru_cache(maxsize=4)
+def _load_public_beta_version(path_text: str | None, _stamp: tuple[int, int, int, int, int] | None) -> dict[str, Any]:
+    if path_text is None:
         return {
             "schema_version": "1.0",
             "publication": {"status": COMMUNITY_BETA_STATUS},
             "observations": [],
             "trails": [],
         }
-    return json.loads(path.read_text(encoding="utf-8"))
+    return json.loads(Path(path_text).read_text(encoding="utf-8"))
+
+
+def load_public_beta() -> dict[str, Any]:
+    path = COMMUNITY_BETA_PATH if COMMUNITY_BETA_PATH.is_file() else PUBLIC_BETA_PATH
+    if not path.is_file():
+        return _load_public_beta_version(None, None)
+    return _load_public_beta_version(str(path), _json_file_stamp(path))
 
 
 def public_beta_signature() -> tuple[Any, ...]:

@@ -3,24 +3,29 @@
 from __future__ import annotations
 
 import base64
+import gc
 import hashlib
 import json
 import re
 import threading
+from bisect import bisect_right
 from copy import deepcopy
 from collections import Counter
 from collections.abc import Mapping
 from functools import wraps
+from pathlib import Path
 from typing import Any
 
 from bhf_agent.archaeology_service import ArchaeologyService
 from bhf_agent.db.connection import study_connection_scope
 from bhf_agent.presentation.references import standard_reference_spans
+from bhf_agent.study_db import study_database_signature
+from framework.canonical_library.normalization import normalize_alias
 from framework.canonical_library.scripture import scripture_reference_overlaps
 
 from ..map_service import get_biblical_place_markers, get_map_routes
 from .naked_bible import passage_observations as public_passage_observations
-from .naked_bible import public_observations
+from .naked_bible import public_beta_signature, public_observations
 from .naked_bible_editorial_preview import (
     COLLECTIONS,
     collection_observations,
@@ -32,6 +37,7 @@ from .research_subjects import (
     LANGUAGE_TYPES,
     SUBJECTS,
     SUBJECT_LABELS,
+    canonical_subject_context,
     canonical_subjects,
     naked_bible_subjects,
 )
@@ -70,6 +76,271 @@ def _request_scope(method):
     return wrapper
 
 
+class _CatalogueFilterIndex:
+    __slots__ = (
+        "subjects", "sources", "evidence", "collection", "community_review",
+        "review_status", "content_status", "publication_status",
+    )
+
+    def __init__(self, records: list[dict[str, Any]]) -> None:
+        subjects: dict[str, list[int]] = {}
+        sources: dict[str, list[int]] = {}
+        evidence: dict[str, list[int]] = {}
+        collection: dict[str, list[int]] = {}
+        community_review: list[int] = []
+        review_status: dict[str, list[int]] = {}
+        content_status: dict[str, list[int]] = {}
+        publication_status: dict[str, list[int]] = {}
+        for record_index, record in enumerate(records):
+            for subject_id in record.get("subject_ids", ()):
+                subjects.setdefault(str(subject_id), []).append(record_index)
+            sources.setdefault(str(record.get("source_id") or ""), []).append(record_index)
+            evidence_value = record.get("evidence_classification")
+            if evidence_value:
+                evidence.setdefault(_normalize_filter(evidence_value), []).append(record_index)
+            if record.get("community_review") is True:
+                community_review.append(record_index)
+            collection_value = record.get("collection")
+            if collection_value:
+                collection.setdefault(str(collection_value), []).append(record_index)
+            for field, target in (
+                ("review_status", review_status),
+                ("content_status", content_status),
+                ("publication_status", publication_status),
+            ):
+                status_value = record.get(field)
+                if status_value:
+                    target.setdefault(_normalize_filter(status_value), []).append(record_index)
+        self.subjects = {key: tuple(value) for key, value in subjects.items()}
+        self.sources = {key: tuple(value) for key, value in sources.items()}
+        self.evidence = {key: tuple(value) for key, value in evidence.items()}
+        self.collection = {key: tuple(value) for key, value in collection.items()}
+        self.community_review = tuple(community_review)
+        self.review_status = {key: tuple(value) for key, value in review_status.items()}
+        self.content_status = {key: tuple(value) for key, value in content_status.items()}
+        self.publication_status = {key: tuple(value) for key, value in publication_status.items()}
+
+
+class _ReferenceSpanIndex:
+    __slots__ = ("all_records", "any_record", "intervals", "starts")
+
+    def __init__(self, records: list[dict[str, Any]], canonical_record_ids: set[int], canonical_reference_cache: dict[int, tuple[Any, ...]]) -> None:
+        all_records: dict[str, set[int]] = {}
+        any_record: dict[str, set[int]] = {}
+        intervals: dict[str, list[tuple[tuple[int, int], tuple[int, int], int]]] = {}
+        parsed_cache: dict[str, tuple[Any, ...]] = {}
+        for record_index, record in enumerate(records):
+            record_spans: list[Any] = []
+            for anchor in record.get("references", []):
+                reference = anchor.get("reference") if isinstance(anchor, Mapping) else anchor
+                reference_text = str(reference or "")
+                parsed = parsed_cache.get(reference_text)
+                if parsed is None:
+                    parsed = _filter_reference_spans(reference_text)
+                    parsed_cache[reference_text] = parsed
+                if parsed:
+                    record_spans.extend(parsed)
+            if id(record) in canonical_record_ids:
+                canonical_reference_cache[id(record)] = tuple(record_spans)
+            for span in record_spans:
+                book = normalize_alias(span.book)
+                all_records.setdefault(book, set()).add(record_index)
+                if span.start_chapter is None:
+                    any_record.setdefault(book, set()).add(record_index)
+                else:
+                    start, end = _reference_span_bounds(span)
+                    intervals.setdefault(book, []).append((start, end, record_index))
+        self.all_records = {key: frozenset(value) for key, value in all_records.items()}
+        self.any_record = {key: frozenset(value) for key, value in any_record.items()}
+        normalized_intervals: dict[str, tuple[tuple[tuple[int, int], tuple[int, int], int], ...]] = {}
+        normalized_starts: dict[str, tuple[tuple[int, int], ...]] = {}
+        for key, values in intervals.items():
+            values.sort(key=lambda item: item[0])
+            normalized_intervals[key] = tuple(values)
+            normalized_starts[key] = tuple(item[0] for item in values)
+        self.intervals = normalized_intervals
+        self.starts = normalized_starts
+
+    def overlap_indices(self, spans: tuple[Any, ...]) -> set[int]:
+        result: set[int] = set()
+        for span in spans:
+            book = normalize_alias(span.book)
+            all_indices = self.all_records.get(book)
+            if not all_indices:
+                continue
+            if span.start_chapter is None:
+                result.update(all_indices)
+                continue
+            any_indices = self.any_record.get(book)
+            if any_indices:
+                result.update(any_indices)
+            intervals = self.intervals.get(book)
+            if not intervals:
+                continue
+            query_start, query_end = _reference_span_bounds(span)
+            starts = self.starts[book]
+            limit = bisect_right(starts, query_end)
+            for position in range(limit):
+                start, end, record_index = intervals[position]
+                if end >= query_start:
+                    result.add(record_index)
+        return result
+
+
+class _ResearchCatalogueIndex:
+    __slots__ = (
+        "records", "record_count", "source_ids", "source_templates", "all_source_counts",
+        "all_facets", "canonical_record_ids", "canonical_search_cache",
+        "canonical_reference_cache", "lock", "filter_index", "searchable_texts_cache",
+        "reference_index", "scope_facets_cache",
+    )
+
+    def __init__(
+        self,
+        *,
+        records: list[dict[str, Any]],
+        source_templates: dict[str, dict[str, Any]],
+        canonical_record_ids: set[int],
+        canonical_search_cache: dict[int, str],
+        canonical_reference_cache: dict[int, tuple[Any, ...]],
+    ) -> None:
+        self.records = records
+        self.record_count = len(records)
+        self.source_ids = tuple(str(record.get("source_id") or "") for record in records)
+        self.source_templates = source_templates
+        self.all_source_counts = Counter(self.source_ids)
+        self.all_facets = _facets(records)
+        self.canonical_record_ids = canonical_record_ids
+        self.canonical_search_cache = canonical_search_cache
+        self.canonical_reference_cache = canonical_reference_cache
+        self.lock = threading.Lock()
+        self.filter_index: _CatalogueFilterIndex | None = None
+        self.searchable_texts_cache: tuple[str, ...] | None = None
+        self.reference_index: _ReferenceSpanIndex | None = None
+        self.scope_facets_cache: dict[tuple[str, ...], dict[str, list[dict[str, Any]]]] = {}
+
+    def ensure_filter_index(self) -> _CatalogueFilterIndex:
+        if self.filter_index is None:
+            with self.lock:
+                if self.filter_index is None:
+                    self.filter_index = _CatalogueFilterIndex(self.records)
+        return self.filter_index
+
+    def ensure_searchable_texts(self) -> tuple[str, ...]:
+        if self.searchable_texts_cache is None:
+            with self.lock:
+                if self.searchable_texts_cache is None:
+                    texts: list[str] = []
+                    canonical_ids = self.canonical_record_ids
+                    canonical_cache = self.canonical_search_cache
+                    for record in self.records:
+                        text = _searchable_text(record)
+                        texts.append(text)
+                        record_key = id(record)
+                        if record_key in canonical_ids:
+                            canonical_cache[record_key] = text
+                    self.searchable_texts_cache = tuple(texts)
+        return self.searchable_texts_cache
+
+    def ensure_reference_index(self) -> _ReferenceSpanIndex:
+        if self.reference_index is None:
+            with self.lock:
+                if self.reference_index is None:
+                    self.reference_index = _ReferenceSpanIndex(
+                        self.records,
+                        self.canonical_record_ids,
+                        self.canonical_reference_cache,
+                    )
+        return self.reference_index
+
+    def reference_overlap_indices(self, spans: tuple[Any, ...]) -> set[int]:
+        if not spans:
+            return set()
+        return self.ensure_reference_index().overlap_indices(spans)
+
+    def scope_base_indices(self, scope: str, collection: Any) -> tuple[int, ...] | None:
+        if scope == "community_review" or collection == "community_review":
+            return self.ensure_filter_index().community_review
+        if collection in COLLECTIONS:
+            return self.ensure_filter_index().collection.get(collection, ())
+        return None
+
+    def scope_facets(self, scope_key: tuple[str, ...], base_indices: tuple[int, ...] | None) -> dict[str, list[dict[str, Any]]]:
+        if scope_key == ("all",):
+            return self.all_facets
+        cached = self.scope_facets_cache.get(scope_key)
+        if cached is None:
+            with self.lock:
+                cached = self.scope_facets_cache.get(scope_key)
+                if cached is None:
+                    cached = _facets_for_indices(
+                        self.records,
+                        base_indices if base_indices is not None else range(self.record_count),
+                    )
+                    self.scope_facets_cache[scope_key] = cached
+        return cached
+
+
+def _file_stamp(path_value: Any) -> tuple[int, int, int, int, int] | None:
+    try:
+        stat = Path(str(path_value)).stat()
+    except (OSError, TypeError, ValueError):
+        return None
+    return (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+
+
+def _sqlite_path_signature(path_value: Any) -> tuple[Any, ...] | None:
+    if not path_value:
+        return None
+    return tuple(_file_stamp(f"{path_value}{suffix}") for suffix in ("", "-wal", "-shm"))
+
+
+def _reference_span_bounds(span: Any) -> tuple[tuple[int, int], tuple[int, int]]:
+    if span.start_chapter is None:
+        return (1, 1), (999, 999)
+    start = (span.start_chapter, span.start_verse if span.start_verse is not None else 1)
+    end_chapter = span.end_chapter if span.end_chapter is not None else span.start_chapter
+    if span.end_verse is not None:
+        end = (end_chapter, span.end_verse)
+    elif span.start_verse is not None:
+        end = (end_chapter, span.start_verse)
+    else:
+        end = (end_chapter, 999)
+    return start, end
+
+
+def _clone_facets(facets: dict[str, list[dict[str, Any]]]) -> dict[str, list[dict[str, Any]]]:
+    return {key: [dict(entry) for entry in value] for key, value in facets.items()}
+
+
+def _facets_for_indices(records: list[dict[str, Any]], indices: Any) -> dict[str, list[dict[str, Any]]]:
+    subjects: Counter[str] = Counter()
+    sources: Counter[str] = Counter()
+    evidence: Counter[str] = Counter()
+    for record_index in indices:
+        record = records[record_index]
+        for subject_id in record.get("subject_ids", ()):
+            subjects[subject_id] += 1
+        sources[record.get("source_id")] += 1
+        evidence_value = record.get("evidence_classification")
+        if evidence_value:
+            evidence[evidence_value] += 1
+    return {
+        "subjects": [
+            {"id": key, "label": SUBJECT_LABELS[key], "count": subjects[key]}
+            for key, _ in SUBJECTS if subjects[key]
+        ],
+        "sources": [
+            {"id": key, "label": SOURCE_LABELS[key], "count": sources[key]}
+            for key in sorted(sources)
+        ],
+        "evidence_classifications": [
+            {"id": key, "label": key.replace("_", " "), "count": evidence[key]}
+            for key in sorted(evidence)
+        ],
+    }
+
+
 class UnifiedResearchService:
     """Compose source-owned records without copying them into a new store."""
 
@@ -88,6 +359,8 @@ class UnifiedResearchService:
         self._canonical_record_ids: set[int] = set()
         self._canonical_search_cache: dict[int, str] = {}
         self._canonical_reference_cache: dict[int, tuple[Any, ...]] = {}
+        self._catalogue_index: _ResearchCatalogueIndex | None = None
+        self._catalogue_index_signature: tuple[Any, ...] | None = None
 
     @_request_scope
     def search(
@@ -144,6 +417,31 @@ class UnifiedResearchService:
             "preview": bool(preview),
         }
         offset = _decode_cursor(cursor, normalized)
+        if (
+            not preview
+            and scope != "passage"
+            and not (scope in COLLECTIONS and scope not in PUBLIC_COLLECTIONS)
+        ):
+            library = None
+            try:
+                library = self.narrative_service.canonical_library_provider()
+            except Exception:  # noqa: BLE001 - legacy source handling reports the failure
+                library = None
+            if library is not None:
+                return self._search_indexed(
+                    library=library,
+                    normalized=normalized,
+                    scope=scope,
+                    reference_text=reference_text,
+                    search_text=search_text,
+                    subject=subject,
+                    source=source,
+                    evidence_classification=evidence_classification,
+                    collection=collection,
+                    selected=selected,
+                    offset=offset,
+                    bounded_limit=bounded_limit,
+                )
         source_results: dict[str, dict[str, Any]] = {}
         records: list[dict[str, Any]] = []
         selected_spans = _selected_verse_spans(normalized) if selected else ()
@@ -264,69 +562,7 @@ class UnifiedResearchService:
                     "naked_bible_podcast", [], complete=False, failed=True, reason=type(exc).__name__
                 )
         else:
-            try:
-                library = self.narrative_service.canonical_library_provider()
-                ckl_records = self._canonical_records(library)
-                source_results["canonical_knowledge_library"] = _source_result(
-                    "canonical_knowledge_library", ckl_records, complete=True
-                )
-                records.extend(ckl_records)
-            except Exception as exc:  # noqa: BLE001 - retain results from the other adapters
-                source_results["canonical_knowledge_library"] = _source_result(
-                    "canonical_knowledge_library", [], complete=False, failed=True, reason=type(exc).__name__
-                )
-
-            try:
-                archaeology_rows: list[dict[str, Any]] = []
-                archaeology_service = ArchaeologyService(self.study_db_path)
-                archaeology_total = archaeology_service.catalog_count()
-                for source_offset in range(0, archaeology_total, 100):
-                    archaeology_rows.extend(
-                        _from_archaeology(item)
-                        for item in archaeology_service.search(limit=100, offset=source_offset, include_media=False)
-                    )
-                source_results["archaeology"] = _source_result(
-                    "archaeology", archaeology_rows, complete=len(archaeology_rows) == archaeology_total,
-                    reported_total=archaeology_total,
-                )
-                records.extend(archaeology_rows)
-            except Exception as exc:  # noqa: BLE001 - source availability is reported below
-                source_results["archaeology"] = _source_result(
-                    "archaeology", archaeology_rows, complete=False, failed=True, reason=type(exc).__name__
-                )
-                records.extend(archaeology_rows)
-
-            try:
-                map_rows = [
-                    *[
-                        _from_map(item, "place")
-                        for item in get_biblical_place_markers(
-                            path=self.study_db_path,
-                            include_references=False,
-                        )
-                    ],
-                    *[_from_map(item, "route") for item in get_map_routes(path=self.study_db_path)],
-                ]
-                source_results["biblical_geography"] = _source_result(
-                    "biblical_geography", map_rows, complete=True
-                )
-                records.extend(map_rows)
-            except Exception as exc:  # noqa: BLE001 - one database adapter must not hide other sources
-                source_results["biblical_geography"] = _source_result(
-                    "biblical_geography", [], complete=False, failed=True, reason=type(exc).__name__
-                )
-
-            try:
-                bible_rows = [_from_naked_bible(item, editorial=False) for item in public_observations()]
-                source_results["naked_bible_podcast"] = _source_result(
-                    "naked_bible_podcast", bible_rows, complete=True
-                )
-                records.extend(bible_rows)
-            except Exception as exc:  # noqa: BLE001 - catalogue errors remain source-local
-                source_results["naked_bible_podcast"] = _source_result(
-                    "naked_bible_podcast", [], complete=False, failed=True, reason=type(exc).__name__
-                )
-
+            records, source_results = self._load_catalogue_sources()
         if scope in COLLECTIONS and scope not in PUBLIC_COLLECTIONS and not preview:
             records = []
             source_results = {
@@ -452,6 +688,300 @@ class UnifiedResearchService:
             "results": page,
         }
 
+    def _load_catalogue_sources(
+        self,
+        library: Any = None,
+    ) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
+        source_results: dict[str, dict[str, Any]] = {}
+        records: list[dict[str, Any]] = []
+        try:
+            active_library = library if library is not None else self.narrative_service.canonical_library_provider()
+            ckl_records = self._canonical_records(active_library)
+            source_results["canonical_knowledge_library"] = _source_result(
+                "canonical_knowledge_library", ckl_records, complete=True
+            )
+            records.extend(ckl_records)
+        except Exception as exc:  # noqa: BLE001 - retain results from the other adapters
+            source_results["canonical_knowledge_library"] = _source_result(
+                "canonical_knowledge_library", [], complete=False, failed=True, reason=type(exc).__name__
+            )
+
+        try:
+            archaeology_rows: list[dict[str, Any]] = []
+            archaeology_service = ArchaeologyService(self.study_db_path)
+            archaeology_total = archaeology_service.catalog_count()
+            for source_offset in range(0, archaeology_total, 100):
+                archaeology_rows.extend(
+                    _from_archaeology(item)
+                    for item in archaeology_service.search(limit=100, offset=source_offset, include_media=False)
+                )
+            source_results["archaeology"] = _source_result(
+                "archaeology", archaeology_rows, complete=len(archaeology_rows) == archaeology_total,
+                reported_total=archaeology_total,
+            )
+            records.extend(archaeology_rows)
+        except Exception as exc:  # noqa: BLE001 - source availability is reported below
+            source_results["archaeology"] = _source_result(
+                "archaeology", archaeology_rows, complete=False, failed=True, reason=type(exc).__name__
+            )
+            records.extend(archaeology_rows)
+
+        try:
+            map_rows = [
+                *[
+                    _from_map(item, "place")
+                    for item in get_biblical_place_markers(
+                        path=self.study_db_path,
+                        include_references=False,
+                    )
+                ],
+                *[_from_map(item, "route") for item in get_map_routes(path=self.study_db_path)],
+            ]
+            source_results["biblical_geography"] = _source_result(
+                "biblical_geography", map_rows, complete=True
+            )
+            records.extend(map_rows)
+        except Exception as exc:  # noqa: BLE001 - one database adapter must not hide other sources
+            source_results["biblical_geography"] = _source_result(
+                "biblical_geography", [], complete=False, failed=True, reason=type(exc).__name__
+            )
+
+        try:
+            bible_rows = [_from_naked_bible(item, editorial=False) for item in public_observations()]
+            source_results["naked_bible_podcast"] = _source_result(
+                "naked_bible_podcast", bible_rows, complete=True
+            )
+            records.extend(bible_rows)
+        except Exception as exc:  # noqa: BLE001 - catalogue errors remain source-local
+            source_results["naked_bible_podcast"] = _source_result(
+                "naked_bible_podcast", [], complete=False, failed=True, reason=type(exc).__name__
+            )
+        return records, source_results
+
+    def _catalogue_dataset_signature(self, library: Any) -> tuple[Any, ...]:
+        study_path, _ = study_database_signature(self.study_db_path)
+        repository = getattr(library, "repository", None)
+        ckl_path = getattr(repository, "path", None)
+        inventory = ""
+        inventory_fingerprint = getattr(library, "inventory_fingerprint", None)
+        if callable(inventory_fingerprint):
+            try:
+                inventory = str(inventory_fingerprint() or "")
+            except Exception:  # noqa: BLE001 - dataset identity remains conservative
+                inventory = ""
+        return (
+            id(library),
+            inventory,
+            str(study_path),
+            _sqlite_path_signature(study_path),
+            _sqlite_path_signature(ckl_path),
+            public_beta_signature(),
+            id(public_observations),
+            id(get_biblical_place_markers),
+            id(get_map_routes),
+            id(ArchaeologyService),
+        )
+
+    def _get_catalogue_index(self, library: Any) -> _ResearchCatalogueIndex:
+        signature = self._catalogue_dataset_signature(library)
+        with self._catalogue_lock:
+            index = self._catalogue_index
+            if index is not None and self._catalogue_index_signature == signature:
+                return index
+            self._canonical_search_cache = {}
+            self._canonical_reference_cache = {}
+            gc_was_enabled = gc.isenabled()
+            if gc_was_enabled:
+                gc.disable()
+            try:
+                records, source_results = self._load_catalogue_sources(library)
+                templates = {source_id: dict(record) for source_id, record in source_results.items()}
+                deduped = _deduplicate(records)
+                deduped.sort(key=lambda item: item["record_identity"])
+                new_index = _ResearchCatalogueIndex(
+                    records=deduped,
+                    source_templates=templates,
+                    canonical_record_ids=self._canonical_record_ids,
+                    canonical_search_cache=self._canonical_search_cache,
+                    canonical_reference_cache=self._canonical_reference_cache,
+                )
+            finally:
+                if gc_was_enabled:
+                    gc.enable()
+            if not any(template.get("status") == "failed" for template in templates.values()):
+                self._catalogue_index = new_index
+                self._catalogue_index_signature = signature
+            return new_index
+
+    def _search_indexed(
+        self,
+        *,
+        library: Any,
+        normalized: dict[str, Any],
+        scope: str,
+        reference_text: str,
+        search_text: str,
+        subject: Any,
+        source: Any,
+        evidence_classification: Any,
+        collection: Any,
+        selected: tuple[int, ...],
+        offset: int,
+        bounded_limit: int,
+    ) -> dict[str, Any]:
+        index = self._get_catalogue_index(library)
+        if scope == "community_review" or collection == "community_review":
+            scope_key: tuple[str, ...] = ("community",)
+            base_indices = index.scope_base_indices(scope, collection)
+        elif collection in COLLECTIONS:
+            scope_key = ("collection", str(collection))
+            base_indices = index.scope_base_indices(scope, collection)
+        else:
+            scope_key = ("all",)
+            base_indices = None
+
+        base_matches_all = not (reference_text or search_text)
+        if not base_matches_all:
+            base_matches: list[int]
+            if reference_text:
+                reference_spans = _filter_reference_spans(reference_text)
+                if not reference_spans:
+                    base_matches = []
+                else:
+                    reference_matches = index.reference_overlap_indices(reference_spans)
+                    if base_indices is None:
+                        candidates = sorted(reference_matches)
+                    else:
+                        base_set = set(base_indices)
+                        candidates = sorted(record_index for record_index in reference_matches if record_index in base_set)
+                    if search_text:
+                        query_spans = _filter_reference_spans(search_text)
+                        overlap_matches = index.reference_overlap_indices(query_spans) if query_spans else set()
+                        texts = index.ensure_searchable_texts()
+                        needle = search_text.casefold()
+                        base_matches = [
+                            record_index for record_index in candidates
+                            if record_index in overlap_matches or needle in texts[record_index]
+                        ]
+                    else:
+                        base_matches = candidates
+            else:
+                candidates = list(base_indices) if base_indices is not None else range(index.record_count)
+                query_spans = _filter_reference_spans(search_text)
+                overlap_matches = index.reference_overlap_indices(query_spans) if query_spans else set()
+                texts = index.ensure_searchable_texts()
+                needle = search_text.casefold()
+                base_matches = [
+                    record_index for record_index in candidates
+                    if record_index in overlap_matches or needle in texts[record_index]
+                ]
+            facets = _facets_for_indices(index.records, base_matches)
+        else:
+            base_matches = list(base_indices) if base_indices is not None else []
+            facets = _clone_facets(index.scope_facets(scope_key, base_indices))
+
+        has_filters = bool(subject or source or evidence_classification)
+        if base_matches_all and base_indices is None and not has_filters:
+            known = index.record_count
+            matched_by_source = index.all_source_counts
+            page_indices: Any = range(offset, min(offset + bounded_limit, known))
+        else:
+            if base_matches_all:
+                filtered_source: Any = base_indices
+            else:
+                filtered_source = base_matches
+            if has_filters:
+                filter_index = index.ensure_filter_index()
+                filter_sets: list[tuple[int, ...]] = []
+                if subject:
+                    filter_sets.append(filter_index.subjects.get(subject, ()))
+                if source:
+                    filter_sets.append(filter_index.sources.get(source, ()))
+                if evidence_classification:
+                    filter_sets.append(filter_index.evidence.get(_normalize_filter(evidence_classification), ()))
+                if any(not values for values in filter_sets):
+                    matched: Any = ()
+                elif filtered_source is None:
+                    if len(filter_sets) == 1:
+                        matched = filter_sets[0]
+                    else:
+                        smallest_position = min(range(len(filter_sets)), key=lambda position: len(filter_sets[position]))
+                        candidate_values = filter_sets[smallest_position]
+                        other_sets = [
+                            set(filter_sets[position])
+                            for position in range(len(filter_sets))
+                            if position != smallest_position
+                        ]
+                        matched = [
+                            record_index for record_index in candidate_values
+                            if all(record_index in values for values in other_sets)
+                        ]
+                else:
+                    membership_sets = [set(values) for values in filter_sets]
+                    matched = [
+                        record_index for record_index in filtered_source
+                        if all(record_index in values for values in membership_sets)
+                    ]
+            else:
+                matched = filtered_source if filtered_source is not None else range(index.record_count)
+            known = len(matched)
+            page_indices = matched[offset:offset + bounded_limit]
+            matched_by_source = Counter(index.source_ids[record_index] for record_index in matched)
+
+        page = [index.records[record_index] for record_index in page_indices]
+        known_more = offset + len(page) < known
+        result_sources: list[dict[str, Any]] = []
+        for source_id, template in index.source_templates.items():
+            source_entry = dict(template)
+            source_count = matched_by_source.get(source_id, 0)
+            source_entry["known_matching_records"] = source_count
+            if source_entry.get("completeness") == "complete":
+                source_entry["total_matching_records"] = source_count
+            else:
+                source_entry["total_matching_records"] = None
+            result_sources.append(source_entry)
+        complete = all(entry["completeness"] == "complete" for entry in result_sources)
+        unavailable = any(entry["status"] in {"unavailable", "failed"} for entry in result_sources)
+        completeness = "complete" if complete else "unknown" if unavailable and not any(
+            entry["status"] in {"success", "empty", "partial"} for entry in result_sources
+        ) else "partial"
+        total_known = known if completeness == "complete" else None
+        fingerprint = _query_fingerprint(normalized)
+        return {
+            "schema_version": "1.0",
+            "query": {
+                "scope": scope,
+                "reference": reference_text,
+                "book": normalized["book"],
+                "chapter": normalized["chapter"],
+                "verse_start": normalized["verse_start"],
+                "verse_end": normalized["verse_end"],
+                "selected_verses": list(selected),
+                "text": search_text,
+                "subject": subject or "",
+                "source": source or "",
+                "evidence_classification": evidence_classification or "",
+                "collection": collection or "",
+                "draft_only": False,
+            },
+            "completeness": completeness,
+            "total_matching_records": total_known,
+            "known_matching_records": known,
+            "returned_records": len(page),
+            "additional_records_available": True if known_more else False if complete else None,
+            "sources": result_sources,
+            "facets": facets,
+            "pagination": {
+                "limit": bounded_limit,
+                "returned_count": len(page),
+                "known_matching_records": known,
+                "offset": offset,
+                "has_more": known_more,
+                "next_cursor": _encode_cursor(offset + bounded_limit, fingerprint) if known_more else None,
+            },
+            "results": page,
+        }
+
     def _canonical_records(self, library: Any) -> list[dict[str, Any]]:
         with self._catalogue_lock:
             if self._canonical_catalogue_cache and self._canonical_catalogue_cache[0] is library:
@@ -461,6 +991,8 @@ class UnifiedResearchService:
             self._canonical_record_ids = {id(record) for record in records}
             self._canonical_search_cache = {}
             self._canonical_reference_cache = {}
+            self._catalogue_index = None
+            self._catalogue_index_signature = None
             return list(records)
 
     def _record_reference_spans(self, record: Mapping[str, Any]) -> tuple[Any, ...]:
@@ -517,27 +1049,41 @@ def _source_result(
 
 def _canonical_catalogue(library: Any) -> list[dict[str, Any]]:
     output: list[dict[str, Any]] = []
-    payload_loader = getattr(library, "iter_canonical_payloads", None)
-    if callable(payload_loader):
-        for data in payload_loader():
-            if not isinstance(data, Mapping):
+    gc_was_enabled = gc.isenabled()
+    if gc_was_enabled:
+        gc.disable()
+    try:
+        stream_loader = getattr(library, "iter_canonical_payload_stream", None)
+        if callable(stream_loader):
+            for data in stream_loader():
+                if not isinstance(data, Mapping):
+                    continue
+                _append_canonical_payload(output, library, data)
+            return output
+        payload_loader = getattr(library, "iter_canonical_payloads", None)
+        if callable(payload_loader):
+            for data in payload_loader():
+                if not isinstance(data, Mapping):
+                    continue
+                _append_canonical_payload(output, library, data)
+            return output
+        inventory = getattr(library, "objects_by_id", {})
+        for object_id in sorted(inventory):
+            obj = inventory[object_id]
+            try:
+                if not library._is_retrievable(obj, include_placeholders=False):
+                    continue
+            except (AttributeError, TypeError):
+                if getattr(obj, "content_status", "") == "placeholder":
+                    continue
+            data = _as_mapping(obj)
+            if not data:
                 continue
-            _append_canonical_payload(output, library, data)
+            _append_canonical_payload(output, library, data, fallback_id=str(object_id), checked=True)
         return output
-    inventory = getattr(library, "objects_by_id", {})
-    for object_id in sorted(inventory):
-        obj = inventory[object_id]
-        try:
-            if not library._is_retrievable(obj, include_placeholders=False):
-                continue
-        except (AttributeError, TypeError):
-            if getattr(obj, "content_status", "") == "placeholder":
-                continue
-        data = _as_mapping(obj)
-        if not data:
-            continue
-        _append_canonical_payload(output, library, data, fallback_id=str(object_id), checked=True)
-    return output
+    finally:
+        if gc_was_enabled:
+            gc.enable()
 
 
 def _append_canonical_payload(
@@ -556,39 +1102,82 @@ def _append_canonical_payload(
         if data.get("review_status") == "rejected":
             return
     parent_id = str(data.get("id") or fallback_id)
-    parent_refs = _references_from(data.get("scripture_references"))
-    source_values = _as_dict_list(data.get("sources"))
+    parent_type = data.get("type")
+    parent_normalized_refs = _normalize_references(data.get("scripture_references"))
+    source_values = _mapping_list(data.get("sources"))
+    normalized_all_sources = _normalize_sources(source_values)
+    subject_context = canonical_subject_context(data)
+    subject_cache: dict[str, list[str]] = {}
+
+    def subjects_for(evidence: Any) -> list[str]:
+        key = str(evidence or "")
+        cached = subject_cache.get(key)
+        if cached is None:
+            cached = list(dict.fromkeys(
+                str(value) for value in subject_context(evidence) if str(value) in SUBJECT_LABELS
+            ))
+            subject_cache[key] = cached
+        return cached
+
+    source_cache: dict[Any, list[dict[str, Any]]] = {None: normalized_all_sources}
+
+    def sources_for(source_ids: Any) -> list[dict[str, Any]]:
+        if not isinstance(source_ids, (list, tuple)) or not source_ids:
+            return normalized_all_sources
+        wanted = {str(value) for value in source_ids}
+        key = frozenset(wanted)
+        cached = source_cache.get(key)
+        if cached is None:
+            cached = _normalize_sources([
+                source for source in source_values if str(source.get("id") or "") in wanted
+            ])
+            source_cache[key] = cached
+        return cached
+
     output.append(_record(
         "canonical_knowledge_library", f"ckl:{parent_id}",
         title=data.get("title") or parent_id,
         summary=data.get("summary") or data.get("historical_context") or data.get("description") or "",
-        evidence=data.get("type"), references=parent_refs, sources=source_values,
-        subjects=_canonical_subjects(data, data.get("type")),
+        evidence=parent_type, references=parent_normalized_refs, sources=normalized_all_sources,
+        subjects=subjects_for(parent_type),
         record_kind="object", navigation={"kind": "canonical_object", "target_id": parent_id},
         review_status=data.get("review_status"), content_status=data.get("content_status"),
         search_extra=_canonical_search_extra(data),
+        _normalized_references=parent_normalized_refs,
+        _normalized_sources=normalized_all_sources,
+        _subject_ids=subjects_for(parent_type),
     ))
+    parent_navigation = {"kind": "canonical_object", "target_id": parent_id}
     for record_kind, entries in (("evidence", data.get("evidence_items", [])), ("claim", data.get("claims", []))):
-        for entry in _as_dict_list(entries):
+        for entry in _mapping_list(entries):
             local_id = str(entry.get("id") or "").strip()
             if not local_id:
                 continue
-            own_refs = _references_from(entry.get("scripture_references"))
-            refs = own_refs or parent_refs
+            own_reference_values = entry.get("scripture_references")
+            if isinstance(own_reference_values, (list, tuple)) and own_reference_values:
+                normalized_refs = _normalize_references(own_reference_values)
+            else:
+                normalized_refs = parent_normalized_refs
+            evidence_value = entry.get("evidence_type") or entry.get("claim_type")
+            subjects = subjects_for(evidence_value)
+            normalized_sources = sources_for(entry.get("source_ids"))
             output.append(_record(
                 "canonical_knowledge_library", f"ckl:{parent_id}#{record_kind}:{local_id}",
                 title=entry.get("title") or data.get("title") or parent_id,
                 summary=entry.get("claim") or entry.get("description") or entry.get("note") or entry.get("text") or "",
-                evidence=entry.get("evidence_type") or entry.get("claim_type"),
-                references=refs,
-                sources=_source_values(entry.get("source_ids"), source_values),
-                subjects=_canonical_subjects(data, entry.get("evidence_type") or entry.get("claim_type")),
+                evidence=evidence_value,
+                references=normalized_refs,
+                sources=normalized_sources,
+                subjects=subjects,
                 record_kind=record_kind,
-                navigation={"kind": "canonical_object", "target_id": parent_id},
+                navigation=parent_navigation,
                 parent_id=parent_id,
                 relationship_basis="recorded child or parent Scripture relationship",
                 review_status=entry.get("review_status", data.get("review_status")),
                 content_status=entry.get("content_status", data.get("content_status")),
+                _normalized_references=normalized_refs,
+                _normalized_sources=normalized_sources,
+                _subject_ids=subjects,
             ))
 
 
@@ -791,9 +1380,19 @@ def _record(
     draft_only: bool = False,
     search_extra: Any = "",
     raw_domain: Any = "",
+    _normalized_references: list[dict[str, Any]] | None = None,
+    _normalized_sources: list[dict[str, Any]] | None = None,
+    _subject_ids: list[str] | None = None,
 ) -> dict[str, Any]:
-    refs = _normalize_references(references)
-    return {
+    refs = list(_normalized_references) if _normalized_references is not None else _normalize_references(references)
+    subject_ids = list(_subject_ids) if _subject_ids is not None else list(dict.fromkeys(
+        str(value) for value in subjects if str(value) in SUBJECT_LABELS
+    ))
+    subject_labels = [SUBJECT_LABELS[value] for value in subject_ids]
+    normalized_sources = (
+        list(_normalized_sources) if _normalized_sources is not None else _normalize_sources(sources)
+    )
+    record = {
         "record_identity": f"{source_id}|{raw_id}",
         "id": raw_id,
         "source_id": source_id,
@@ -804,22 +1403,34 @@ def _record(
         "evidence_classification": str(evidence or ""),
         "references": refs,
         "relationship_basis": relationship_basis if refs else "no supported passage anchor recorded",
-        "subject_ids": list(dict.fromkeys(str(value) for value in subjects if str(value) in SUBJECT_LABELS)),
-        "subject_labels": [SUBJECT_LABELS[value] for value in dict.fromkeys(str(value) for value in subjects if str(value) in SUBJECT_LABELS)],
-        "sources": _normalize_sources(sources),
-        "navigation": dict(navigation) if isinstance(navigation, Mapping) else {},
-        **({"parent_id": str(parent_id)} if parent_id else {}),
-        **({"review_status": review_status} if review_status is not None else {}),
-        **({"content_status": content_status} if content_status is not None else {}),
-        **({"confidence": confidence} if confidence is not None else {}),
-        **({"certainty": certainty} if certainty is not None else {}),
-        **({"qualifications": qualifications} if qualifications not in (None, "", [], {}) else {}),
-        **({"source_metadata": source_metadata} if source_metadata not in (None, "", [], {}) else {}),
-        **({"collection": collection} if collection else {}),
-        **({"draft_only": True} if draft_only else {}),
-        **({"original_domain": str(raw_domain)} if raw_domain else {}),
-        **({"search_extra": _text_value(search_extra)} if search_extra else {}),
+        "subject_ids": subject_ids,
+        "subject_labels": subject_labels,
+        "sources": normalized_sources,
+        "navigation": dict(navigation) if type(navigation) is dict else dict(navigation) if isinstance(navigation, Mapping) else {},
     }
+    if parent_id:
+        record["parent_id"] = str(parent_id)
+    if review_status is not None:
+        record["review_status"] = review_status
+    if content_status is not None:
+        record["content_status"] = content_status
+    if confidence is not None:
+        record["confidence"] = confidence
+    if certainty is not None:
+        record["certainty"] = certainty
+    if qualifications not in (None, "", [], {}):
+        record["qualifications"] = qualifications
+    if source_metadata not in (None, "", [], {}):
+        record["source_metadata"] = source_metadata
+    if collection:
+        record["collection"] = collection
+    if draft_only:
+        record["draft_only"] = True
+    if raw_domain:
+        record["original_domain"] = str(raw_domain)
+    if search_extra:
+        record["search_extra"] = _text_value(search_extra)
+    return record
 
 
 def _normalize_references(values: Any) -> list[dict[str, Any]]:
@@ -828,7 +1439,7 @@ def _normalize_references(values: Any) -> list[dict[str, Any]]:
     result: list[dict[str, Any]] = []
     seen: set[tuple[str, str, str]] = set()
     for value in values:
-        data = _as_mapping(value)
+        data = value if type(value) is dict else value if isinstance(value, Mapping) else _as_mapping(value)
         reference = str(data.get("reference") or data.get("scripture_reference") or "").strip() if data else str(value or "").strip()
         relationship = str(data.get("relationship") or data.get("relationship_type") or "").strip() if data else ""
         if not reference:
@@ -837,15 +1448,26 @@ def _normalize_references(values: Any) -> list[dict[str, Any]]:
         if signature in seen:
             continue
         seen.add(signature)
-        result.append({
-            "reference": reference,
-            **({"relationship": relationship} if relationship else {}),
-            **({"scope": data.get("relationship_scope") or data.get("scope")} if data and (data.get("relationship_scope") or data.get("scope")) else {}),
-            **({"notes": data.get("notes")} if data and data.get("notes") else {}),
-            **({"association_status": data.get("association_status")} if data and data.get("association_status") else {}),
-            **({"review_label": data.get("review_label")} if data and data.get("review_label") else {}),
-            **({"grounding_status": data.get("grounding_status")} if data and data.get("grounding_status") else {}),
-        })
+        entry: dict[str, Any] = {"reference": reference}
+        if relationship:
+            entry["relationship"] = relationship
+        if data:
+            scope_value = data.get("relationship_scope") or data.get("scope")
+            if scope_value:
+                entry["scope"] = scope_value
+            notes = data.get("notes")
+            if notes:
+                entry["notes"] = notes
+            association_status = data.get("association_status")
+            if association_status:
+                entry["association_status"] = association_status
+            review_label = data.get("review_label")
+            if review_label:
+                entry["review_label"] = review_label
+            grounding_status = data.get("grounding_status")
+            if grounding_status:
+                entry["grounding_status"] = grounding_status
+        result.append(entry)
     return result
 
 
@@ -854,17 +1476,23 @@ def _normalize_sources(values: Any) -> list[dict[str, Any]]:
         return []
     result = []
     seen = set()
+    source_keys = (
+        "id", "title", "author", "publisher", "year", "locator", "url", "source_type", "details_available"
+    )
     for value in values:
-        data = _as_mapping(value)
+        data = value if type(value) is dict else value if isinstance(value, Mapping) else _as_mapping(value)
         if not data:
             continue
         identity = str(data.get("id") or data.get("url") or data.get("title") or "")
         if not identity or identity in seen:
             continue
         seen.add(identity)
-        result.append({key: data[key] for key in (
-            "id", "title", "author", "publisher", "year", "locator", "url", "source_type", "details_available"
-        ) if data.get(key) not in (None, "", [])})
+        entry = {}
+        for key in source_keys:
+            field_value = data.get(key)
+            if field_value not in (None, "", []):
+                entry[key] = field_value
+        result.append(entry)
     return result
 
 
@@ -951,8 +1579,30 @@ def _matches_reference_filter(
     )
 
 
+def _append_searchable_parts(parts: list[str], value: Any) -> None:
+    if type(value) is str:
+        parts.append(value)
+    elif type(value) is dict:
+        for entry in value.values():
+            _append_searchable_parts(parts, entry)
+    elif isinstance(value, Mapping):
+        for entry in value.values():
+            _append_searchable_parts(parts, entry)
+    elif type(value) in (list, tuple, set) or isinstance(value, (list, tuple, set)):
+        for entry in value:
+            _append_searchable_parts(parts, entry)
+    elif value is None:
+        parts.append("")
+    else:
+        parts.append(str(value))
+
+
 def _searchable_text(record: Mapping[str, Any]) -> str:
-    return _text_value({key: value for key, value in record.items() if key not in {"navigation", "draft_only"}}).casefold()
+    parts: list[str] = []
+    for key, value in record.items():
+        if key not in {"navigation", "draft_only"}:
+            _append_searchable_parts(parts, value)
+    return " ".join(parts).casefold()
 
 
 def _matches_text(
@@ -1076,7 +1726,7 @@ def _references_from(value: Any) -> list[Any]:
         return []
     output = []
     for entry in value:
-        data = _as_mapping(entry)
+        data = entry if isinstance(entry, Mapping) else _as_mapping(entry)
         output.append(data if data else entry)
     return output
 
@@ -1117,6 +1767,17 @@ def _as_dict_list(values: Any) -> list[dict[str, Any]]:
     if not isinstance(values, (list, tuple)):
         return []
     return [data for value in values if (data := _as_mapping(value))]
+
+
+def _mapping_list(values: Any) -> list[Mapping[str, Any]]:
+    if not isinstance(values, (list, tuple)):
+        return []
+    result: list[Mapping[str, Any]] = []
+    for value in values:
+        data = value if type(value) is dict else value if isinstance(value, Mapping) else _as_mapping(value)
+        if data:
+            result.append(data)
+    return result
 
 
 def _normalize_filter(value: Any) -> str:
