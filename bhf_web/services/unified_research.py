@@ -10,9 +10,11 @@ import threading
 from copy import deepcopy
 from collections import Counter
 from collections.abc import Mapping
+from functools import wraps
 from typing import Any
 
 from bhf_agent.archaeology_service import ArchaeologyService
+from bhf_agent.db.connection import study_connection_scope
 from bhf_agent.presentation.references import standard_reference_spans
 from framework.canonical_library.scripture import scripture_reference_overlaps
 
@@ -59,6 +61,15 @@ class UnifiedResearchError(ValueError):
     """A malformed or incompatible library query."""
 
 
+def _request_scope(method):
+    @wraps(method)
+    def wrapper(*args, **kwargs):
+        with study_connection_scope():
+            return method(*args, **kwargs)
+
+    return wrapper
+
+
 class UnifiedResearchService:
     """Compose source-owned records without copying them into a new store."""
 
@@ -78,6 +89,7 @@ class UnifiedResearchService:
         self._canonical_search_cache: dict[int, str] = {}
         self._canonical_reference_cache: dict[int, tuple[Any, ...]] = {}
 
+    @_request_scope
     def search(
         self,
         *,
@@ -286,7 +298,13 @@ class UnifiedResearchService:
 
             try:
                 map_rows = [
-                    *[_from_map(item, "place") for item in get_biblical_place_markers(path=self.study_db_path)],
+                    *[
+                        _from_map(item, "place")
+                        for item in get_biblical_place_markers(
+                            path=self.study_db_path,
+                            include_references=False,
+                        )
+                    ],
                     *[_from_map(item, "route") for item in get_map_routes(path=self.study_db_path)],
                 ]
                 source_results["biblical_geography"] = _source_result(

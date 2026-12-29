@@ -54,6 +54,11 @@ _SCHEMA_READY: dict[Path, tuple[int, int, int, int, int]] = {}
 _SCHEMA_READY_LOCK = threading.RLock()
 _SOURCE_CACHE: dict[Path, tuple[tuple[int, int, int, int, int] | None, dict[str, dict[str, Any] | None]]] = {}
 _SOURCE_CACHE_LOCK = threading.RLock()
+_BIBLICAL_PLACES_CACHE: dict[
+    Path,
+    tuple[tuple[int, int, int, int, int], tuple[dict[str, Any], ...]],
+] = {}
+_BIBLICAL_PLACES_CACHE_LOCK = threading.RLock()
 OPENBIBLE_PLACES_PATH = Path(__file__).resolve().parent / "data" / "openbible_places.json"
 BROAD_PERIOD_LABEL = "Broad / uncertain period"
 CANONICAL_PERIOD_LABELS = (
@@ -183,6 +188,19 @@ def _schema_file_stamp(path: Path) -> tuple[int, int, int, int, int] | None:
     except (FileNotFoundError, OSError):
         return None
     return (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+
+
+def study_database_signature(
+    path: str | Path | None = None,
+) -> tuple[Path, tuple[int, int, int, int, int] | None]:
+    """Return the resolved study database path and its change signature."""
+
+    db_path = (
+        Path(path).expanduser().resolve(strict=False)
+        if path is not None
+        else Path(DEFAULT_DB_PATH).expanduser().resolve(strict=False)
+    )
+    return db_path, _schema_file_stamp(db_path)
 
 
 def _study_database_schema_is_current(path: Path) -> bool:
@@ -343,19 +361,51 @@ def record_study_action(
     )
 
 
+def _clone_biblical_place(place: dict[str, Any]) -> dict[str, Any]:
+    clone = dict(place)
+    clone["aliases"] = list(place.get("aliases") or [])
+    clone["periods"] = list(place.get("periods") or [])
+    return clone
+
+
 def list_biblical_places(
     period: str | None = None,
     path: str | Path = DEFAULT_DB_PATH,
 ) -> list[dict[str, Any]]:
-    return _maps_repo.list_biblical_places(
-        period=period,
-        path=path,
-        ensure_schema=_ensure_schema,
-        attach_source=_attach_source,
-        period_filter_matches=_period_filter_matches,
-        periods_from_value=_periods_from_value,
-        biblical_place_periods=_BIBLICAL_PLACE_PERIODS,
-    )
+    database_path, stamp = study_database_signature(path)
+    cached_places: tuple[dict[str, Any], ...] | None = None
+    if stamp is not None:
+        with _BIBLICAL_PLACES_CACHE_LOCK:
+            entry = _BIBLICAL_PLACES_CACHE.get(database_path)
+            if entry is not None and entry[0] == stamp:
+                cached_places = entry[1]
+    if cached_places is None:
+        places = _maps_repo.list_biblical_places(
+            period=None,
+            path=path,
+            ensure_schema=_ensure_schema,
+            attach_source=_attach_source,
+            period_filter_matches=_period_filter_matches,
+            periods_from_value=_periods_from_value,
+            biblical_place_periods=_BIBLICAL_PLACE_PERIODS,
+        )
+        cached_places = tuple(places)
+        post_stamp = _schema_file_stamp(database_path)
+        if post_stamp is not None:
+            with _BIBLICAL_PLACES_CACHE_LOCK:
+                _BIBLICAL_PLACES_CACHE[database_path] = (post_stamp, cached_places)
+                if len(_BIBLICAL_PLACES_CACHE) > 8:
+                    oldest = next(
+                        (key for key in _BIBLICAL_PLACES_CACHE if key != database_path),
+                        None,
+                    )
+                    if oldest is not None:
+                        _BIBLICAL_PLACES_CACHE.pop(oldest, None)
+    return [
+        _clone_biblical_place(place)
+        for place in cached_places
+        if _period_filter_matches(place["periods"], period)
+    ]
 
 
 def get_biblical_place(place_id: str, path: str | Path = DEFAULT_DB_PATH) -> dict[str, Any]:
@@ -383,15 +433,19 @@ def list_place_references(
 def list_map_routes(
     period: str | None = None,
     path: str | Path = DEFAULT_DB_PATH,
+    *,
+    include_sources: bool = True,
 ) -> list[dict[str, Any]]:
     return _maps_repo.list_map_routes(
         period=period,
         path=path,
         ensure_schema=_ensure_schema,
         attach_source=_attach_source,
+        attach_sources=_attach_sources,
         list_route_references=lambda route_id, db_path: list_route_references(route_id, path=db_path),
         period_filter_matches=_period_filter_matches,
         periods_from_value=_periods_from_value,
+        include_sources=include_sources,
     )
 
 
@@ -401,6 +455,62 @@ def list_route_references(
 ) -> list[dict[str, Any]]:
     return _maps_repo.list_route_references(
         route_id,
+        path=path,
+        ensure_schema=_ensure_schema,
+    )
+
+
+def list_place_references_for_passage(
+    book: str,
+    chapter: int,
+    verse_start: int,
+    verse_end: int,
+    path: str | Path = DEFAULT_DB_PATH,
+) -> list[dict[str, Any]]:
+    return _maps_repo.list_place_references_for_passage(
+        book,
+        chapter,
+        verse_start,
+        verse_end,
+        path=path,
+        ensure_schema=_ensure_schema,
+    )
+
+
+def list_place_references_for_ids(
+    place_ids: list[str] | tuple[str, ...] | set[str],
+    path: str | Path = DEFAULT_DB_PATH,
+) -> dict[str, list[dict[str, Any]]]:
+    return _maps_repo.list_place_references_for_ids(
+        place_ids,
+        path=path,
+        ensure_schema=_ensure_schema,
+    )
+
+
+def list_route_references_for_passage(
+    book: str,
+    chapter: int,
+    verse_start: int,
+    verse_end: int,
+    path: str | Path = DEFAULT_DB_PATH,
+) -> list[dict[str, Any]]:
+    return _maps_repo.list_route_references_for_passage(
+        book,
+        chapter,
+        verse_start,
+        verse_end,
+        path=path,
+        ensure_schema=_ensure_schema,
+    )
+
+
+def list_route_references_for_ids(
+    route_ids: list[str] | tuple[str, ...] | set[str],
+    path: str | Path = DEFAULT_DB_PATH,
+) -> dict[str, list[dict[str, Any]]]:
+    return _maps_repo.list_route_references_for_ids(
+        route_ids,
         path=path,
         ensure_schema=_ensure_schema,
     )
@@ -475,17 +585,21 @@ def list_historical_layers(
 def list_political_context_layers(
     period: str | None = None,
     path: str | Path = DEFAULT_DB_PATH,
+    *,
+    include_sources: bool = True,
 ) -> list[dict[str, Any]]:
     return _maps_repo.list_political_context_layers(
         period=period,
         path=path,
         ensure_schema=_ensure_schema,
         attach_source=_attach_source,
+        attach_sources=_attach_sources,
         list_political_context_references=lambda layer_id, db_path: list_political_context_references(
             layer_id, path=db_path
         ),
         period_filter_matches=_period_filter_matches,
         periods_from_value=_periods_from_value,
+        include_sources=include_sources,
     )
 
 
@@ -565,18 +679,21 @@ def list_archaeology_sites(
     path: str | Path = DEFAULT_DB_PATH,
     *,
     include_details: bool = True,
+    include_sources: bool = True,
 ) -> list[dict[str, Any]]:
     return _archaeology_repo.list_archaeology_sites(
         period=period,
         path=path,
         ensure_schema=_ensure_schema,
         attach_source=_attach_source,
+        attach_sources=_attach_sources,
         list_archaeology_items=lambda site_id, current_period, db_path: list_archaeology_items(
             site_id, period=current_period, path=db_path
         ),
         period_filter_matches=_period_filter_matches,
         periods_from_value=_periods_from_value,
         include_details=include_details,
+        include_sources=include_sources,
     )
 
 
@@ -586,6 +703,7 @@ def get_archaeology_site(site_id: str, path: str | Path = DEFAULT_DB_PATH) -> di
         path=path,
         ensure_schema=_ensure_schema,
         attach_source=_attach_source,
+        attach_sources=_attach_sources,
         list_archaeology_items=lambda current_site_id, current_period, db_path: list_archaeology_items(
             current_site_id, period=current_period, path=db_path
         ),
@@ -599,6 +717,8 @@ def list_archaeology_items(
     path: str | Path = DEFAULT_DB_PATH,
     *,
     include_media: bool = True,
+    include_sources: bool = True,
+    scripture_reference: tuple[str, int, int, int] | None = None,
 ) -> list[dict[str, Any]]:
     return _archaeology_repo.list_archaeology_items(
         site_id,
@@ -606,12 +726,15 @@ def list_archaeology_items(
         path=path,
         ensure_schema=_ensure_schema,
         attach_source=_attach_source,
+        attach_sources=_attach_sources,
         list_archaeology_scripture_links=lambda item_id, db_path: list_archaeology_scripture_links(
             item_id, path=db_path
         ),
         period_filter_matches=_period_filter_matches,
         periods_from_value=_periods_from_value,
         include_media=include_media,
+        include_sources=include_sources,
+        scripture_reference=scripture_reference,
     )
 
 
@@ -626,11 +749,36 @@ def get_archaeology_item(
         path=path,
         ensure_schema=_ensure_schema,
         attach_source=_attach_source,
+        attach_sources=_attach_sources,
         list_archaeology_scripture_links=lambda current_item_id, db_path: list_archaeology_scripture_links(
             current_item_id, path=db_path
         ),
         periods_from_value=_periods_from_value,
         include_media=include_media,
+    )
+
+
+def get_archaeology_items_by_ids(
+    item_ids: list[str],
+    path: str | Path = DEFAULT_DB_PATH,
+    *,
+    include_media: bool = True,
+) -> dict[str, dict[str, Any]]:
+    return _archaeology_repo.list_archaeology_items_by_ids(
+        item_ids,
+        path=path,
+        ensure_schema=_ensure_schema,
+        attach_source=_attach_source,
+        attach_sources=_attach_sources,
+        periods_from_value=_periods_from_value,
+        include_media=include_media,
+    )
+
+
+def count_archaeology_items(path: str | Path = DEFAULT_DB_PATH) -> int:
+    return _archaeology_repo.count_archaeology_items(
+        path=path,
+        ensure_schema=_ensure_schema,
     )
 
 
@@ -680,6 +828,19 @@ def list_archaeology_ckl_links(
     return _archaeology_repo.list_archaeology_ckl_links(
         item_id,
         ckl_object_id=ckl_object_id,
+        path=path,
+        ensure_schema=_ensure_schema,
+    )
+
+
+def list_archaeology_ckl_links_for_items(
+    item_ids: list[str],
+    path: str | Path = DEFAULT_DB_PATH,
+) -> dict[str, list[dict[str, str]]]:
+    """Batch-load explicit archaeology-to-CKL links grouped by item id."""
+
+    return _archaeology_repo.list_archaeology_ckl_links_for_items(
+        item_ids,
         path=path,
         ensure_schema=_ensure_schema,
     )
@@ -754,6 +915,50 @@ def get_source(source_id: str, path: str | Path = DEFAULT_DB_PATH) -> dict[str, 
         if current is not None and current[0] == stamp:
             current[1][source_id] = copy.deepcopy(source)
     return source
+
+
+def _get_sources_by_ids(
+    source_ids: Any,
+    path: str | Path = DEFAULT_DB_PATH,
+) -> dict[str, dict[str, Any] | None]:
+    ids = sorted({str(source_id).strip() for source_id in source_ids if str(source_id).strip()})
+    if not ids:
+        return {}
+    database_path = Path(path).expanduser().resolve(strict=False)
+    stamp = _schema_file_stamp(database_path)
+    loaded: dict[str, dict[str, Any] | None] = {}
+    missing: list[str] = []
+    with _SOURCE_CACHE_LOCK:
+        entry = _SOURCE_CACHE.get(database_path)
+        if entry is None or entry[0] != stamp:
+            cache: dict[str, dict[str, Any] | None] = {}
+            _SOURCE_CACHE[database_path] = (stamp, cache)
+            if len(_SOURCE_CACHE) > 8:
+                oldest = next((key for key in _SOURCE_CACHE if key != database_path), None)
+                if oldest is not None:
+                    _SOURCE_CACHE.pop(oldest, None)
+        else:
+            cache = entry[1]
+        for source_id in ids:
+            if source_id in cache:
+                loaded[source_id] = cache[source_id]
+            else:
+                missing.append(source_id)
+    if missing:
+        fetched = _sources_repo.get_sources_batch(
+            missing,
+            path=path,
+            ensure_schema=_ensure_schema,
+        )
+        with _SOURCE_CACHE_LOCK:
+            current = _SOURCE_CACHE.get(database_path)
+            if current is not None and current[0] == stamp:
+                for source_id in missing:
+                    source = fetched.get(source_id)
+                    current[1][source_id] = copy.deepcopy(source) if source is not None else None
+        for source_id in missing:
+            loaded[source_id] = fetched.get(source_id)
+    return loaded
 
 
 def list_saved_map_studies(book: str | None = None, chapter: int | str | None = None, path: str | Path = DEFAULT_DB_PATH) -> list[dict[str, Any]]:
@@ -913,13 +1118,20 @@ def _unique_preserve_order(values: list[str]) -> list[str]:
 
 
 def _ensure_schema(connection: sqlite3.Connection) -> None:
-    database_row = connection.execute("PRAGMA database_list").fetchone()
-    database_path = str(database_row[2]) if database_row else ""
+    database_path = getattr(connection, "_bhf_database_path", None)
+    if not database_path:
+        database_row = connection.execute("PRAGMA database_list").fetchone()
+        database_path = str(database_row[2]) if database_row else ""
+    else:
+        database_path = str(database_path)
     database_file = Path(database_path) if database_path else None
     stamp = _schema_file_stamp(database_file) if database_file is not None else None
     if stamp is not None:
+        if getattr(connection, "_bhf_schema_ready_stamp", None) == stamp:
+            return
         with _SCHEMA_READY_LOCK:
             if _SCHEMA_READY.get(database_file) == stamp:
+                connection._bhf_schema_ready_stamp = stamp
                 return
     if int(connection.execute("PRAGMA query_only").fetchone()[0]) == 1:
         require_current_study_database(database_path)
@@ -1179,6 +1391,7 @@ def _ensure_schema(connection: sqlite3.Connection) -> None:
         if post_stamp is not None:
             with _SCHEMA_READY_LOCK:
                 _SCHEMA_READY[database_file] = post_stamp
+            connection._bhf_schema_ready_stamp = post_stamp
 
 
 def _apply_v1_schema(connection: sqlite3.Connection) -> None:
@@ -2368,30 +2581,43 @@ def _default_map_passage_reference(
     suffix = str(start_verse) if start_verse == end_verse else f"{start_verse}-{end_verse}"
     return f"{reference}:{suffix}"
 def _attach_source(record: dict[str, Any], path: str | Path = DEFAULT_DB_PATH) -> dict[str, Any]:
-    source_id = str(record.get("source_id") or "").strip()
-    source = None
-    if source_id:
-        try:
-            source = get_source(source_id, path=path)
-        except StudyDataError:
-            source = None
-    if source is None:
+    return _attach_sources([record], path)[0]
+
+
+def _attach_sources(
+    records: list[dict[str, Any]],
+    path: str | Path = DEFAULT_DB_PATH,
+) -> list[dict[str, Any]]:
+    """Attach source metadata to many records using one batched lookup."""
+
+    fallback_ids: list[str] = []
+    needed: set[str] = set()
+    for record in records:
+        source_id = str(record.get("source_id") or "").strip()
         fallback_id = _source_identifier(
             str(record.get("source_name") or "").strip(),
             str(record.get("source_url") or "").strip(),
             str(record.get("license") or "").strip(),
             str(record.get("source_type") or "").strip(),
         )
-        if fallback_id and fallback_id != source_id:
-            try:
-                source = get_source(fallback_id, path=path)
+        fallback_ids.append(fallback_id)
+        if source_id:
+            needed.add(source_id)
+        if fallback_id:
+            needed.add(fallback_id)
+    loaded = _get_sources_by_ids(needed, path=path) if needed else {}
+    for record, fallback_id in zip(records, fallback_ids):
+        source_id = str(record.get("source_id") or "").strip()
+        source = loaded.get(source_id) if source_id else None
+        if source is None and fallback_id and fallback_id != source_id:
+            source = loaded.get(fallback_id)
+            if source is not None:
                 source_id = fallback_id
-            except StudyDataError:
-                source = None
-    record["source_id"] = source_id
-    record["source"] = source
-    record["source_summary"] = _source_summary_text(record, source)
-    return record
+        attached_source = copy.deepcopy(source) if source is not None else None
+        record["source_id"] = source_id
+        record["source"] = attached_source
+        record["source_summary"] = _source_summary_text(record, attached_source)
+    return records
 
 
 def _source_summary_text(record: dict[str, Any], source: dict[str, Any] | None) -> str:

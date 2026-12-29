@@ -13,10 +13,105 @@ from ...archaeology import validate_media_record
 
 EnsureSchema = Callable[[Any], None]
 AttachSource = Callable[[dict[str, Any], str | Path], dict[str, Any]]
+AttachSources = Callable[[list[dict[str, Any]], str | Path], list[dict[str, Any]]]
 PeriodFilter = Callable[[list[str], str | None], bool]
 PeriodsFromValue = Callable[[Any, Any], list[str]]
-ItemLoader = Callable[[str | None, str | None, str | Path], list[dict[str, Any]]]
+ItemLoader = Callable[..., list[dict[str, Any]]]
 LinkLoader = Callable[[str | None, str | Path], list[dict[str, Any]]]
+_BATCH_SIZE = 400
+
+
+def _chunks(values: list[Any], size: int = _BATCH_SIZE):
+    for start in range(0, len(values), size):
+        yield values[start:start + size]
+
+
+def _attach_records(
+    records: list[dict[str, Any]],
+    path: str | Path,
+    attach_source: AttachSource,
+    attach_sources: AttachSources | None,
+) -> list[dict[str, Any]]:
+    if not records:
+        return records
+    if attach_sources is not None:
+        return attach_sources(records, path)
+    return [attach_source(record, path) for record in records]
+
+
+def _scripture_links_by_item(
+    connection: Any,
+    item_ids: list[str],
+    scripture_reference: tuple[str, int, int, int] | None = None,
+) -> dict[str, list[dict[str, Any]]]:
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for chunk in _chunks(item_ids):
+        placeholders = ",".join("?" for _ in chunk)
+        parameters: list[Any] = list(chunk)
+        reference_filter = ""
+        if scripture_reference is not None:
+            book, chapter, verse_start, verse_end = scripture_reference
+            reference_filter = (
+                " AND book = ? AND chapter = ? AND verse_start <= ? AND verse_end >= ?"
+            )
+            parameters.extend([str(book).strip(), int(chapter), int(verse_end), int(verse_start)])
+        rows = connection.execute(
+            f"""
+            SELECT * FROM archaeology_scripture_links
+            WHERE item_id IN ({placeholders}){reference_filter}
+            ORDER BY item_id, book, chapter, verse_start, verse_end
+            """,
+            parameters,
+        ).fetchall()
+        for row in rows:
+            grouped.setdefault(str(row["item_id"]), []).append(
+                archaeology_scripture_link_from_row(row)
+            )
+    return grouped
+
+
+def _item_media_by_item(
+    connection: Any,
+    item_ids: list[str],
+) -> dict[str, list[dict[str, Any]]]:
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for chunk in _chunks(item_ids):
+        placeholders = ",".join("?" for _ in chunk)
+        rows = connection.execute(
+            f"""
+            SELECT * FROM archaeology_media
+            WHERE archaeology_item_id IN ({placeholders})
+            ORDER BY archaeology_item_id, title, id
+            """,
+            chunk,
+        ).fetchall()
+        for row in rows:
+            grouped.setdefault(str(row["archaeology_item_id"]), []).append(
+                archaeology_media_from_row(row)
+            )
+    return grouped
+
+
+def _site_media_by_site(
+    connection: Any,
+    site_ids: list[str],
+) -> dict[str, list[dict[str, Any]]]:
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for chunk in _chunks(site_ids):
+        placeholders = ",".join("?" for _ in chunk)
+        rows = connection.execute(
+            f"""
+            SELECT * FROM archaeology_media
+            WHERE archaeology_site_id IN ({placeholders})
+            ORDER BY archaeology_site_id, title, id
+            """,
+            chunk,
+        ).fetchall()
+        for row in rows:
+            grouped.setdefault(str(row["archaeology_site_id"]), []).append(
+                archaeology_media_from_row(row)
+            )
+    return grouped
 
 
 def list_archaeology_sites(
@@ -29,6 +124,8 @@ def list_archaeology_sites(
     period_filter_matches: PeriodFilter,
     periods_from_value: PeriodsFromValue,
     include_details: bool = True,
+    include_sources: bool = True,
+    attach_sources: AttachSources | None = None,
 ) -> list[dict[str, Any]]:
     with connect(path) as connection:
         ensure_schema(connection)
@@ -39,17 +136,22 @@ def list_archaeology_sites(
             ORDER BY confidence_rank DESC, name
             """
         ).fetchall()
+        site_ids = [str(row["id"]) for row in rows]
+        site_media = _site_media_by_site(connection, site_ids) if include_details and site_ids else {}
     sites = [
-        attach_source(
-            archaeology_site_from_row(row, periods_from_value=periods_from_value),
-            path,
-        )
+        archaeology_site_from_row(row, periods_from_value=periods_from_value)
         for row in rows
     ]
+    if include_sources:
+        sites = _attach_records(sites, path, attach_source, attach_sources)
     if include_details:
+        all_items = list_archaeology_items(None, period, path) if sites else []
+        items_by_site: dict[str, list[dict[str, Any]]] = {}
+        for item in all_items:
+            items_by_site.setdefault(str(item.get("site_id") or ""), []).append(item)
         for site in sites:
-            site["archaeology_items"] = list_archaeology_items(site["id"], period, path)
-            site["media"] = list_archaeology_media(site_id=site["id"], path=path, ensure_schema=ensure_schema)
+            site["archaeology_items"] = items_by_site.get(site["id"], [])
+            site["media"] = site_media.get(site["id"], [])
             site["scripture_links"] = [
                 link
                 for item in site["archaeology_items"]
@@ -67,6 +169,7 @@ def get_archaeology_site(
     attach_source: AttachSource,
     list_archaeology_items: ItemLoader,
     periods_from_value: PeriodsFromValue,
+    attach_sources: AttachSources | None = None,
 ) -> dict[str, Any]:
     with connect(path) as connection:
         ensure_schema(connection)
@@ -76,10 +179,12 @@ def get_archaeology_site(
         ).fetchone()
     if row is None:
         raise StudyDataError("archaeology site not found")
-    site = attach_source(
-        archaeology_site_from_row(row, periods_from_value=periods_from_value),
+    site = _attach_records(
+        [archaeology_site_from_row(row, periods_from_value=periods_from_value)],
         path,
-    )
+        attach_source,
+        attach_sources,
+    )[0]
     site["archaeology_items"] = list_archaeology_items(site_id, None, path)
     site["media"] = list_archaeology_media(site_id=site_id, path=path, ensure_schema=ensure_schema)
     site["scripture_links"] = [
@@ -102,6 +207,9 @@ def list_archaeology_items(
     period_filter_matches: PeriodFilter,
     periods_from_value: PeriodsFromValue,
     include_media: bool = True,
+    include_sources: bool = True,
+    attach_sources: AttachSources | None = None,
+    scripture_reference: tuple[str, int, int, int] | None = None,
 ) -> list[dict[str, Any]]:
     with connect(path) as connection:
         ensure_schema(connection)
@@ -118,17 +226,21 @@ def list_archaeology_items(
                 """,
                 (site_id,),
             ).fetchall()
+        if not rows:
+            return []
+        item_ids = [str(row["id"]) for row in rows]
+        links_by_item = _scripture_links_by_item(connection, item_ids, scripture_reference)
+        media_by_item = _item_media_by_item(connection, item_ids) if include_media else {}
     items = [
-        attach_source(
-            archaeology_item_from_row(row, periods_from_value=periods_from_value),
-            path,
-        )
+        archaeology_item_from_row(row, periods_from_value=periods_from_value)
         for row in rows
     ]
+    if include_sources:
+        items = _attach_records(items, path, attach_source, attach_sources)
     for item in items:
-        item["scripture_links"] = list_archaeology_scripture_links(item["id"], path)
+        item["scripture_links"] = links_by_item.get(item["id"], [])
         if include_media:
-            item["media"] = list_archaeology_media(item_id=item["id"], path=path, ensure_schema=ensure_schema)
+            item["media"] = media_by_item.get(item["id"], [])
         item["reference_count"] = len(item["scripture_links"])
     return [item for item in items if period_filter_matches(item["periods"], period)]
 
@@ -142,6 +254,7 @@ def get_archaeology_item(
     list_archaeology_scripture_links: LinkLoader,
     periods_from_value: PeriodsFromValue,
     include_media: bool = True,
+    attach_sources: AttachSources | None = None,
 ) -> dict[str, Any]:
     with connect(path) as connection:
         ensure_schema(connection)
@@ -151,15 +264,63 @@ def get_archaeology_item(
         ).fetchone()
     if row is None:
         raise StudyDataError("archaeology item not found")
-    item = attach_source(
-        archaeology_item_from_row(row, periods_from_value=periods_from_value),
+    item = _attach_records(
+        [archaeology_item_from_row(row, periods_from_value=periods_from_value)],
         path,
-    )
+        attach_source,
+        attach_sources,
+    )[0]
     item["scripture_links"] = list_archaeology_scripture_links(item_id, path)
     if include_media:
         item["media"] = list_archaeology_media(item_id=item_id, path=path, ensure_schema=ensure_schema)
     item["reference_count"] = len(item["scripture_links"])
     return item
+
+
+def list_archaeology_items_by_ids(
+    item_ids: list[str],
+    path: str | Path = DEFAULT_DB_PATH,
+    *,
+    ensure_schema: EnsureSchema,
+    attach_source: AttachSource,
+    periods_from_value: PeriodsFromValue,
+    include_media: bool = True,
+    attach_sources: AttachSources | None = None,
+) -> dict[str, dict[str, Any]]:
+    """Batch-load archaeology items with their links, media, and source metadata."""
+
+    unique_ids = list(dict.fromkeys(str(item_id) for item_id in item_ids if str(item_id)))
+    if not unique_ids:
+        return {}
+    rows: list[Any] = []
+    with connect(path) as connection:
+        ensure_schema(connection)
+        for chunk in _chunks(unique_ids):
+            placeholders = ",".join("?" for _ in chunk)
+            rows.extend(
+                connection.execute(
+                    f"SELECT * FROM archaeology_items WHERE id IN ({placeholders})",
+                    chunk,
+                ).fetchall()
+            )
+        found_ids = [str(row["id"]) for row in rows]
+        links_by_item = _scripture_links_by_item(connection, found_ids)
+        media_by_item = _item_media_by_item(connection, found_ids) if include_media else {}
+    items = [
+        archaeology_item_from_row(row, periods_from_value=periods_from_value)
+        for row in rows
+    ]
+    items = _attach_records(items, path, attach_source, attach_sources)
+    result: dict[str, dict[str, Any]] = {}
+    for item in items:
+        item["scripture_links"] = links_by_item.get(item["id"], [])
+        if include_media:
+            item["media"] = media_by_item.get(item["id"], [])
+        item["reference_count"] = len(item["scripture_links"])
+        result[item["id"]] = item
+    if any(item_id not in result for item_id in unique_ids):
+        raise StudyDataError("archaeology item not found")
+    return result
 
 
 def list_archaeology_scripture_links(
@@ -184,6 +345,17 @@ def list_archaeology_scripture_links(
                 (item_id,),
             ).fetchall()
     return [archaeology_scripture_link_from_row(row) for row in rows]
+
+
+def count_archaeology_items(
+    path: str | Path = DEFAULT_DB_PATH,
+    *,
+    ensure_schema: EnsureSchema,
+) -> int:
+    with connect(path) as connection:
+        ensure_schema(connection)
+        row = connection.execute("SELECT COUNT(*) FROM archaeology_items").fetchone()
+    return int(row[0]) if row else 0
 
 
 def list_archaeology_passage_summaries(
@@ -280,6 +452,41 @@ def list_archaeology_ckl_links(
         }
         for row in rows
     ]
+
+
+def list_archaeology_ckl_links_for_items(
+    item_ids: list[str],
+    path: str | Path = DEFAULT_DB_PATH,
+    *,
+    ensure_schema: EnsureSchema,
+) -> dict[str, list[dict[str, str]]]:
+    """Batch-load archaeology-to-CKL relationships grouped by item id."""
+
+    unique_ids = list(dict.fromkeys(str(item_id) for item_id in item_ids if str(item_id)))
+    grouped: dict[str, list[dict[str, str]]] = {}
+    if not unique_ids:
+        return grouped
+    with connect(path) as connection:
+        ensure_schema(connection)
+        for chunk in _chunks(unique_ids):
+            placeholders = ",".join("?" for _ in chunk)
+            rows = connection.execute(
+                f"""SELECT archaeology_item_id, ckl_object_id, relationship, notes
+                    FROM archaeology_ckl_links
+                    WHERE archaeology_item_id IN ({placeholders})
+                    ORDER BY archaeology_item_id, ckl_object_id, relationship""",
+                chunk,
+            ).fetchall()
+            for row in rows:
+                grouped.setdefault(str(row["archaeology_item_id"]), []).append(
+                    {
+                        "archaeology_item_id": str(row["archaeology_item_id"]),
+                        "ckl_object_id": str(row["ckl_object_id"]),
+                        "relationship": str(row["relationship"]),
+                        "notes": str(row["notes"]),
+                    }
+                )
+    return grouped
 
 
 def list_archaeology_media(

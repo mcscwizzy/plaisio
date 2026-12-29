@@ -54,6 +54,66 @@ def get_source(
     return source
 
 
+def get_sources_batch(
+    source_ids: list[str] | tuple[str, ...] | set[str],
+    path: str | Path = DEFAULT_DB_PATH,
+    *,
+    ensure_schema: EnsureSchema,
+) -> dict[str, dict[str, Any]]:
+    """Load many source records and their references with fixed query count."""
+
+    ids = sorted({str(source_id).strip() for source_id in source_ids if str(source_id).strip()})
+    if not ids:
+        return {}
+    sources: dict[str, dict[str, Any]] = {}
+    references: dict[str, list[dict[str, Any]]] = {}
+    union_selects = "\n                UNION ALL\n                ".join(
+        f"SELECT {position} AS table_order, '{item_type}' AS item_type, "
+        f"source_id, id, name FROM {table} "
+        f"WHERE source_id IN (__PLACEHOLDERS__)"
+        for position, (table, item_type) in enumerate(_SOURCE_REFERENCE_TABLES)
+    )
+    # Seven tables share one UNION query, so bound parameters stay well below
+    # SQLite's limit with chunks of 100 source ids.
+    with connect(path) as connection:
+        ensure_schema(connection)
+        for start in range(0, len(ids), 100):
+            chunk = ids[start:start + 100]
+            placeholders = ",".join("?" for _ in chunk)
+            rows = connection.execute(
+                f"SELECT * FROM sources WHERE id IN ({placeholders})",
+                chunk,
+            ).fetchall()
+            for row in rows:
+                source_id = str(row["id"])
+                sources[source_id] = source_from_row(row)
+                references.setdefault(source_id, [])
+            if not rows:
+                continue
+            reference_sql = union_selects.replace("__PLACEHOLDERS__", placeholders)
+            reference_rows = connection.execute(
+                reference_sql
+                + "\n                ORDER BY table_order, source_id, name",
+                chunk * len(_SOURCE_REFERENCE_TABLES),
+            ).fetchall()
+            for row in reference_rows:
+                source_id = str(row["source_id"])
+                if source_id not in references:
+                    continue
+                references[source_id].append(
+                    {
+                        "item_type": str(row["item_type"]),
+                        "id": row["id"],
+                        "name": row["name"],
+                    }
+                )
+    for source_id, source in sources.items():
+        source_references = references.get(source_id, [])
+        source["reference_count"] = len(source_references)
+        source["references"] = source_references
+    return sources
+
+
 def _source_references_from_connection(connection: Any, source_id: str) -> list[dict[str, Any]]:
     references: list[dict[str, Any]] = []
     for table, item_type in _SOURCE_REFERENCE_TABLES:

@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from functools import wraps
 from pathlib import Path
+import threading
 from typing import Any
 
 from bhf_agent.bible import BibleError, resolve_passage
+from bhf_agent.db.connection import study_connection_scope
 from bhf_agent.study_db import (
     BROAD_PERIOD_LABEL,
     CANONICAL_PERIOD_LABELS,
@@ -21,7 +24,10 @@ from bhf_agent.study_db import (
     list_political_context_layers,
     list_political_context_references,
     list_place_references,
+    list_place_references_for_ids,
+    list_place_references_for_passage,
     list_route_references,
+    list_route_references_for_passage,
     list_saved_map_studies,
 )
 from .cold_start_diagnostics import diagnostic_stage
@@ -37,6 +43,8 @@ from .services.map_matching import (
     term_in_text as _term_in_text,
     unique_terms as _unique_terms,
 )
+from bhf_agent.study_db import study_database_signature
+from .services.map_matching import _STOPWORD_TERMS as _MATCH_STOPWORDS
 from .services.map_serializers import (
     archaeology_site_to_markers as _archaeology_site_to_markers,
     historical_layer_to_item as _historical_layer_to_item,
@@ -46,6 +54,87 @@ from .services.map_serializers import (
     related_passages_for_place as _related_passages_for_place,
     route_to_item as _route_to_item,
 )
+
+_DEFAULT_PLACE_TO_MARKER = _place_to_marker
+_DEFAULT_ROUTE_TO_ITEM = _route_to_item
+_DEFAULT_LIST_BIBLICAL_PLACES = list_biblical_places
+_PLACE_MATCH_INDEX: dict[
+    Path,
+    tuple[tuple[Any, ...], tuple[Any, ...], dict[str, tuple[tuple[str, str], ...]], int],
+] = {}
+_PLACE_MATCH_INDEX_LOCK = threading.RLock()
+
+
+def _places_signature(places: list[dict[str, Any]]) -> tuple[Any, ...]:
+    if not places:
+        return (0, "", "")
+    return (len(places), str(places[0].get("id") or ""), str(places[-1].get("id") or ""))
+
+
+def _place_match_index(
+    places: list[dict[str, Any]],
+    path: str | Path | None,
+) -> tuple[dict[str, tuple[tuple[str, str], ...]], int] | None:
+    """Return bounded cached normalized place terms keyed by database signature."""
+
+    if path is None or list_biblical_places is not _DEFAULT_LIST_BIBLICAL_PLACES:
+        return None
+    database_path, stamp = study_database_signature(path)
+    if stamp is None:
+        return None
+    signature = _places_signature(places)
+    with _PLACE_MATCH_INDEX_LOCK:
+        entry = _PLACE_MATCH_INDEX.get(database_path)
+        if entry is not None and entry[0] == stamp and entry[1] == signature:
+            return entry[2], entry[3]
+    prepared: dict[str, tuple[tuple[str, str], ...]] = {}
+    max_words = 0
+    for place in places:
+        candidates: list[tuple[str, str]] = []
+        for term in (place.get("name"), *place.get("aliases", [])):
+            if not isinstance(term, str):
+                continue
+            normalized = _normalize_for_match(term)
+            if not normalized or normalized in _MATCH_STOPWORDS:
+                continue
+            candidates.append((term, normalized))
+            word_count = normalized.count(" ") + 1
+            if word_count > max_words:
+                max_words = word_count
+        prepared[str(place.get("id") or "")] = tuple(candidates)
+    with _PLACE_MATCH_INDEX_LOCK:
+        _PLACE_MATCH_INDEX[database_path] = (stamp, signature, prepared, max_words)
+        if len(_PLACE_MATCH_INDEX) > 8:
+            oldest = next(
+                (key for key in _PLACE_MATCH_INDEX if key != database_path),
+                None,
+            )
+            if oldest is not None:
+                _PLACE_MATCH_INDEX.pop(oldest, None)
+    return prepared, max_words
+
+
+def _bounded_phrases(normalized_text: str, max_words: int) -> set[str]:
+    tokens = normalized_text.split()
+    if not tokens or max_words <= 0:
+        return set()
+    phrases: set[str] = set()
+    token_count = len(tokens)
+    limit = min(max_words, token_count)
+    for start in range(token_count):
+        end_limit = min(token_count, start + limit)
+        for end in range(start + 1, end_limit + 1):
+            phrases.add(" ".join(tokens[start:end]))
+    return phrases
+
+
+def _scoped(function):
+    @wraps(function)
+    def wrapper(*args, **kwargs):
+        with study_connection_scope():
+            return function(*args, **kwargs)
+
+    return wrapper
 
 
 _MAP_SEARCH_KIND_ALIASES = {
@@ -279,6 +368,7 @@ def _search_catalog_items(
     return hits
 
 
+@_scoped
 def get_map_catalog(
     period: str | None = None,
     path: str | Path | None = None,
@@ -315,6 +405,7 @@ def get_map_catalog(
     return catalog
 
 
+@_scoped
 def search_map_catalog(
     query: str,
     *,
@@ -441,6 +532,7 @@ def search_map_catalog(
     }
 
 
+@_scoped
 def get_map_routes(
     period: str | None = None,
     path: str | Path | None = None,
@@ -449,10 +541,12 @@ def get_map_routes(
     return [_route_to_item(route, list_route_references, path=path) for route in routes]
 
 
+@_scoped
 def get_biblical_place_markers(
     period: str | None = None,
     path: str | Path | None = None,
     include_related_passages: bool = False,
+    include_references: bool = True,
 ) -> list[dict[str, Any]]:
     """Return places from the local SQLite data store in map-marker shape."""
 
@@ -462,11 +556,12 @@ def get_biblical_place_markers(
             if path
             else list_biblical_places(period=period)
         )
-    with diagnostic_stage("maps_place_reference_batch_lookup"):
-        references = list_place_references(path=path) if path else list_place_references()
     references_by_place: dict[str, list[dict[str, Any]]] = {}
-    for reference in references:
-        references_by_place.setdefault(str(reference["place_id"]), []).append(reference)
+    if include_references:
+        with diagnostic_stage("maps_place_reference_batch_lookup"):
+            references = list_place_references(path=path) if path else list_place_references()
+        for reference in references:
+            references_by_place.setdefault(str(reference["place_id"]), []).append(reference)
 
     with diagnostic_stage("maps_marker_serialization"):
         return [
@@ -477,12 +572,15 @@ def get_biblical_place_markers(
                 period=period,
                 path=path,
                 include_related_passages=include_related_passages,
-                references=references_by_place.get(str(place["id"]), []),
+                references=references_by_place.get(str(place["id"]), [])
+                if include_references
+                else [],
             )
             for place in places
         ]
 
 
+@_scoped
 def get_related_passages_for_place(
     place_id: str,
     period: str | None = None,
@@ -504,6 +602,7 @@ def get_related_passages_for_place(
         )
 
 
+@_scoped
 def resolve_places_for_passage(
     *,
     book: str | None = None,
@@ -538,12 +637,23 @@ def resolve_places_for_passage(
             if passage_matcher is not None and passage_matcher.matches_source(text_source)
             else PassageTextMatcher(text_source)
         )
-        for place in places:
-            candidate_terms = [place["name"], *place.get("aliases", [])]
-            matches = [term for term in candidate_terms if matcher.contains(term)]
-            if matches:
-                matched_places.append(place)
-                matched_terms[place["id"]] = _unique_terms(matches)
+        match_index = _place_match_index(places, path)
+        if match_index is not None and type(matcher) is PassageTextMatcher:
+            prepared, max_words = match_index
+            phrases = _bounded_phrases(matcher.normalized_text, max_words)
+            for place in places:
+                candidates = prepared.get(str(place.get("id") or ""), ())
+                matches = [term for term, normalized in candidates if normalized in phrases]
+                if matches:
+                    matched_places.append(place)
+                    matched_terms[place["id"]] = _unique_terms(matches)
+        else:
+            for place in places:
+                candidate_terms = [place["name"], *place.get("aliases", [])]
+                matches = [term for term in candidate_terms if matcher.contains(term)]
+                if matches:
+                    matched_places.append(place)
+                    matched_terms[place["id"]] = _unique_terms(matches)
 
     if include_reference_matches and book is not None and chapter is not None:
         with diagnostic_stage("scripture_reference_lookup"):
@@ -554,6 +664,7 @@ def resolve_places_for_passage(
                 verse_start=verse_start,
                 verse_end=verse_end,
                 list_place_references=list_place_references,
+                list_place_references_for_passage=list_place_references_for_passage,
                 path=path,
             )
         matched_places, matched_terms = _merge_reference_matches(
@@ -571,20 +682,33 @@ def resolve_places_for_passage(
                 verse_start=verse_start,
                 verse_end=verse_end,
                 list_place_references=list_place_references,
+                list_place_references_for_passage=list_place_references_for_passage,
                 path=path,
             )
 
     with diagnostic_stage("map_marker_serialization"):
-        markers = [
-            _place_to_marker(
-                place,
-                list_place_references,
-                _related_passages_for_place,
+        references_by_place: dict[str, list[dict[str, Any]]] | None = None
+        if matched_places and _place_to_marker is _DEFAULT_PLACE_TO_MARKER:
+            references_by_place = list_place_references_for_ids(
+                [str(place["id"]) for place in matched_places],
                 path=path,
-                include_related_passages=include_related_passages,
             )
-            for place in matched_places
-        ]
+        markers = []
+        for place in matched_places:
+            options: dict[str, Any] = {
+                "path": path,
+                "include_related_passages": include_related_passages,
+            }
+            if references_by_place is not None:
+                options["references"] = references_by_place.get(str(place["id"]), [])
+            markers.append(
+                _place_to_marker(
+                    place,
+                    list_place_references,
+                    _related_passages_for_place,
+                    **options,
+                )
+            )
     return {
         "reference": _format_reference(book, chapter, verse_start, verse_end),
         "passage_text": text_source,
@@ -596,6 +720,7 @@ def resolve_places_for_passage(
     }
 
 
+@_scoped
 def get_map_routes_for_passage(
     *,
     book: str | None = None,
@@ -645,6 +770,7 @@ def get_map_routes_for_passage(
                 verse_start=verse_start,
                 verse_end=verse_end,
                 list_route_references=list_route_references,
+                list_route_references_for_passage=list_route_references_for_passage,
                 path=path,
             )
         matched_routes, matched_terms = _merge_reference_matches(
@@ -662,6 +788,7 @@ def get_map_routes_for_passage(
                 verse_start=verse_start,
                 verse_end=verse_end,
                 list_route_references=list_route_references,
+                list_route_references_for_passage=list_route_references_for_passage,
                 path=path,
             )
 
@@ -678,6 +805,7 @@ def get_map_routes_for_passage(
     }
 
 
+@_scoped
 def get_historical_layers(
     period: str | None = None,
     path: str | Path | None = None,
@@ -686,6 +814,7 @@ def get_historical_layers(
     return [_historical_layer_to_item(layer) for layer in layers]
 
 
+@_scoped
 def get_political_context_layers(
     period: str | None = None,
     path: str | Path | None = None,
@@ -701,6 +830,7 @@ def get_political_context_layers(
     ]
 
 
+@_scoped
 def resolve_political_context_for_passage(
     *,
     book: str | None = None,
@@ -765,6 +895,7 @@ def resolve_political_context_for_passage(
     }
 
 
+@_scoped
 def get_archaeology_markers(
     period: str | None = None,
     path: str | Path | None = None,
@@ -776,6 +907,7 @@ def get_archaeology_markers(
     return markers
 
 
+@_scoped
 def get_manuscript_markers(
     period: str | None = None,
     path: str | Path | None = None,
@@ -784,6 +916,7 @@ def get_manuscript_markers(
     return [_manuscript_item_to_marker(item, list_manuscript_scripture_links, path=path) for item in items]
 
 
+@_scoped
 def resolve_manuscripts_for_passage(
     *,
     book: str | None = None,
@@ -846,6 +979,7 @@ def resolve_manuscripts_for_passage(
     }
 
 
+@_scoped
 def resolve_archaeology_for_passage(
     *,
     book: str | None = None,
