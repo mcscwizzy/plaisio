@@ -62,9 +62,9 @@
 }
 
 .companion-back {
-  width: 38px;
-  min-width: 38px;
-  min-height: 38px;
+  width: 44px;
+  min-width: 44px;
+  min-height: 44px;
   padding: 0;
   border-radius: 999px;
 }
@@ -88,14 +88,32 @@
   gap: 7px;
 }
 
+.companion-header-actions button:focus-visible,
+.companion-back:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .companion-icon-button {
   display: grid;
-  width: 40px;
-  min-width: 40px;
-  min-height: 40px;
+  width: 44px;
+  min-width: 44px;
+  min-height: 44px;
   padding: 0;
   border-radius: 999px;
   place-items: center;
+}
+
+.companion-minimize-button {
+  display: inline-flex;
+  width: auto;
+  min-width: 44px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 750;
+  letter-spacing: 0;
+  line-height: 1;
 }
 
 .companion-collapse-button {
@@ -114,6 +132,33 @@ body.companion-sheet-full {
   .study-panel,
   body[data-app-section] .study-panel {
     display: block;
+  }
+
+  .study-panel[data-companion-state="minimized"],
+  body[data-app-section] .study-panel[data-companion-state="minimized"] {
+    display: none;
+  }
+
+  body.companion-minimized .reader-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  body.companion-minimized .reader-column {
+    width: min(100%, 960px);
+    margin: 0 auto;
+  }
+
+  body.companion-minimized .reader-toolbar {
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    max-width: min(100%, 960px);
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border);
+    border-radius: 0 0 12px 12px;
+    background: var(--app-bg);
+    box-shadow: 0 10px 24px rgb(12 24 18 / 10%);
   }
 
   .study-panel[data-companion-state="full"],
@@ -2707,6 +2752,14 @@ body.companion-sheet-full {
 }
 
 @media (max-width: 900px) {
+  .companion-minimize-button {
+    display: none;
+  }
+
+  .reader-controls [data-companion-restore-control] {
+    display: none !important;
+  }
+
   .reader-page {
     width: min(100% - 24px, 1440px);
     padding-bottom: calc(22px + var(--app-dock-height) + env(safe-area-inset-bottom));

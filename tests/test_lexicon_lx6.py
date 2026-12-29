@@ -732,7 +732,7 @@ def test_lx6_offline_pack_is_opt_in_and_service_worker_never_caches_it():
     assert 'cache: "no-store"' in sw
     assert "lexicon-offline.js?v=20261227lx6" in sw
     assert "lexicon-offline-pack.js?v=20261227lx6" in sw
-    assert 'const CACHE_VERSION = "v88"' in sw
+    assert 'const CACHE_VERSION = "v89"' in sw
     assert "lexicon-offline-pack.js" in template
     # Script order: offline DB and engine load before the pack manager, and the
     # manager loads before workspace initialization.

@@ -34,15 +34,15 @@ def test_lx7_static_assets_load_order_privacy_and_service_worker_cache():
 
     assert "static_asset('/lexicon-interlinear.js') }}?v=20261227lx7" in template
     assert template.index("static_asset('/lexicon-alignment.js') }}?v=") < template.index("static_asset('/lexicon-interlinear.js') }}?v=20261227lx7")
-    assert template.index("static_asset('/lexicon-interlinear.js') }}?v=20261227lx7") < template.index("static_asset('/htmx-lite.js') }}?v=20261227lx7")
-    assert "static_asset('/style.css') }}?v=20261227lx7" in template
-    assert "static_asset('/style.css') }}?v=20261227lx7" in offline_template
-    assert "static_asset('/htmx-lite.js') }}?v=20261227lx7" in template
+    assert template.index("static_asset('/lexicon-interlinear.js') }}?v=20261227lx7") < template.index("static_asset('/htmx-lite.js') }}?v=20261228reader1")
+    assert "static_asset('/style.css') }}?v=20261228reader1" in template
+    assert "static_asset('/style.css') }}?v=20261228reader1" in offline_template
+    assert "static_asset('/htmx-lite.js') }}?v=20261228reader1" in template
     assert '@import url("./styles/lexicon.css?v=20261227lx7");' in style
-    assert "const CACHE_VERSION = \"v88\";" in sw
+    assert "const CACHE_VERSION = \"v89\";" in sw
     assert '"/static/lexicon-interlinear.js?v=20261227lx7"' in sw
     assert '"/static/lexicon-interlinear.js"' in sw
-    assert '"/static/htmx-lite.js?v=20261227lx7"' in sw
+    assert '"/static/htmx-lite.js?v=20261228reader1"' in sw
     assert '"/static/styles/lexicon.css?v=20261227lx7"' in sw
     assert "lexicon-pack.json.gz" not in sw
     assert "lexicon-pack.manifest.json" not in sw
