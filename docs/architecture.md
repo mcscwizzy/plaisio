@@ -43,7 +43,14 @@ runtime; the application does not edit them.
 - **Maps and archaeology:** reviewed records, rights-aware media metadata,
   routes, places, timelines, historical layers, and passage cross-links.
 - **Lexicon:** packaged compressed lexical database and deterministic word
-  lookup, with build/import tools and recorded licenses and revisions.
+  lookup, with build/import tools and recorded licenses and revisions. The
+  Lexicon/Word Study workspace includes search, concordance, verse tokens,
+  morphology, expanded LX5 source depth, client-side translation alignment,
+  and an optional explicitly installed offline lexicon pack (8,832,836 bytes
+  gzip; deterministic, integrity-checked, IndexedDB-stored). Online requests
+  keep the server database; offline requests can use the installed pack with
+  no network requests. See [Lexicon architecture](lexicon-architecture.md) and
+  the [LX6 report](lexicon-v1-lx6-report.md).
 - **Tyndale Open Study Notes:** a separate attributed dataset with schema,
   importer, indexed repository, service, API, and reader pane. It is not the
   retired generated BHF Commentary product.
@@ -87,6 +94,18 @@ Tyndale source archive by pinned SHA-256 before creating its image. Vercel runs
 the CKL build hook and bundles CKL resources plus the Tyndale database when the
 build hook creates it. `.bhf-data` is local writable state and is excluded from
 deployment bundles and Docker contexts.
+
+The Lexicon runtime materializes the compressed `lexicon.sqlite.gz` into
+writable storage (`/tmp/bhf-data` on Vercel). The expanded LX6 database is
+381,272,064 bytes, leaving over 100 MB of headroom under the documented 500 MB
+`/tmp` budget when the optional pack is counted conservatively. The offline
+lexicon pack is a static client asset; pack generation is a build/CLI step and
+no extra expanded database copy is created in the Vercel runtime. The
+deployment source bundle is about 132 MiB with the 8.42 MiB pack included,
+well below the 500 MB function bundle limit documented for LX2. Stale runtime
+databases are removed before extracting a replacement, orphan temp files are
+cleaned, and concurrent initialization is serialized. See the
+[LX6 deployment measurements](lexicon-v1-lx6-report.md).
 
 See [local development](local-development.md), [Docker](docker.md), and
 [Narrative Explorer](narrative-explorer/README.md) for operational details.

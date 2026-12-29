@@ -40,6 +40,8 @@ try:
     from selenium.webdriver.support import expected_conditions as EC
     from selenium.webdriver.support.ui import Select, WebDriverWait
 
+    from tests.gui.waits import wait_for_visible_reader_control as _wait_for_visible_reader_control
+
     HAS_SELENIUM = True
 except ImportError:  # pragma: no cover - optional local dependency
     webdriver = None
@@ -47,6 +49,7 @@ except ImportError:  # pragma: no cover - optional local dependency
     By = None
     EC = None
     WebDriverWait = None
+    _wait_for_visible_reader_control = None
     HAS_SELENIUM = False
 
 
@@ -129,25 +132,6 @@ def _wait_for_clickable_target(driver, selector: str, timeout: float = 30.0) -> 
         if (panel?.getAnimations?.().some(animation => animation.playState === 'running')) return false;
         element.scrollIntoView({block: 'center', inline: 'nearest'});
         const rect = element.getBoundingClientRect();
-        const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
-        return Boolean(hit && (hit === element || element.contains(hit)));
-        """,
-        selector,
-    ))
-
-
-def _wait_for_visible_reader_control(driver, selector: str, timeout: float = 20.0) -> None:
-    wait = WebDriverWait(driver, timeout)
-    wait.until(lambda browser: browser.execute_script(
-        """
-        const element = document.querySelector(arguments[0]);
-        if (!element || !element.isConnected) return false;
-        if (document.body.classList.contains('reader-mobile-chrome-hidden')) return false;
-        const toolbar = document.querySelector('[data-reader-toolbar]');
-        if (toolbar?.getAnimations?.().some(animation => animation.playState === 'running')) return false;
-        const rect = element.getBoundingClientRect();
-        if (rect.width <= 0 || rect.height <= 0) return false;
-        if (rect.top < 0 || rect.bottom > window.innerHeight) return false;
         const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
         return Boolean(hit && (hit === element || element.contains(hit)));
         """,
@@ -486,79 +470,106 @@ class WebUiSeleniumTests(unittest.TestCase):
 
     def test_reader_translation_request_completes_during_study_pack_generation(self):
         self.open_home()
-        self.driver.execute_script("""
-            window.__studyPackState = {started: true, completed: false, status: null, packId: null};
-            window.__studyPackPromise = fetch('/api/offline/packs/study', {
-              headers: {Accept: 'application/json', 'X-BHF-Refresh': 'true'}
-            }).then(async (response) => {
-              const body = await response.json();
-              window.__studyPackState = {
-                started: true,
-                completed: true,
-                status: response.status,
-                packId: body.pack_id || null,
-              };
-              return body;
-            }, (error) => {
-              window.__studyPackState = {
-                started: true,
-                completed: true,
-                status: 0,
-                error: String(error),
-              };
-            });
-            window.__bibleDuringPackState = {completed: false, status: null, verseCount: 0};
-            window.__bibleDuringPackPromise = fetch('/api/bible/John/1?translation=asv', {
-              headers: {Accept: 'application/json'}
-            }).then(async (response) => {
-              const body = await response.json();
-              window.__bibleDuringPackState = {
-                completed: true,
-                status: response.status,
-                verseCount: Array.isArray(body.verses) ? body.verses.length : 0,
-              };
-              return body;
-            }, (error) => {
-              window.__bibleDuringPackState = {
-                completed: true,
-                status: 0,
-                verseCount: 0,
-                error: String(error),
-              };
-            });
-        """)
-        WebDriverWait(self.driver, 10).until(
-            lambda driver: driver.execute_script(
-                "return window.__bibleDuringPackState?.completed === true"
+        pack_started = threading.Event()
+        release_pack = threading.Event()
+        original_build_pack = web_app_module.build_offline_pack
+
+        def gated_build_pack(*args, **kwargs):
+            pack_started.set()
+            if not release_pack.wait(timeout=60):
+                raise AssertionError("Timed out waiting to release study pack generation")
+            return original_build_pack(*args, **kwargs)
+
+        with patch.object(
+            web_app_module,
+            "build_offline_pack",
+            new=gated_build_pack,
+        ):
+            try:
+                self.driver.execute_script("""
+                    window.__studyPackState = {started: true, completed: false, status: null, packId: null};
+                    window.__studyPackPromise = fetch('/api/offline/packs/study', {
+                      headers: {Accept: 'application/json', 'X-BHF-Refresh': 'true'}
+                    }).then(async (response) => {
+                      const body = await response.json();
+                      window.__studyPackState = {
+                        started: true,
+                        completed: true,
+                        status: response.status,
+                        packId: body.pack_id || null,
+                      };
+                      return body;
+                    }, (error) => {
+                      window.__studyPackState = {
+                        started: true,
+                        completed: true,
+                        status: 0,
+                        error: String(error),
+                      };
+                    });
+                """)
+                self.assertTrue(
+                    pack_started.wait(timeout=10),
+                    "Study pack generation did not start",
+                )
+
+                self.driver.execute_script("""
+                    window.__bibleDuringPackState = {completed: false, status: null, verseCount: 0};
+                    window.__bibleDuringPackPromise = fetch('/api/bible/John/1?translation=asv', {
+                      headers: {Accept: 'application/json'}
+                    }).then(async (response) => {
+                      const body = await response.json();
+                      window.__bibleDuringPackState = {
+                        completed: true,
+                        status: response.status,
+                        verseCount: Array.isArray(body.verses) ? body.verses.length : 0,
+                      };
+                      return body;
+                    }, (error) => {
+                      window.__bibleDuringPackState = {
+                        completed: true,
+                        status: 0,
+                        verseCount: 0,
+                        error: String(error),
+                      };
+                    });
+                """)
+                WebDriverWait(self.driver, 10).until(
+                    lambda driver: driver.execute_script(
+                        "return window.__bibleDuringPackState?.completed === true"
+                    )
+                )
+                state = self.driver.execute_script("""
+                    return {
+                      pack: window.__studyPackState,
+                      bible: window.__bibleDuringPackState,
+                    };
+                """)
+                self.assertTrue(state["pack"]["started"])
+                self.assertFalse(state["pack"]["completed"])
+                self.assertEqual(state["bible"]["status"], 200)
+                self.assertEqual(state["bible"]["verseCount"], 51)
+
+                Select(self.driver.find_element(By.CSS_SELECTOR, '[data-reader-translation]')).select_by_value("asv")
+                WebDriverWait(self.driver, 20).until(
+                    lambda driver: driver.execute_script("""
+                      const state = window.BHFStudySelection?.getState?.() || {};
+                      const heading = document.querySelector('#chapter-reader h3')?.textContent?.trim() || '';
+                      const reader = document.querySelector('#chapter-reader')?.textContent || '';
+                      return state.translation === 'asv' && heading === 'John 1' && /ASV/i.test(reader);
+                    """)
+                )
+                still_running = self.driver.execute_script("return window.__studyPackState")
+                self.assertFalse(still_running["completed"])
+            finally:
+                release_pack.set()
+
+            WebDriverWait(self.driver, 90).until(
+                lambda driver: driver.execute_script("return window.__studyPackState?.completed === true")
             )
-        )
-        state = self.driver.execute_script("""
-            return {
-              pack: window.__studyPackState,
-              bible: window.__bibleDuringPackState,
-            };
-        """)
-        self.assertTrue(state["pack"]["started"])
-        self.assertFalse(state["pack"]["completed"])
-        self.assertEqual(state["bible"]["status"], 200)
-        self.assertEqual(state["bible"]["verseCount"], 51)
-
-        Select(self.driver.find_element(By.CSS_SELECTOR, '[data-reader-translation]')).select_by_value("asv")
-        WebDriverWait(self.driver, 20).until(
-            lambda driver: driver.execute_script("""
-              const state = window.BHFStudySelection?.getState?.() || {};
-              const heading = document.querySelector('#chapter-reader h3')?.textContent?.trim() || '';
-              const reader = document.querySelector('#chapter-reader')?.textContent || '';
-              return state.translation === 'asv' && heading === 'John 1' && /ASV/i.test(reader);
-            """)
-        )
-
-        WebDriverWait(self.driver, 90).until(
-            lambda driver: driver.execute_script("return window.__studyPackState?.completed === true")
-        )
-        pack_state = self.driver.execute_script("return window.__studyPackState")
-        self.assertEqual(pack_state["status"], 200)
-        self.assertEqual(pack_state["packId"], "study")
+            pack_state = self.driver.execute_script("return window.__studyPackState")
+            self.assertEqual(pack_state["status"], 200)
+            self.assertEqual(pack_state["packId"], "study")
 
     def test_mobile_workspace_drawer_opens_at_the_top(self):
         self.open_mobile_workspace("notes")

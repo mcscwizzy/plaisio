@@ -1,3 +1,5 @@
+import gzip
+import shutil
 import sqlite3
 import tempfile
 import unittest
@@ -245,23 +247,30 @@ class BiblicalLexicalEngineTests(unittest.TestCase):
             self.assertEqual(diagnostics["greek_entries"], 1)
 
     def test_generated_runtime_database_has_expected_corpus_shape_when_present(self):
-        database = DEFAULT_OUTPUT
-        if not database.is_file():
-            self.skipTest("generated runtime lexicon database is not present")
+        archive = Path(f"{DEFAULT_OUTPUT}.gz")
+        if not archive.is_file():
+            self.skipTest("packaged runtime lexicon database archive is not present")
+        with tempfile.TemporaryDirectory() as temporary:
+            database = Path(temporary) / "lexicon.sqlite"
+            with gzip.open(archive, "rb") as source, database.open("wb") as destination:
+                shutil.copyfileobj(source, destination)
 
-        report = validate_database(database, strict=True)
-        service = LexicalLookupService(database)
-        try:
-            diagnostics = service.startup_diagnostics
-        finally:
-            service.close()
+            report = validate_database(database, strict=True)
+            service = LexicalLookupService(database)
+            try:
+                diagnostics = service.startup_diagnostics
+            finally:
+                service.close()
 
-        self.assertGreaterEqual(report["entries"], 14000)
-        self.assertGreaterEqual(report["verse_words"], 400000)
-        self.assertEqual(report["unresolved_token_strongs"], 0)
-        self.assertLess(report["unresolved_lemma_only_tokens"], 5000)
-        self.assertGreaterEqual(diagnostics["hebrew_entries"], 8500)
-        self.assertGreaterEqual(diagnostics["greek_entries"], 5500)
+            self.assertGreaterEqual(report["entries"], 14000)
+            self.assertGreaterEqual(report["verse_words"], 400000)
+            self.assertEqual(report["unresolved_token_strongs"], 0)
+            self.assertLess(report["unresolved_lemma_only_tokens"], 5000)
+            self.assertGreater(report["word_forms"], 100000)
+            self.assertGreaterEqual(diagnostics["hebrew_entries"], 8000)
+            self.assertGreaterEqual(diagnostics["aramaic_entries"], 600)
+            self.assertGreaterEqual(diagnostics["greek_entries"], 5500)
+            self.assertGreaterEqual(diagnostics["word_form_count"], 100000)
 
     def test_strict_validation_accepts_resolved_imported_tokens(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -665,7 +674,7 @@ class BiblicalLexicalEngineTests(unittest.TestCase):
 
             entry = lookup_word(language="hebrew", strongs="H2617", database_path=database)
             self.assertEqual(entry["source"], "Open Scriptures Hebrew Lexicon")
-            self.assertEqual(entry["license"], "CC BY-SA")
+            self.assertEqual(entry["license"], "CC BY 4.0")
             self.assertEqual(entry["attribution"], "Open Scriptures Hebrew Bible Project")
             connection = sqlite3.connect(database)
             try:

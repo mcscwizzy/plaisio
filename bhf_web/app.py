@@ -65,6 +65,7 @@ from .routes.debug import register_debug_routes
 from .routes.maps import register_map_routes
 from .routes.archaeology import register_archaeology_routes
 from .routes.commentary import register_commentary_routes
+from .routes.lexicon import register_lexicon_routes
 from .routes.narrative_explorer import register_narrative_explorer_routes
 from .routes.naked_bible import register_naked_bible_routes
 from .routes.unified_research import register_unified_research_routes
@@ -656,6 +657,7 @@ def create_app() -> FastAPI:
     )
     register_archaeology_routes(web_app, templates=templates)
     register_commentary_routes(web_app, database_path=str(COMMENTARY_DB_PATH))
+    register_lexicon_routes(web_app)
     companion_context_service = CompanionContextService(
         study_db_path=STUDY_DB_PATH,
         commentary_db_path=COMMENTARY_DB_PATH,

@@ -16,23 +16,29 @@
   <script src="{{ static_asset('/theme-init.js') }}?v=phase6d1"></script>
   <script id="BHFRuntimeConfig" type="application/json">{{ {"config": runtime_config, "testMode": test_mode}|tojson }}</script>
   <script src="{{ static_asset('/runtime-config.js') }}?v=phase6d1"></script>
-  <link rel="stylesheet" href="{{ static_asset('/style.css') }}?v=20261225reader2">
+  <link rel="stylesheet" href="{{ static_asset('/style.css') }}?v=20261227lx7">
   <!-- Legacy cache-key references retained for clients that inspect the shell during upgrades. -->
   <!-- href="/static/style.css?v=20260906a" src="/static/htmx-lite.js?v=20260906a" -->
   {# static_asset('/style.css') }}?v=20260906a #}
   {# static_asset('/htmx-lite.js') }}?v=20260906a #}
-  <script src="{{ static_asset('/offline/db.js') }}?v=20261219brand1" defer></script>
+  <script src="{{ static_asset('/offline/db.js') }}?v=20261227lx6" defer></script>
   <script src="{{ static_asset('/study-vault.js') }}?v=20261219brand1" defer></script>
   <script src="{{ static_asset('/api/backend-routing.js') }}?v=20260822a" defer></script>
-  <script src="{{ static_asset('/api/http.js') }}?v=20260821a" defer></script>
+  <script src="{{ static_asset('/api/http.js') }}?v=20261227lx6" defer></script>
   <script src="{{ static_asset('/htmx-status.js') }}?v=20260820a" defer></script>
   <script src="{{ static_asset('/htmx-study-panels.js') }}?v=20261219personalstudy1" defer></script>
   <script src="{{ static_asset('/htmx-search.js') }}?v=20261225reader2" defer></script>
-  <script src="{{ static_asset('/reader-selection.js') }}?v=20261219passagenav1" defer></script>
+  <script src="{{ static_asset('/reader-selection.js') }}?v=20261227lx4" defer></script>
   <script src="{{ static_asset('/reader-gesture.js') }}?v=20261225reader1" defer></script>
   <script src="{{ static_asset('/reader-appearance.js') }}?v=20261225reader2" defer></script>
   <script src="{{ static_asset('/reader-navigation.js') }}?v=20261219passagenav1" defer></script>
-  <script src="{{ static_asset('/htmx-lite.js') }}?v=20261225reader2" defer></script>
+  <script src="{{ static_asset('/github-translation-import.js') }}?v=20261227translations1" defer></script>
+  <script src="{{ static_asset('/lexicon-alignment.js') }}?v=20261227lx4final1" defer></script>
+  <script src="{{ static_asset('/lexicon-interlinear.js') }}?v=20261227lx7" defer></script>
+  <script src="{{ static_asset('/lexicon-offline.js') }}?v=20261227lx6" defer></script>
+  <script src="{{ static_asset('/lexicon-offline-pack.js') }}?v=20261227lx6" defer></script>
+  <script src="{{ static_asset('/htmx-lite.js') }}?v=20261227lx7" defer></script>
+  <script src="{{ static_asset('/lexicon-workspace.js') }}?v=20261227lx6" defer></script>
   <script src="{{ static_asset('/study-recommendations.js') }}?v=20261007a" defer></script>
   <script src="{{ static_asset('/companion-context.js') }}?v=20261218discoveryfix1" defer></script>
   <script src="{{ static_asset('/companion-context-controller.js') }}?v=20261219research2" defer></script>
@@ -40,19 +46,19 @@
   <script src="{{ static_asset('/companion-history.js') }}?v=20261224safari1" defer></script>
   <script src="{{ static_asset('/companion-viewport.js') }}?v=20260811c" defer></script>
   <script src="{{ static_asset('/companion-sheet.js') }}?v=20260811c" defer></script>
-  <script src="{{ static_asset('/narrative-presentation-policy.js') }}?v=20261116ed7b" defer></script>
+  <script src="{{ static_asset('/narrative-presentation-policy.js') }}?v=20261225researchcat1" defer></script>
   {% if runtime_config.narrativeExplorerEnabled %}
-    <script src="{{ static_asset('/narrative-explorer.js') }}?v=20261224safari1" defer></script>
+    <script src="{{ static_asset('/narrative-explorer.js') }}?v=20261225researchcat1" defer></script>
   {% endif %}
   <script src="{{ static_asset('/unified-research-library.js') }}?v=20261224phase6f1" defer></script>
   <script src="{{ static_asset('/research-trail-reader.js') }}?v=20261224safari1" defer></script>
-  <script src="{{ static_asset('/resource-router.js') }}?v=20261224safari1" defer></script>
+  <script src="{{ static_asset('/resource-router.js') }}?v=20261227lx6" defer></script>
   <script src="{{ static_asset('/companion-discoveries.js') }}?v=20261224phase6f1" defer></script>
   <script src="{{ static_asset('/companion-locations.js') }}?v=20261026a" defer></script>
   <script src="{{ static_asset('/companion-places-locations.js') }}?v=20261221nav1" defer></script>
-  <script src="{{ static_asset('/study-companion.js') }}?v=20261224phase6f1" defer></script>
+  <script src="{{ static_asset('/study-companion.js') }}?v=20261227lx4" defer></script>
   <script src="{{ static_asset('/commentary.js') }}?v=20261030a" defer></script>
-  <script src="{{ static_asset('/pwa.js') }}?v=20260806a" defer></script>
+  <script src="{{ static_asset('/pwa.js') }}?v=20261227lx6" defer></script>
   {% if not test_mode %}
     <link rel="stylesheet" href="{{ static_asset('/vendor/leaflet/leaflet.css') }}">
     <script src="{{ static_asset('/vendor/leaflet/leaflet.js') }}" defer></script>
@@ -197,6 +203,9 @@
             <button type="button" data-passage-action="explore">
               <span aria-hidden="true">✦</span><span>Explore</span>
             </button>
+            <button type="button" data-passage-action="word_study" data-testid="passage-word-study-button" aria-label="Open Word Study for the selected passage">
+              <span aria-hidden="true">Aa</span><span>Word Study</span>
+            </button>
             <button type="button" data-passage-action="note" data-testid="add-note-button">
               <span aria-hidden="true">＋</span><span>Note</span>
             </button>
@@ -270,6 +279,7 @@
                 <button type="button" class="secondary" data-companion-action="note">Note</button>
                 <button type="button" class="secondary" data-companion-action="highlight">Highlight</button>
                 <button type="button" class="secondary" data-companion-action="save" data-save-state="not-saved" disabled aria-disabled="true" aria-busy="false" aria-label="Save Passage unavailable; select a verse or passage">Save Passage</button>
+                <button type="button" class="secondary" data-companion-resource="word_study" data-companion-resource-label="Word Study" data-testid="companion-word-study-button">Word Study</button>
                 <button type="button" class="secondary" data-companion-resource="translation_comparison" data-companion-resource-label="Compare Translations">Compare Translations</button>
               </div>
             </section>
@@ -395,8 +405,86 @@
             </section>
 
             <section class="workspace-pane" id="workspace-pane-lexicon" role="tabpanel" aria-labelledby="workspace-tab-lexicon" data-workspace-pane="lexicon" hidden>
-              <section id="lexicon-panel" class="answer-panel lexicon-panel" aria-live="polite" data-testid="lexicon-output">
-                <p class="empty">Use Word Study on a verse word to open its lexicon meanings here.</p>
+              <section id="lexicon-panel" class="answer-panel lexicon-panel" data-testid="lexicon-output" data-lexicon-panel>
+                <section class="lexicon-study-output" data-lexicon-study-output aria-live="polite" hidden></section>
+                <div class="lexicon-workspace-root" data-lexicon-workspace-root>
+                  <header class="lexicon-workspace-header">
+                    <p class="lexicon-kicker">Original languages</p>
+                    <h2 id="lexicon-workspace-title" data-lexicon-workspace-heading tabindex="-1">Lexicon</h2>
+                    <p class="lexicon-intro">Search Hebrew, Aramaic, and Greek entries, then open a dictionary entry or biblical concordance.</p>
+                  </header>
+                  <form class="lexicon-search-form" data-lexicon-search-form role="search" aria-label="Search the lexicon">
+                    <label class="lexicon-field lexicon-query-field" for="lexicon-search-input">
+                      <span>Search Strong's, lemma, transliteration, or word form</span>
+                      <input id="lexicon-search-input" type="search" name="q" data-testid="lexicon-search-input" data-lexicon-search-input autocomplete="off" spellcheck="false" placeholder="e.g. H2617, חֶסֶד, hesed, λόγος, logos" aria-describedby="lexicon-search-hint">
+                    </label>
+                    <label class="lexicon-field lexicon-language-field">
+                      <span>Language</span>
+                      <select name="language" data-testid="lexicon-language-filter" data-lexicon-language-filter aria-label="Language filter">
+                        <option value="all" selected>All languages</option>
+                        <option value="hebrew">Hebrew</option>
+                        <option value="aramaic">Aramaic</option>
+                        <option value="greek">Greek</option>
+                      </select>
+                    </label>
+                    <div class="lexicon-search-actions">
+                      <button type="submit" data-testid="lexicon-search-button">Search</button>
+                      <button type="button" class="secondary" data-lexicon-search-clear data-testid="lexicon-search-clear">Clear</button>
+                    </div>
+                    <p id="lexicon-search-hint" class="visually-hidden">Search by Strong's number such as H2617 or G3056, lemma, transliteration such as hesed or logos, or an attested word form.</p>
+                  </form>
+                  <p class="lexicon-status" data-lexicon-status role="status" aria-live="polite"></p>
+                  <div class="lexicon-error" data-lexicon-error role="alert" hidden></div>
+                  <section class="lexicon-results-region" data-lexicon-results-region hidden aria-labelledby="lexicon-results-heading">
+                    <div class="lexicon-section-heading">
+                      <h3 id="lexicon-results-heading" data-lexicon-results-heading tabindex="-1">Search results</h3>
+                      <p class="lexicon-results-summary" data-lexicon-results-summary></p>
+                    </div>
+                    <div class="lexicon-results" data-lexicon-results></div>
+                    <nav class="lexicon-pagination" data-lexicon-results-pagination aria-label="Search result pages" hidden>
+                      <button type="button" class="secondary" data-lexicon-results-prev>Previous</button>
+                      <span class="lexicon-page-status" data-lexicon-results-page-status aria-live="polite"></span>
+                      <button type="button" class="secondary" data-lexicon-results-next>Next</button>
+                    </nav>
+                  </section>
+                  <section class="lexicon-entry-region" data-lexicon-entry-region hidden aria-labelledby="lexicon-entry-heading">
+                    <div class="lexicon-section-heading">
+                      <button type="button" class="secondary lexicon-back-button" data-lexicon-back-to-results>Back to results</button>
+                      <h3 id="lexicon-entry-heading" data-lexicon-entry-heading tabindex="-1">Dictionary entry</h3>
+                    </div>
+                    <div class="lexicon-entry-detail" data-lexicon-entry-detail></div>
+                  </section>
+                  <section class="lexicon-concordance-region" data-lexicon-concordance-region hidden aria-labelledby="lexicon-concordance-heading">
+                    <div class="lexicon-section-heading">
+                      <button type="button" class="secondary lexicon-back-button" data-lexicon-back-to-entry>Back to entry</button>
+                      <h3 id="lexicon-concordance-heading" data-lexicon-concordance-heading tabindex="-1">Concordance</h3>
+                      <p class="lexicon-concordance-summary" data-lexicon-concordance-summary></p>
+                    </div>
+                    <div class="lexicon-concordance-filters">
+                      <label class="lexicon-field">
+                        <span>Testament</span>
+                        <select data-lexicon-concordance-testament data-testid="lexicon-concordance-testament" aria-label="Filter concordance by testament">
+                          <option value="all" selected>All testaments</option>
+                          <option value="old">Old Testament</option>
+                          <option value="new">New Testament</option>
+                        </select>
+                      </label>
+                      <label class="lexicon-field">
+                        <span>Book</span>
+                        <select data-lexicon-concordance-book data-testid="lexicon-concordance-book" aria-label="Filter concordance by Bible book">
+                          <option value="" selected>All books</option>
+                        </select>
+                      </label>
+                    </div>
+                    <div class="lexicon-navigation-notice" data-lexicon-navigation-notice role="status" aria-live="polite" hidden></div>
+                    <ol class="lexicon-occurrence-list" data-lexicon-concordance-list></ol>
+                    <nav class="lexicon-pagination" data-lexicon-concordance-pagination aria-label="Concordance pages" hidden>
+                      <button type="button" class="secondary" data-lexicon-concordance-prev>Previous</button>
+                      <span class="lexicon-page-status" data-lexicon-concordance-page-status aria-live="polite"></span>
+                      <button type="button" class="secondary" data-lexicon-concordance-next>Next</button>
+                    </nav>
+                  </section>
+                </div>
               </section>
             </section>
 
@@ -996,6 +1084,31 @@
             <p class="offline-sync-empty">No queued offline changes.</p>
           </div>
         </details>
+        </section>
+        <section class="reader-settings-group lexicon-offline-manager" aria-labelledby="settings-lexicon-offline-title" data-lexicon-offline-manager data-testid="lexicon-offline-manager">
+          <div class="reader-settings-group-heading">
+            <p class="eyebrow">Optional offline pack</p>
+            <h3 id="settings-lexicon-offline-title">Offline Lexicon</h3>
+            <p>Download a compact lexical dataset for offline Strong's, lemma, transliteration, concordance, Word Study, and alignment use. PLAISIO never downloads the full lexical database automatically.</p>
+          </div>
+          <dl class="lexicon-offline-facts">
+            <div><dt>Download size</dt><dd data-lexicon-offline-size data-testid="lexicon-offline-size">Checking...</dd></div>
+            <div><dt>Status</dt><dd data-lexicon-offline-status data-testid="lexicon-offline-status" role="status" aria-live="polite">Not installed</dd></div>
+            <div><dt>Dataset version</dt><dd data-lexicon-offline-version>Not installed</dd></div>
+            <div><dt>Installed version</dt><dd data-lexicon-offline-installed-version>Not installed</dd></div>
+            <div><dt>Latest version</dt><dd data-lexicon-offline-latest-version>Not checked</dd></div>
+          </dl>
+          <p class="lexicon-offline-update" data-lexicon-offline-update data-testid="lexicon-offline-update" role="status" hidden></p>
+          <div class="lexicon-offline-actions">
+            <button type="button" class="secondary" data-lexicon-offline-install data-testid="lexicon-offline-install" aria-describedby="lexicon-offline-privacy">Download offline lexicon</button>
+            <button type="button" class="secondary" data-lexicon-offline-cancel data-testid="lexicon-offline-cancel" hidden>Cancel download</button>
+            <button type="button" class="secondary" data-lexicon-offline-remove data-testid="lexicon-offline-remove" hidden>Remove offline lexicon</button>
+          </div>
+          <progress class="lexicon-offline-progress" data-lexicon-offline-progress data-testid="lexicon-offline-progress" max="100" value="0" aria-label="Offline lexicon download progress" hidden></progress>
+          <p class="lexicon-offline-progress-text" data-lexicon-offline-progress-text aria-live="polite" hidden></p>
+          <p class="lexicon-offline-error" data-lexicon-offline-error data-testid="lexicon-offline-error" role="alert" hidden></p>
+          <p id="lexicon-offline-privacy" class="lexicon-offline-note">Only public lexical data is stored for offline use. Imported Bible translations, notes, highlights, saved passages, and other personal study data remain device-local and are never uploaded or synchronized. Removing the offline lexicon deletes only the lexical pack and never deletes your personal study data.</p>
+          <p class="lexicon-offline-note">Offline scope: the pack includes the committed lexical dataset and expanded source depth. Semantic domains, curated CKL research links, and other online-only content remain unavailable offline.</p>
         </section>
         <section class="reader-settings-group" aria-labelledby="settings-about-title">
           <div class="reader-settings-group-heading">

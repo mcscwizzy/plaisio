@@ -20,14 +20,19 @@ def test_full_release_regression_triggers_and_reusable_calls() -> None:
     triggers = _triggers(workflow)
 
     assert triggers["pull_request"]["branches"] == ["master"]
-    assert "opened" in triggers["pull_request"]["types"]
-    assert "synchronize" in triggers["pull_request"]["types"]
-    assert "reopened" in triggers["pull_request"]["types"]
+    assert triggers["pull_request"]["types"] == [
+        "opened",
+        "synchronize",
+        "reopened",
+        "ready_for_review",
+        "converted_to_draft",
+    ]
     assert "labeled" not in triggers["pull_request"]["types"]
     assert "push" not in triggers
     assert "workflow_dispatch" in triggers
     assert "workflow_call" in triggers
     assert workflow["permissions"] == {"contents": "read"}
+    assert workflow["concurrency"]["cancel-in-progress"] is False
 
     text = WORKFLOW.read_text(encoding="utf-8")
     assert "full-release-regression" not in text

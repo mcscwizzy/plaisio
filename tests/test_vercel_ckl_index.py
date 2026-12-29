@@ -259,6 +259,7 @@ def test_vercel_config_runs_source_build_and_includes_ckl_and_tyndale_runtime_in
     )
     assert set(patterns) == {
         "framework/canonical_library/**",
+        "framework/lexical/**",
         "framework/commentary/data/tyndale.sqlite",
         "bhf_web/data/naked_bible_public.json",
         "bhf_web/data/naked_bible_public_beta.json",

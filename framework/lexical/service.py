@@ -6,20 +6,190 @@ import os
 import re
 import logging
 import gzip
+import json
 import shutil
 import sqlite3
 import tempfile
+import threading
 from pathlib import Path
 from typing import Any, Iterable
 
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - non-POSIX fallback
+    fcntl = None  # type: ignore[assignment]
+
 from .models import LexicalEntry
+from .provenance import DATASET_LOGICAL_SHA256_KEY
 from .repository import LexicalRepository
+from .schema import SCHEMA_VERSION
 
 
 DEFAULT_LEXICAL_DATABASE_PATH = str(Path(__file__).resolve().parent / "database" / "lexicon.sqlite")
 PACKAGED_LEXICAL_DATABASE_ARCHIVE_PATH = Path(f"{DEFAULT_LEXICAL_DATABASE_PATH}.gz")
 _STRONGS_RE = re.compile(r"\b(?P<value>[HG]\s*0*\d{1,5}[A-Za-z]?)\b", re.IGNORECASE)
 LOGGER = logging.getLogger(__name__)
+_REQUIRED_RUNTIME_TABLES = frozenset(
+    {
+        "lexical_entries",
+        "lexical_sources",
+        "word_forms",
+        "verse_words",
+        "verse_map",
+        "lexical_metadata",
+        "lexical_mapping_classifications",
+        "lexical_coverage_gaps",
+    }
+)
+_EXTRACTION_LOCK = threading.Lock()
+_VERIFIED_RUNTIME_DATABASES: set[tuple[str, int, int]] = set()
+_VERIFIED_RUNTIME_LOCK = threading.Lock()
+
+
+def _expected_dataset_logical_sha256(archive_path: Path) -> str | None:
+    """Read the packaged dataset identity from the manifest next to an archive."""
+
+    manifest_path = archive_path.with_name("lexicon.manifest.json")
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(manifest, dict):
+        return None
+    expected = str(manifest.get("logical_sha256") or "").strip()
+    return expected or None
+
+
+def _runtime_database_is_usable(
+    path: Path,
+    *,
+    expected_dataset_sha256: str | None = None,
+) -> bool:
+    """Verify an existing runtime database without trusting only its header."""
+
+    try:
+        stat = path.stat()
+        verification_key = (
+            str(path),
+            int(stat.st_mtime_ns),
+            int(stat.st_size),
+            expected_dataset_sha256 or "",
+        )
+        with _VERIFIED_RUNTIME_LOCK:
+            if verification_key in _VERIFIED_RUNTIME_DATABASES:
+                return True
+        connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        try:
+            version = int(connection.execute("PRAGMA user_version").fetchone()[0])
+            if version < SCHEMA_VERSION:
+                return False
+            tables = {
+                str(row[0])
+                for row in connection.execute(
+                    "SELECT name FROM sqlite_master WHERE type = 'table'"
+                ).fetchall()
+            }
+            if not _REQUIRED_RUNTIME_TABLES.issubset(tables):
+                return False
+            if expected_dataset_sha256:
+                row = connection.execute(
+                    "SELECT value FROM lexical_metadata WHERE key = ?",
+                    (DATASET_LOGICAL_SHA256_KEY,),
+                ).fetchone()
+                if (
+                    row is None
+                    or str(row[0] or "").strip() != expected_dataset_sha256
+                ):
+                    return False
+            integrity = str(
+                connection.execute("PRAGMA integrity_check").fetchone()[0]
+            )
+            if integrity != "ok":
+                return False
+        finally:
+            connection.close()
+        with _VERIFIED_RUNTIME_LOCK:
+            _VERIFIED_RUNTIME_DATABASES.add(verification_key)
+        return True
+    except (sqlite3.Error, OSError, TypeError, ValueError):
+        return False
+
+
+def _remove_stale_extraction_temps(runtime_dir: Path) -> None:
+    """Remove orphan temp files left by an interrupted earlier extraction."""
+
+    for candidate in runtime_dir.glob(".lexicon.*.sqlite"):
+        if not candidate.is_file():
+            continue
+        try:
+            candidate.unlink()
+        except FileNotFoundError:
+            continue
+        except OSError:
+            LOGGER.warning("Could not remove stale lexical extraction file %s", candidate)
+
+
+def _materialize_lexical_database(
+    archive_path: Path,
+    runtime_dir: Path,
+    runtime_path: Path,
+    *,
+    expected_dataset_sha256: str | None = None,
+) -> Path:
+    """Extract, verify, and atomically replace the runtime database."""
+
+    runtime_dir.mkdir(parents=True, exist_ok=True)
+    lock_path = runtime_dir / f".{runtime_path.name}.lock"
+    lock_handle = None
+    temporary_path: str | None = None
+    try:
+        if fcntl is not None:
+            lock_handle = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+            fcntl.flock(lock_handle, fcntl.LOCK_EX)
+        if _runtime_database_is_usable(
+            runtime_path,
+            expected_dataset_sha256=expected_dataset_sha256,
+        ):
+            return runtime_path
+        # Remove the stale/corrupt file first so the temporary extraction
+        # never overlaps the old and new databases in a 500 MB /tmp budget.
+        try:
+            runtime_path.unlink()
+        except FileNotFoundError:
+            pass
+        _remove_stale_extraction_temps(runtime_dir)
+        with tempfile.NamedTemporaryFile(
+            mode="wb", prefix=".lexicon.", suffix=".sqlite", dir=runtime_dir, delete=False
+        ) as temporary:
+            temporary_path = temporary.name
+            with gzip.open(archive_path, "rb") as source:
+                shutil.copyfileobj(source, temporary)
+            temporary.flush()
+            os.fsync(temporary.fileno())
+        extracted_path = Path(temporary_path)
+        if not _runtime_database_is_usable(
+            extracted_path,
+            expected_dataset_sha256=expected_dataset_sha256,
+        ):
+            raise ValueError(
+                f"Extracted lexical database failed integrity verification: {archive_path}"
+            )
+        os.replace(temporary_path, runtime_path)
+        temporary_path = None
+        return runtime_path
+    except Exception:
+        if temporary_path:
+            try:
+                Path(temporary_path).unlink()
+            except FileNotFoundError:
+                pass
+        raise
+    finally:
+        if lock_handle is not None:
+            try:
+                fcntl.flock(lock_handle, fcntl.LOCK_UN)
+            finally:
+                os.close(lock_handle)
 
 
 def bundled_lexical_database_path() -> Path:
@@ -42,30 +212,25 @@ def bundled_lexical_database_path() -> Path:
         os.environ.get("BHF_DATA_DIR")
         or ("/tmp/bhf-data" if os.environ.get("VERCEL") else ".bhf-data")
     )
-    runtime_dir.mkdir(parents=True, exist_ok=True)
     runtime_path = runtime_dir / packaged_path.name
-    if runtime_path.is_file():
+    expected_dataset_sha256 = _expected_dataset_logical_sha256(archive_path)
+    if _runtime_database_is_usable(
+        runtime_path,
+        expected_dataset_sha256=expected_dataset_sha256,
+    ):
         return runtime_path
-
-    temporary_path: str | None = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            mode="wb", prefix=".lexicon.", suffix=".sqlite", dir=runtime_dir, delete=False
-        ) as temporary:
-            temporary_path = temporary.name
-            with gzip.open(archive_path, "rb") as source:
-                shutil.copyfileobj(source, temporary)
-            temporary.flush()
-            os.fsync(temporary.fileno())
-        os.replace(temporary_path, runtime_path)
-    except Exception:
-        if temporary_path:
-            try:
-                Path(temporary_path).unlink()
-            except FileNotFoundError:
-                pass
-        raise
-    return runtime_path
+    with _EXTRACTION_LOCK:
+        if _runtime_database_is_usable(
+            runtime_path,
+            expected_dataset_sha256=expected_dataset_sha256,
+        ):
+            return runtime_path
+        return _materialize_lexical_database(
+            archive_path,
+            runtime_dir,
+            runtime_path,
+            expected_dataset_sha256=expected_dataset_sha256,
+        )
 
 
 def lexical_database_build_command(database_path: str | Path = DEFAULT_LEXICAL_DATABASE_PATH) -> str:
@@ -139,7 +304,9 @@ class LexicalLookupService:
             "lexical_database_found": self.database_path.is_file(),
             "lexical_entry_count": 0,
             "hebrew_entries": 0,
+            "aramaic_entries": 0,
             "greek_entries": 0,
+            "word_form_count": 0,
             "build_command": lexical_database_build_command(self.database_path),
         }
         if not diagnostics["lexical_database_found"]:
@@ -149,7 +316,9 @@ class LexicalLookupService:
             counts = self.repository.counts_by_language()
             diagnostics["lexical_entry_count"] = self.repository.count()
             diagnostics["hebrew_entries"] = counts.get("hebrew", 0)
+            diagnostics["aramaic_entries"] = counts.get("aramaic", 0)
             diagnostics["greek_entries"] = counts.get("greek", 0)
+            diagnostics["word_form_count"] = self.repository.count_table("word_forms")
         except (OSError, sqlite3.Error, ValueError) as exc:
             diagnostics["error"] = str(exc)
         return diagnostics
@@ -157,11 +326,12 @@ class LexicalLookupService:
     def _log_startup_diagnostics(self) -> dict[str, Any]:
         diagnostics = self.diagnostics()
         LOGGER.info(
-            "lexical database found=%s path=%s lexical entry count=%d Hebrew entries=%d Greek entries=%d",
+            "lexical database found=%s path=%s lexical entry count=%d Hebrew entries=%d Aramaic entries=%d Greek entries=%d",
             diagnostics["lexical_database_found"],
             diagnostics["path"],
             diagnostics["lexical_entry_count"],
             diagnostics["hebrew_entries"],
+            diagnostics["aramaic_entries"],
             diagnostics["greek_entries"],
         )
         if not diagnostics["lexical_database_found"]:
@@ -205,17 +375,21 @@ class LexicalLookupService:
         """Resolve only explicit original-language targets in a question."""
 
         normalized_language = str(language or "").strip().lower()
-        if normalized_language not in {"hebrew", "greek"}:
+        if normalized_language not in {"hebrew", "greek", "aramaic"}:
             normalized_language = ""
         candidates: list[LexicalEntry] = []
         seen: set[tuple[str, str, str]] = set()
         strongs_numbers = [match.group("value") for match in _STRONGS_RE.finditer(question or "")]
         for strongs_number in strongs_numbers:
-            current_language = normalized_language or (
-                "hebrew" if strongs_number.upper().startswith("H") else "greek"
-            )
-            for entry in self.lookup(language=current_language, strongs=strongs_number):
-                _append_unique(candidates, seen, entry)
+            if normalized_language:
+                languages: tuple[str, ...] = (normalized_language,)
+            elif strongs_number.upper().startswith("H"):
+                languages = ("hebrew", "aramaic")
+            else:
+                languages = ("greek",)
+            for current_language in languages:
+                for entry in self.lookup(language=current_language, strongs=strongs_number):
+                    _append_unique(candidates, seen, entry)
         if normalized_language:
             for term in terms:
                 for entry in self.lookup(

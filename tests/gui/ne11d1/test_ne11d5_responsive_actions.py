@@ -86,7 +86,7 @@ def test_overview_actions_and_narrative_entry_fit_at_supported_widths_with_explo
     saved = False
     for width, mobile in VIEWPORTS:
         _set_viewport(driver, width, mobile)
-        metrics = _measure_actions(driver, artifacts_dir, width, expected_count=4)
+        metrics = _measure_actions(driver, artifacts_dir, width, expected_count=5)
         assert metrics["rowScrollWidth"] <= metrics["rowClientWidth"], metrics
         assert metrics["overviewScrollWidth"] <= metrics["overviewClientWidth"], metrics
         assert metrics["documentScrollWidth"] <= metrics["documentClientWidth"], metrics
@@ -99,9 +99,9 @@ def test_overview_actions_and_narrative_entry_fit_at_supported_widths_with_explo
             assert button["height"] >= (44 if width <= 680 else 38), (width, button)
         save_label = "✓ Passage Saved" if saved else "☆ Save Passage"
         assert metrics["labels"] == [
-            "Note", "Highlight", save_label, "Compare Translations"
+            "Note", "Highlight", save_label, "Word Study", "Compare Translations"
         ], (width, metrics)
-        _assert_keyboard_order(driver, expected_count=4)
+        _assert_keyboard_order(driver, expected_count=5)
         narrative = _measure_narrative_card(driver)
         assert narrative["insideOverview"] and narrative["insidePanel"], (width, narrative)
         assert narrative["horizontalOverflow"] is False, (width, narrative)
@@ -134,7 +134,7 @@ def test_overview_actions_fit_at_supported_widths_with_explorer_disabled(
 
     for width, mobile in VIEWPORTS:
         _set_viewport(driver, width, mobile)
-        metrics = _measure_actions(driver, artifacts_dir, width, expected_count=4, flag="off")
+        metrics = _measure_actions(driver, artifacts_dir, width, expected_count=5, flag="off")
         assert metrics["rowScrollWidth"] <= metrics["rowClientWidth"], metrics
         assert metrics["overviewScrollWidth"] <= metrics["overviewClientWidth"], metrics
         assert metrics["documentScrollWidth"] <= metrics["documentClientWidth"], metrics
@@ -144,8 +144,8 @@ def test_overview_actions_fit_at_supported_widths_with_explorer_disabled(
             assert button["verticalTextOverflow"] is False, (width, button)
             assert button["accessibleName"], (width, button)
             assert button["height"] >= (44 if width <= 680 else 38), (width, button)
-        assert metrics["labels"] == ["Note", "Highlight", "☆ Save Passage", "Compare Translations"], (width, metrics)
-        _assert_keyboard_order(driver, expected_count=4)
+        assert metrics["labels"] == ["Note", "Highlight", "☆ Save Passage", "Word Study", "Compare Translations"], (width, metrics)
+        _assert_keyboard_order(driver, expected_count=5)
 
 
 def _set_viewport(driver, width, mobile):

@@ -301,7 +301,7 @@ def _seed_existing_pwa_state(page, base_url: str) -> None:
               headers: {'Content-Type': 'text/css'},
             }),
           );
-          const apiCache = await caches.open('bhf-api-v65');
+          const apiCache = await caches.open('bhf-api-v66');
           await apiCache.put(
             new Request(new URL('/api/translations/installed', location.origin)),
             new Response(JSON.stringify({marker: 'preserved-api-cache'}), {
@@ -373,8 +373,8 @@ def test_webkit_existing_pwa_upgrade_preserves_api_cache_and_personal_data(
             page.wait_for_function(
                 """async () => {
                   const keys = await caches.keys();
-                  return keys.includes('bhf-shell-v79')
-                    && keys.includes('bhf-static-v79')
+                  return keys.includes('bhf-shell-v88')
+                    && keys.includes('bhf-static-v88')
                     && !keys.includes('bhf-shell-v75')
                     && !keys.includes('bhf-static-v75');
                 }""",
@@ -383,13 +383,13 @@ def test_webkit_existing_pwa_upgrade_preserves_api_cache_and_personal_data(
             state = page.evaluate(
                 """async () => {
                   const keys = await caches.keys();
-                  const apiCache = await caches.open('bhf-api-v65');
+                  const apiCache = await caches.open('bhf-api-v66');
                   const preservedApi = await apiCache.match(
                     new Request(new URL('/api/translations/installed', location.origin))
                   );
-                  const staticCache = await caches.open('bhf-static-v79');
+                  const staticCache = await caches.open('bhf-static-v88');
                   const refreshedScript = await staticCache.match(
-                    new Request(new URL('/static/study-companion.js?v=20261224phase6f1', location.origin))
+                    new Request(new URL('/static/study-companion.js?v=20261227lx4', location.origin))
                   );
                   const notes = await window.BHFOfflineDB.allNotes();
                   return {
@@ -401,7 +401,7 @@ def test_webkit_existing_pwa_upgrade_preserves_api_cache_and_personal_data(
                   };
                 }"""
             )
-            assert "bhf-api-v65" in state["keys"]
+            assert "bhf-api-v66" in state["keys"]
             assert "preserved-api-cache" in state["preservedApiBody"]
             assert state["refreshedScript"] is True
             assert state["staleResourceRouter"] is False

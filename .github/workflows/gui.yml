@@ -3,6 +3,7 @@ name: GUI tests
 on:
   pull_request:
     branches: [preview]
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
   workflow_call:
     inputs:
       skip_webkit:
@@ -14,8 +15,58 @@ on:
 permissions:
   contents: read
 
+# Newer preview pull request revisions cancel obsolete runs for the same PR and
+# workflow. Unrelated PRs are isolated by the PR number in the group. Reusable
+# calls from full-release regression target master and never cancel production
+# gates.
+concurrency:
+  group: gui-tests-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'preview' }}
+
 jobs:
-  gui:
+  gui-playwright:
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.base.ref != 'preview' || !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            pyproject.toml
+            tools/requirements.txt
+            requirements-gui.txt
+
+      - name: Install Playwright Chromium test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r tools/requirements.txt
+          python -m pip install "playwright>=1.50,<2"
+
+      - name: Install Playwright Chromium
+        run: python -m playwright install --with-deps chromium
+
+      - name: Run Playwright Chromium migration tests
+        env:
+          BHF_GUI_ARTIFACTS_DIR: tests/gui/artifacts/playwright
+        run: |
+          mkdir -p tests/gui/artifacts/playwright
+          python -m pytest -q tests/playwright \
+            --junitxml=tests/gui/artifacts/playwright/junit.xml
+
+      - name: Upload Playwright Chromium artifacts
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-chromium-artifacts
+          path: tests/gui/artifacts/playwright
+          if-no-files-found: warn
+
+  gui-selenium:
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.base.ref != 'preview' || !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 110
     steps:
@@ -36,27 +87,6 @@ jobs:
         run: |
           sudo install -d --owner=1000 --group=1000 --mode=0755 .bhf
           stat -c 'GUI data mount owner=%u:%g mode=%a' .bhf
-
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.11"
-
-      - name: Install Playwright Chromium test dependencies
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install -r tools/requirements.txt
-          python -m pip install "playwright>=1.50,<2"
-
-      - name: Install Playwright Chromium
-        run: python -m playwright install --with-deps chromium
-
-      - name: Run Playwright Chromium migration tests
-        env:
-          BHF_GUI_ARTIFACTS_DIR: tests/gui/artifacts/playwright
-        run: |
-          mkdir -p tests/gui/artifacts/playwright
-          python -m pytest -q tests/playwright \
-            --junitxml=tests/gui/artifacts/playwright/junit.xml
 
       - name: Start app and Selenium services
         run: docker compose -f docker-compose.yml -f docker-compose.selenium.yml up --build --detach --wait --wait-timeout 180 bhf-web selenium-chrome
@@ -128,17 +158,113 @@ jobs:
         if: always()
         run: docker compose -f docker-compose.yml -f docker-compose.selenium.yml down -v
 
-  webkit-research:
-    name: WebKit Safari and PWA research tests
-    if: ${{ !inputs.skip_webkit }}
+  gui:
+    name: gui
+    if: always()
+    needs:
+      - gui-playwright
+      - gui-selenium
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 5
+    steps:
+      - name: Enforce full GUI regression or fail closed on draft
+        env:
+          GUI_JOB_RESULTS: ${{ toJSON(needs) }}
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          IS_DRAFT: ${{ github.event.pull_request.draft }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+
+          event_name = os.environ.get("EVENT_NAME", "")
+          base_ref = os.environ.get("BASE_REF", "")
+          is_draft = os.environ.get("IS_DRAFT", "").lower() == "true"
+          if event_name == "pull_request" and base_ref == "preview" and is_draft:
+              print(
+                  "::error::Full GUI regression is deferred for draft preview pull requests. "
+                  "Mark the pull request ready for review to run the required browser suites."
+              )
+              raise SystemExit(1)
+
+          required = ("gui-playwright", "gui-selenium")
+          results = json.loads(os.environ["GUI_JOB_RESULTS"])
+          failures = [
+              f"{name}={(results.get(name) or {}).get('result')}"
+              for name in required
+              if (results.get(name) or {}).get("result") != "success"
+          ]
+          if failures:
+              print("::error::GUI gate failed closed: " + ", ".join(failures))
+              raise SystemExit(1)
+          print("GUI gate passed: Playwright Chromium and Selenium GUI suites succeeded.")
+          PY
+
+  browser-smoke:
+    name: Browser smoke
+    if: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'preview' && github.event.pull_request.draft == true }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            pyproject.toml
+            tools/requirements.txt
+            requirements-gui.txt
+
+      - name: Install Playwright Chromium test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r tools/requirements.txt
+          python -m pip install "playwright>=1.50,<2"
+
+      - name: Install Playwright Chromium
+        run: python -m playwright install --with-deps chromium
+
+      - name: Run lightweight browser smoke suite
+        env:
+          BHF_GUI_ARTIFACTS_DIR: tests/gui/artifacts/smoke
+        run: |
+          mkdir -p tests/gui/artifacts/smoke
+          python -m pytest -q tests/playwright/test_smoke.py \
+            --junitxml=tests/gui/artifacts/smoke/junit.xml
+
+      - name: Upload browser smoke report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browser-smoke-report
+          path: tests/gui/artifacts/smoke
+          if-no-files-found: warn
+
+  webkit-research:
+    name: WebKit Safari and PWA research tests
+    if: ${{ !inputs.skip_webkit }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Fail closed on draft preview pull requests
+        if: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'preview' && github.event.pull_request.draft == true }}
+        run: |
+          echo "::error::Full WebKit regression is deferred for draft preview pull requests. Mark the pull request ready for review to run the required browser suites."
+          exit 1
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            pyproject.toml
+            tools/requirements.txt
+            requirements-gui.txt
 
       - name: Install WebKit test dependencies
         run: |

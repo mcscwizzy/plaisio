@@ -11,6 +11,7 @@ from selenium.webdriver.support.ui import Select
 
 from .pages import BibleReaderPage, HomePage, WorkspacePage
 from .viewport import set_viewport
+from .waits import wait_for_visible_reader_control
 
 
 pytestmark = [pytest.mark.gui]
@@ -367,7 +368,9 @@ def test_mobile_reading_appearance_persists_preserves_position_and_resets(driver
     )
     assert anchor
 
-    driver.find_element(By.CSS_SELECTOR, '[data-testid="reader-appearance-toggle"]').click()
+    wait_for_visible_reader_control(
+        driver, '[data-testid="reader-appearance-toggle"]'
+    ).click()
     dialog = wait.until(EC.visibility_of_element_located((By.CSS_SELECTOR, "#reader-appearance-dialog[open]")))
     assert "Reading appearance" in dialog.text
     assert "Classic Serif" in dialog.text and "Traditional Serif" in dialog.text
@@ -859,7 +862,9 @@ def test_mobile_completed_touch_releases_toolbar_lock_while_keyboard_and_dialog_
     wait.until(lambda _driver: not _driver.execute_script(
         "return document.body.classList.contains('reader-mobile-chrome-hidden');"
     ))
-    appearance_toggle = driver.find_element(By.CSS_SELECTOR, '[data-testid="reader-appearance-toggle"]')
+    appearance_toggle = wait_for_visible_reader_control(
+        driver, '[data-testid="reader-appearance-toggle"]'
+    )
     appearance_toggle.click()
     wait.until(EC.visibility_of_element_located((By.CSS_SELECTOR, "#reader-appearance-dialog[open]")))
     driver.execute_script("window.scrollTo(0, 1000);")
@@ -915,7 +920,9 @@ def test_mobile_search_tabs_and_appearance_panels_restore_focus_on_close(driver,
         "return document.activeElement?.dataset?.testid === 'reader-tabs-toggle';"
     ))
 
-    appearance_toggle = driver.find_element(By.CSS_SELECTOR, '[data-testid="reader-appearance-toggle"]')
+    appearance_toggle = wait_for_visible_reader_control(
+        driver, '[data-testid="reader-appearance-toggle"]'
+    )
     appearance_toggle.click()
     wait.until(EC.visibility_of_element_located((By.CSS_SELECTOR, "#reader-appearance-dialog[open]")))
     driver.find_element(By.CSS_SELECTOR, "#reader-appearance-dialog").send_keys(Keys.ESCAPE)
@@ -941,7 +948,9 @@ def test_mobile_reading_appearance_retains_preferences_when_local_storage_is_blo
         "try { void window.localStorage; return 'available'; } catch (error) { return error.name; }"
     ) == "SecurityError"
 
-    appearance_toggle = driver.find_element(By.CSS_SELECTOR, '[data-testid="reader-appearance-toggle"]')
+    appearance_toggle = wait_for_visible_reader_control(
+        driver, '[data-testid="reader-appearance-toggle"]'
+    )
     appearance_toggle.click()
     wait.until(EC.visibility_of_element_located((By.CSS_SELECTOR, "#reader-appearance-dialog[open]")))
     driver.execute_script(
@@ -964,7 +973,9 @@ def test_mobile_reading_appearance_retains_preferences_when_local_storage_is_blo
     driver.find_element(By.CSS_SELECTOR, '[data-testid="reader-appearance-done"]').click()
     wait.until(lambda _driver: not _driver.find_element(By.CSS_SELECTOR, "#reader-appearance-dialog").is_displayed())
 
-    appearance_toggle = driver.find_element(By.CSS_SELECTOR, '[data-testid="reader-appearance-toggle"]')
+    appearance_toggle = wait_for_visible_reader_control(
+        driver, '[data-testid="reader-appearance-toggle"]'
+    )
     appearance_toggle.click()
     wait.until(EC.visibility_of_element_located((By.CSS_SELECTOR, "#reader-appearance-dialog[open]")))
     retained = driver.execute_script(

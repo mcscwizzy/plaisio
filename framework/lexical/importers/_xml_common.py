@@ -10,11 +10,14 @@ from pathlib import Path
 from typing import Iterable, Mapping
 
 from ..models import ImportStats
+from ..provenance import hash_source_paths
 
 
 class LexicalImportError(ValueError):
     """Raised when a source XML file cannot be normalized safely."""
 
+
+_XML_LANG = "{http://www.w3.org/XML/1998/namespace}lang"
 
 _STRONGS_RE = re.compile(r"(?i)(?:^|[^a-z])([hg])?\s*0*([0-9]{1,5})([a-z]?)$")
 _ENTRY_NAMES = {
@@ -45,12 +48,14 @@ def import_xml(
     license_name: str,
     attribution: str,
     source_url: str = "",
-    revision: str = "unspecified",
+    revision: str | None = None,
+    license_url: str = "",
+    redistribution_status: str = "",
 ) -> tuple[list[dict[str, str | None]], ImportStats]:
     source_path = Path(path)
     if not source_path.is_file():
         raise FileNotFoundError(f"lexical source file not found: {source_path}")
-    if language not in {"hebrew", "greek"}:
+    if language not in {"hebrew", "greek", "aramaic"}:
         raise LexicalImportError(f"unsupported Open Scriptures language: {language}")
     if not source.strip() or not license_name.strip() or not attribution.strip():
         raise LexicalImportError("source, license, and attribution are required")
@@ -87,11 +92,18 @@ def import_xml(
         )
     # These values are intentionally returned as metadata for the database
     # builder. They are not used at runtime and XML is never parsed there.
+    now = datetime.now(timezone.utc).isoformat()
+    content_hash = hash_source_paths([source_path])
+    resolved_revision = (str(revision or "").strip() or f"local-{content_hash[:12]}")
     for record in entries:
         record["source_url"] = source_url.strip()
-        record["revision"] = revision.strip() or "unspecified"
+        record["revision"] = resolved_revision
         record["source_file"] = str(source_path)
-        record["created_at"] = datetime.now(timezone.utc).isoformat()
+        record["license_url"] = license_url.strip()
+        record["redistribution_status"] = redistribution_status.strip()
+        record["content_hash"] = content_hash
+        record["retrieved_at"] = now
+        record["created_at"] = now
     return entries, ImportStats(language, len(entries), source)
 
 
@@ -110,7 +122,8 @@ def _record_from_element(
     license_name: str,
     attribution: str,
 ) -> dict[str, str | None] | None:
-    strongs = _strongs_identifier(element, language)
+    entry_language = _entry_language(element, default_language=language)
+    strongs = _strongs_identifier(element, entry_language)
     if not strongs:
         return None
     lemma = _field(element, _FIELD_NAMES["lemma"]) or _child_attribute(
@@ -125,7 +138,7 @@ def _record_from_element(
     if short_definition == definition:
         short_definition = _first_sentence(definition)
     return {
-        "language": language,
+        "language": entry_language,
         "strongs_number": strongs,
         "lemma": lemma,
         "transliteration": _field(element, _FIELD_NAMES["transliteration"])
@@ -146,6 +159,28 @@ def _record_from_element(
     }
 
 
+def _entry_language(element: ET.Element, *, default_language: str) -> str:
+    """Use the source ``xml:lang`` marker for Hebrew/Aramaic entries.
+
+    Open Scriptures HebrewStrong.xml marks Aramaic entries with ``xml:lang="arc"``
+    and Hebrew or proper-name entries with ``heb``/``x-pn``.
+    """
+
+    if default_language not in {"hebrew", "aramaic"}:
+        return default_language
+    for child in element.iter():
+        if _local_name(child.tag) != "w":
+            continue
+        lang = str(
+            child.attrib.get(_XML_LANG) or child.attrib.get("xml:lang") or ""
+        ).strip().lower()
+        if lang == "arc":
+            return "aramaic"
+        if lang:
+            return "hebrew"
+    return default_language
+
+
 def _strongs_identifier(element: ET.Element, language: str) -> str | None:
     values: list[str] = []
     for key, value in element.attrib.items():
@@ -160,7 +195,8 @@ def _strongs_identifier(element: ET.Element, language: str) -> str | None:
         if not match:
             continue
         prefix, digits, suffix = match.groups()
-        prefix = (prefix or ("H" if language == "hebrew" else "G")).upper()
+        default_prefix = "H" if language in {"hebrew", "aramaic"} else "G"
+        prefix = (prefix or default_prefix).upper()
         return f"{prefix}{int(digits)}{suffix.upper()}"
     return None
 

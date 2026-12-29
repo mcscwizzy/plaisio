@@ -5,6 +5,13 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github" / "workflows"
+PREVIEW_PR_TYPES = [
+    "opened",
+    "synchronize",
+    "reopened",
+    "ready_for_review",
+    "converted_to_draft",
+]
 
 
 def _load(path: Path) -> dict:
@@ -27,10 +34,12 @@ def test_preview_pull_requests_run_standard_checks_only_on_preview() -> None:
 
     for triggers in (validate, gui, trails):
         assert triggers["pull_request"]["branches"] == ["preview"]
+        assert triggers["pull_request"]["types"] == PREVIEW_PR_TYPES
         assert "push" not in triggers
         assert "workflow_call" in triggers
 
     assert full_regression["pull_request"]["branches"] == ["master"]
+    assert full_regression["pull_request"]["types"] == PREVIEW_PR_TYPES
     assert "preview" not in full_regression["pull_request"]["branches"]
 
 
@@ -54,7 +63,13 @@ def test_preview_checks_cover_validation_security_packaging_gui_and_webkit() -> 
     assert "tests/test_gui_ci_gate.py" in validate_run
 
     gui_workflow = _workflow("gui.yml")
-    assert {"gui", "webkit-research"} <= set(gui_workflow["jobs"])
+    assert {
+        "gui",
+        "gui-playwright",
+        "gui-selenium",
+        "browser-smoke",
+        "webkit-research",
+    } <= set(gui_workflow["jobs"])
     webkit_job = gui_workflow["jobs"]["webkit-research"]
     assert webkit_job["name"] == "WebKit Safari and PWA research tests"
     assert webkit_job["if"] == "${{ !inputs.skip_webkit }}"
@@ -63,11 +78,18 @@ def test_preview_checks_cover_validation_security_packaging_gui_and_webkit() -> 
     assert "python -m pytest -q tests/webkit" in webkit_run
     assert "webkit-research.xml" in webkit_run
 
-    gui_run = "\n".join(
-        step.get("run", "") for step in gui_workflow["jobs"]["gui"]["steps"]
+    playwright_run = "\n".join(
+        step.get("run", "")
+        for step in gui_workflow["jobs"]["gui-playwright"]["steps"]
     )
-    assert "python -m playwright install --with-deps chromium" in gui_run
-    assert "python -m pytest -q tests/playwright" in gui_run
+    assert "python -m playwright install --with-deps chromium" in playwright_run
+    assert "python -m pytest -q tests/playwright" in playwright_run
+
+    selenium_run = "\n".join(
+        step.get("run", "")
+        for step in gui_workflow["jobs"]["gui-selenium"]["steps"]
+    )
+    assert "docker compose -f docker-compose.yml -f docker-compose.selenium.yml" in selenium_run
 
     gui_inputs = _triggers(gui_workflow)["workflow_call"]["inputs"]
     assert gui_inputs["skip_webkit"]["default"] is False
@@ -107,8 +129,10 @@ def test_full_regression_covers_all_mandatory_jobs_and_reuses_standard_workflows
 
     triggers = _triggers(workflow)
     assert triggers["pull_request"]["branches"] == ["master"]
+    assert triggers["pull_request"]["types"] == PREVIEW_PR_TYPES
     assert "labeled" not in triggers["pull_request"]["types"]
     assert "push" not in triggers
+    assert workflow["concurrency"]["cancel-in-progress"] is False
 
 
 def test_no_duplicate_ci_execution_for_preview_or_master_pull_requests() -> None:
@@ -122,7 +146,9 @@ def test_no_duplicate_ci_execution_for_preview_or_master_pull_requests() -> None
         if pull_request is None:
             continue
         assert pull_request["branches"] == ["preview"]
+        assert pull_request["types"] == PREVIEW_PR_TYPES
     assert full_regression["pull_request"]["branches"] == ["master"]
+    assert full_regression["pull_request"]["types"] == PREVIEW_PR_TYPES
     assert "labeled" not in full_regression["pull_request"]["types"]
 
     for workflow_name in (
@@ -133,6 +159,62 @@ def test_no_duplicate_ci_execution_for_preview_or_master_pull_requests() -> None
     ):
         triggers = _triggers(_workflow(workflow_name))
         assert "push" not in triggers, workflow_name
+
+
+def test_preview_revisions_use_pr_scoped_concurrency_without_cancelling_production() -> None:
+    groups = set()
+    for workflow_name in ("validate.yml", "gui.yml", "scripture-trails.yml"):
+        concurrency = _workflow(workflow_name)["concurrency"]
+        assert "github.event.pull_request.number" in concurrency["group"], workflow_name
+        assert "github.ref" in concurrency["group"], workflow_name
+        groups.add(concurrency["group"])
+        expression = concurrency["cancel-in-progress"]
+        assert "github.event_name == 'pull_request'" in expression, workflow_name
+        assert "github.event.pull_request.base.ref == 'preview'" in expression, workflow_name
+    assert len(groups) == 3
+
+    full_regression = _workflow("full-regression.yml")["concurrency"]
+    assert "github.event.pull_request.number" in full_regression["group"]
+    assert full_regression["cancel-in-progress"] is False
+
+
+def test_draft_preview_prs_defer_expensive_gui_checks_and_fail_closed() -> None:
+    jobs = _workflow("gui.yml")["jobs"]
+
+    for job_name in ("gui-playwright", "gui-selenium"):
+        condition = jobs[job_name]["if"]
+        assert "github.event.pull_request.draft" in condition, job_name
+        assert "github.event.pull_request.base.ref != 'preview'" in condition, job_name
+
+    gui_gate = jobs["gui"]
+    assert gui_gate["name"] == "gui"
+    assert gui_gate["if"] == "always()"
+    assert set(gui_gate["needs"]) == {"gui-playwright", "gui-selenium"}
+    gate_run = "\n".join(step.get("run", "") for step in gui_gate["steps"])
+    assert "deferred for draft preview pull requests" in gate_run
+    assert "raise SystemExit(1)" in gate_run
+    assert '!= "success"' in gate_run
+    assert "toJSON(needs)" in gate_run or any(
+        "toJSON(needs)" in step.get("env", {}).get("GUI_JOB_RESULTS", "")
+        for step in gui_gate["steps"]
+    )
+
+    smoke = jobs["browser-smoke"]
+    assert smoke["name"] == "Browser smoke"
+    assert "github.event.pull_request.draft == true" in smoke["if"]
+    assert "github.event.pull_request.base.ref == 'preview'" in smoke["if"]
+    smoke_run = "\n".join(step.get("run", "") for step in smoke["steps"])
+    assert "tests/playwright/test_smoke.py" in smoke_run
+
+    webkit = jobs["webkit-research"]
+    draft_step = next(
+        step
+        for step in webkit["steps"]
+        if step.get("name") == "Fail closed on draft preview pull requests"
+    )
+    assert "github.event.pull_request.draft == true" in draft_step["if"]
+    assert "github.event.pull_request.base.ref == 'preview'" in draft_step["if"]
+    assert "exit 1" in draft_step["run"]
 
 
 def test_dependabot_targets_preview() -> None:
@@ -177,3 +259,7 @@ def test_release_process_is_documented_with_exact_check_names() -> None:
     assert "Vercel" in release_doc
     assert "automatic production deployment" in release_doc
     assert "protected `master`" in release_doc
+    assert "Draft" in release_doc or "draft" in release_doc
+    assert "ready_for_review" in release_doc
+    assert "converted_to_draft" in release_doc
+    assert "cancel" in release_doc

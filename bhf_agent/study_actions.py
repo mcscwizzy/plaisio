@@ -10,7 +10,15 @@ from typing import Any, Callable, Iterable, Mapping
 
 from framework.canonical_library import CanonicalLibrary
 
-from .bible import BibleError, load_translation_bible, passage_text, resolve_passage, verse_selection_reference, verse_range_reference
+from .bible import (
+    BibleError,
+    load_translation_bible,
+    normalize_book_name,
+    passage_text,
+    resolve_passage,
+    verse_selection_reference,
+    verse_range_reference,
+)
 from .ckl import load_canonical_library
 from .context_pipeline import (
     build_context_evidence_packet,
@@ -347,6 +355,59 @@ class DeterministicStudyEngine:
         return sections
 
     def _resolve_passage(self, context: Mapping[str, Any]) -> dict[str, Any]:
+        original_language = _truthy(
+            _first(context, "original_language", "token_reference_mode", "original_language_reference")
+        )
+        token_book = _first(context, "token_book", "original_book")
+        if original_language and token_book:
+            raw_book = str(token_book).strip()
+            chapter = _int_value(_first(context, "token_chapter", "original_chapter", "chapter"))
+            verse = _int_value(
+                _first(context, "token_verse", "original_verse", "start_verse", "verse")
+            )
+            if not chapter or not verse:
+                raise ValueError("book, chapter, and verse are required for an original-language token reference")
+            try:
+                canonical_book = normalize_book_name(raw_book)
+            except BibleError:
+                canonical_book = raw_book
+            resolved: dict[str, Any] = {
+                "book": canonical_book,
+                "chapter": chapter,
+                "start_verse": verse,
+                "end_verse": verse,
+                "selected_verses": [{"verse": verse}],
+                "reference": f"{canonical_book} {chapter}:{verse}",
+                "original_language": True,
+                "translation_id": str(
+                    _first(
+                        context,
+                        "translation",
+                        "reader_translation",
+                        "source_translation",
+                    )
+                    or "asv"
+                ),
+            }
+            for key in (
+                "word_position",
+                "position",
+                "token_position",
+                "selected_word_position",
+                "strongs_number",
+                "strongs",
+                "selected_strongs",
+                "lemma",
+                "selected_lemma",
+                "language",
+                "source_language",
+                "surface_form",
+                "selected_surface_form",
+            ):
+                value = context.get(key)
+                if value not in (None, ""):
+                    resolved[key] = value
+            return resolved
         book = _first(context, "book", "reader_book")
         chapter = _first(context, "chapter", "reader_chapter")
         if not book or not chapter:
@@ -408,6 +469,8 @@ class DeterministicStudyEngine:
             if value not in (None, ""):
                 resolved[key] = value
         resolved["translation_id"] = translation_id
+        if original_language:
+            resolved["original_language"] = True
         return resolved
 
     def _objects_for_passage(self, passage_data: Mapping[str, Any]) -> list[Any]:
@@ -827,6 +890,21 @@ def format_fact_packet_for_prompt(packet: Mapping[str, Any]) -> str:
             f"[{evidence.get('scope')}] {evidence.get('fact')}"
         )
     return "\n".join(lines)
+
+
+def _truthy(value: Any) -> bool:
+    if isinstance(value, bool):
+        return value
+    return str(value or "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _int_value(value: Any) -> int | None:
+    try:
+        if value in (None, ""):
+            return None
+        return int(value)
+    except (TypeError, ValueError):
+        return None
 
 
 def _first(mapping: Mapping[str, Any], *keys: str) -> Any:

@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, Iterable, Mapping
 
 from framework.canonical_library.lexicon_normalization import (
+    normalize_lemma_identity,
     normalize_script_form,
     normalize_transliteration as normalize_lexical_transliteration,
 )
@@ -19,109 +20,9 @@ from framework.canonical_library.lexicon_normalization import (
 from ..importers.openscriptures_greek import import_greek
 from ..importers.openscriptures_hebrew import import_hebrew
 from ..models import ImportStats
+from ..provenance import build_digest
+from ..schema import SCHEMA_SQL, SCHEMA_VERSION
 
-
-SCHEMA_SQL = """
-PRAGMA foreign_keys = ON;
-
-CREATE TABLE lexical_sources (
-    source TEXT PRIMARY KEY,
-    license TEXT NOT NULL,
-    attribution TEXT NOT NULL,
-    source_url TEXT NOT NULL DEFAULT '',
-    revision TEXT NOT NULL DEFAULT 'unspecified',
-    imported_at TEXT NOT NULL,
-    source_file TEXT NOT NULL
-);
-
-CREATE TABLE lexical_entries (
-    id INTEGER PRIMARY KEY,
-    language TEXT NOT NULL CHECK (language IN ('hebrew', 'greek', 'aramaic')),
-    strongs_number TEXT,
-    lemma TEXT NOT NULL,
-    transliteration TEXT,
-    pronunciation TEXT,
-    definition TEXT NOT NULL,
-    short_definition TEXT,
-    root TEXT,
-    part_of_speech TEXT,
-    morphology TEXT,
-    semantic_domain TEXT,
-    usage_notes TEXT,
-    source TEXT NOT NULL,
-    license TEXT NOT NULL,
-    created_at TEXT NOT NULL,
-    normalized_lemma TEXT NOT NULL,
-    normalized_transliteration TEXT,
-    FOREIGN KEY (source) REFERENCES lexical_sources(source)
-);
-
-CREATE INDEX idx_lexical_entries_language_strongs
-    ON lexical_entries(language, strongs_number);
-CREATE INDEX idx_lexical_entries_language_lemma
-    ON lexical_entries(language, normalized_lemma);
-CREATE INDEX idx_lexical_entries_language_transliteration
-    ON lexical_entries(language, normalized_transliteration);
-
-CREATE TABLE word_forms (
-    id INTEGER PRIMARY KEY,
-    language TEXT NOT NULL CHECK (language IN ('hebrew', 'greek', 'aramaic')),
-    surface_form TEXT NOT NULL,
-    normalized_form TEXT NOT NULL,
-    lemma TEXT NOT NULL,
-    normalized_lemma TEXT NOT NULL,
-    transliteration TEXT,
-    normalized_transliteration TEXT,
-    strongs_number TEXT,
-    morphology_code TEXT,
-    morphology_json TEXT NOT NULL DEFAULT '{}',
-    lexicon_entry_id INTEGER,
-    source TEXT,
-    source_word_id TEXT,
-    FOREIGN KEY (lexicon_entry_id) REFERENCES lexical_entries(id) ON DELETE SET NULL,
-    UNIQUE (source, source_word_id)
-);
-
-CREATE TABLE verse_words (
-    id INTEGER PRIMARY KEY,
-    book TEXT NOT NULL,
-    chapter INTEGER NOT NULL,
-    verse INTEGER NOT NULL,
-    word_position INTEGER NOT NULL,
-    source_word_id TEXT,
-    language TEXT NOT NULL CHECK (language IN ('hebrew', 'greek', 'aramaic')),
-    surface_form TEXT NOT NULL,
-    normalized_form TEXT NOT NULL,
-    lemma TEXT NOT NULL,
-    normalized_lemma TEXT NOT NULL,
-    transliteration TEXT,
-    normalized_transliteration TEXT,
-    strongs_number TEXT,
-    morphology_code TEXT,
-    morphology_json TEXT NOT NULL DEFAULT '{}',
-    lexicon_entry_id INTEGER,
-    source TEXT,
-    FOREIGN KEY (lexicon_entry_id) REFERENCES lexical_entries(id) ON DELETE SET NULL,
-    UNIQUE (book, chapter, verse, word_position, language)
-);
-
-CREATE INDEX idx_word_forms_language_lemma
-    ON word_forms(language, normalized_lemma);
-CREATE INDEX idx_word_forms_strongs
-    ON word_forms(strongs_number);
-CREATE INDEX idx_word_forms_source_word
-    ON word_forms(source_word_id);
-CREATE INDEX idx_verse_words_reference
-    ON verse_words(book, chapter, verse);
-CREATE INDEX idx_verse_words_reference_position
-    ON verse_words(book, chapter, verse, word_position);
-CREATE INDEX idx_verse_words_strongs
-    ON verse_words(strongs_number);
-CREATE INDEX idx_verse_words_language_lemma
-    ON verse_words(language, normalized_lemma);
-CREATE INDEX idx_verse_words_source_word
-    ON verse_words(source_word_id);
-"""
 
 DEFAULT_OUTPUT = Path(__file__).resolve().parents[1] / "database" / "lexicon.sqlite"
 
@@ -131,6 +32,16 @@ def build_lexicon_database(
     hebrew: str | Path | None = None,
     greek: str | Path | None = None,
     output: str | Path = DEFAULT_OUTPUT,
+    hebrew_revision: str | None = None,
+    greek_revision: str | None = None,
+    hebrew_license: str | None = None,
+    greek_license: str | None = None,
+    hebrew_license_url: str | None = None,
+    greek_license_url: str | None = None,
+    hebrew_attribution: str | None = None,
+    greek_attribution: str | None = None,
+    hebrew_redistribution_status: str | None = None,
+    greek_redistribution_status: str | None = None,
 ) -> dict[str, Any]:
     """Create a fresh database atomically from one or both source files."""
 
@@ -140,10 +51,27 @@ def build_lexicon_database(
     output_path.parent.mkdir(parents=True, exist_ok=True)
     records: list[dict[str, Any]] = []
     stats: list[ImportStats] = []
-    for importer, path in ((import_hebrew, hebrew), (import_greek, greek)):
-        if path is None:
-            continue
-        imported, import_stats = importer(path)
+
+    hebrew_options = _options(
+        revision=hebrew_revision,
+        license_name=hebrew_license,
+        license_url=hebrew_license_url,
+        attribution=hebrew_attribution,
+        redistribution_status=hebrew_redistribution_status,
+    )
+    greek_options = _options(
+        revision=greek_revision,
+        license_name=greek_license,
+        license_url=greek_license_url,
+        attribution=greek_attribution,
+        redistribution_status=greek_redistribution_status,
+    )
+    if hebrew is not None:
+        imported, import_stats = import_hebrew(hebrew, **hebrew_options)
+        records.extend(imported)
+        stats.append(import_stats)
+    if greek is not None:
+        imported, import_stats = import_greek(greek, **greek_options)
         records.extend(imported)
         stats.append(import_stats)
     _validate_records(records)
@@ -162,10 +90,16 @@ def build_lexicon_database(
     except Exception:
         temporary_path.unlink(missing_ok=True)
         raise
+    counts: dict[str, int] = {"hebrew": 0, "aramaic": 0, "greek": 0}
+    for record in records:
+        language = str(record.get("language") or "")
+        if language in counts:
+            counts[language] += 1
     return {
         "path": output_path,
-        "hebrew": next((item.entries_imported for item in stats if item.language == "hebrew"), 0),
-        "greek": next((item.entries_imported for item in stats if item.language == "greek"), 0),
+        "hebrew": counts["hebrew"],
+        "aramaic": counts["aramaic"],
+        "greek": counts["greek"],
         "total": len(records),
         "sources": sorted({str(record["source"]) for record in records}),
     }
@@ -175,6 +109,12 @@ def build_lexicon_database(
 build_database = build_lexicon_database
 
 
+def _options(**values: Any) -> dict[str, Any]:
+    if "license_name" in values and values["license_name"] is None:
+        values.pop("license_name")
+    return {key: value for key, value in values.items() if value is not None}
+
+
 def _write_database(path: Path, records: list[dict[str, Any]]) -> None:
     imported_at = datetime.now(timezone.utc).isoformat()
     connection = sqlite3.connect(path)
@@ -182,13 +122,17 @@ def _write_database(path: Path, records: list[dict[str, Any]]) -> None:
         connection.executescript(SCHEMA_SQL)
         sources: dict[str, dict[str, Any]] = {}
         for record in records:
-            sources[str(record["source"])] = record
+            source = str(record["source"])
+            if source not in sources:
+                sources[source] = record
         for source, record in sources.items():
             connection.execute(
                 """
                 INSERT INTO lexical_sources
-                    (source, license, attribution, source_url, revision, imported_at, source_file)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                    (source, license, attribution, source_url, revision,
+                     imported_at, source_file, license_url,
+                     redistribution_status, content_hash, retrieved_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     source,
@@ -198,6 +142,10 @@ def _write_database(path: Path, records: list[dict[str, Any]]) -> None:
                     record.get("revision") or "unspecified",
                     imported_at,
                     record.get("source_file") or "",
+                    record.get("license_url") or "",
+                    record.get("redistribution_status") or "",
+                    record.get("content_hash") or "",
+                    record.get("retrieved_at") or imported_at,
                 ),
             )
         for record in records:
@@ -207,8 +155,9 @@ def _write_database(path: Path, records: list[dict[str, Any]]) -> None:
                     (language, strongs_number, lemma, transliteration, pronunciation,
                      definition, short_definition, root, part_of_speech, morphology,
                      semantic_domain, usage_notes, source, license, created_at,
-                     normalized_lemma, normalized_transliteration)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     normalized_lemma, normalized_transliteration,
+                     normalized_lemma_exact)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     record["language"], record.get("strongs_number"), record["lemma"],
@@ -219,9 +168,35 @@ def _write_database(path: Path, records: list[dict[str, Any]]) -> None:
                     record["license"], record["created_at"],
                     _normalize_form(str(record["lemma"]), language=str(record["language"])),
                     _normalize_transliteration(record.get("transliteration")),
+                    _normalize_identity(str(record["lemma"]), language=str(record["language"])),
                 ),
             )
-        connection.execute("PRAGMA user_version = 2")
+        digest = build_digest(
+            {
+                source: {
+                    "content_hash": record.get("content_hash"),
+                    "revision": record.get("revision"),
+                }
+                for source, record in sources.items()
+            }
+        )
+        connection.execute(
+            """
+            INSERT INTO lexical_builds
+                (schema_version, built_at, build_digest, source_digests)
+            VALUES (?, ?, ?, ?)
+            """,
+            (
+                SCHEMA_VERSION,
+                imported_at,
+                digest,
+                ";".join(
+                    f"{source}:{record.get('content_hash') or ''}"
+                    for source, record in sorted(sources.items())
+                ),
+            ),
+        )
+        connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         connection.commit()
     finally:
         connection.close()
@@ -239,6 +214,10 @@ def _validate_records(records: Iterable[Mapping[str, Any]]) -> None:
 
 def _normalize_form(value: str, *, language: str) -> str:
     return normalize_script_form(value, language=language)
+
+
+def _normalize_identity(value: str, *, language: str) -> str:
+    return normalize_lemma_identity(value, language=language)
 
 
 def _normalize_transliteration(value: object) -> str | None:
@@ -260,10 +239,12 @@ def main(argv: list[str] | None = None) -> int:
                    git clone https://github.com/openscriptures/strongs sources/openscriptures/strongs
               2. Locate the XML dictionary exports:
                    find sources/openscriptures -name '*.xml'
-              3. Import into the runtime location:
+              3. Import into the runtime location with pinned revisions:
                    python -m framework.lexical.tools.build_lexicon_database \\
                      --hebrew <path-to-open-scriptures-hebrew-xml> \\
                      --greek <path-to-open-scriptures-greek-xml> \\
+                     --hebrew-revision <pinned-sha> \\
+                     --greek-revision <pinned-sha> \\
                      --output {DEFAULT_OUTPUT}
               4. Verify:
                    python -m framework.lexical.tools.smoke_lexicon --database {DEFAULT_OUTPUT}
@@ -273,10 +254,41 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--hebrew", type=Path, help="local Open Scriptures Hebrew XML")
     parser.add_argument("--greek", type=Path, help="local Open Scriptures Greek XML")
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
+    parser.add_argument("--hebrew-revision", help="pinned commit SHA for the Hebrew source")
+    parser.add_argument("--greek-revision", help="pinned commit SHA for the Greek source")
+    parser.add_argument("--hebrew-license", help="override Hebrew source license label")
+    parser.add_argument("--greek-license", help="override Greek source license label")
+    parser.add_argument("--hebrew-license-url", help="override Hebrew license URL")
+    parser.add_argument("--greek-license-url", help="override Greek license URL")
+    parser.add_argument("--hebrew-attribution", help="override Hebrew attribution")
+    parser.add_argument("--greek-attribution", help="override Greek attribution")
+    parser.add_argument(
+        "--hebrew-redistribution-status",
+        help="override Hebrew redistribution status note",
+    )
+    parser.add_argument(
+        "--greek-redistribution-status",
+        help="override Greek redistribution status note",
+    )
     args = parser.parse_args(argv)
-    result = build_lexicon_database(hebrew=args.hebrew, greek=args.greek, output=args.output)
+    result = build_lexicon_database(
+        hebrew=args.hebrew,
+        greek=args.greek,
+        output=args.output,
+        hebrew_revision=args.hebrew_revision,
+        greek_revision=args.greek_revision,
+        hebrew_license=args.hebrew_license,
+        greek_license=args.greek_license,
+        hebrew_license_url=args.hebrew_license_url,
+        greek_license_url=args.greek_license_url,
+        hebrew_attribution=args.hebrew_attribution,
+        greek_attribution=args.greek_attribution,
+        hebrew_redistribution_status=args.hebrew_redistribution_status,
+        greek_redistribution_status=args.greek_redistribution_status,
+    )
     print("Lexical import complete.")
     print(f"Hebrew: {result['hebrew']} entries imported")
+    print(f"Aramaic: {result['aramaic']} entries imported")
     print(f"Greek: {result['greek']} entries imported")
     print(f"Database: {result['path']}")
     return 0

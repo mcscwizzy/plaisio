@@ -47,3 +47,11 @@ examples/
 profiles/
 requirements-gui.txt
 docker-compose*.yml
+
+# Local ignored build inputs and caches; the Dockerfile fetches pinned sources itself.
+data_sources/lexicons/
+sources/
+plaisio-source-cache/
+
+# Generated local runtime database; Docker builds the seed database itself.
+framework/lexical/database/lexicon.sqlite

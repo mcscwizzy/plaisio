@@ -211,6 +211,8 @@ def test_import_dialog_uses_user_supplied_translation_name(driver, wait, base_ur
     current_translation = page.current_translation_abbreviation()
     page.click('[data-testid="translation-import-button"]')
     wait.until(lambda _driver: _driver.find_element(By.CSS_SELECTOR, "[data-translation-import-dialog]").is_displayed())
+    driver.find_element(By.CSS_SELECTOR, '[data-translation-import-tab="manual"]').click()
+    wait.until(lambda _driver: _driver.find_element(By.CSS_SELECTOR, "[data-translation-import-manual]").is_displayed())
 
     name_input = driver.find_element(By.CSS_SELECTOR, "[data-translation-import-name]")
     name_input.send_keys("Christian Standard Bible")
@@ -227,6 +229,8 @@ def test_import_dialog_opens_with_empty_translation_name(driver, wait, base_url)
 
     page.click('[data-testid="translation-import-button"]')
     wait.until(lambda _driver: _driver.find_element(By.CSS_SELECTOR, "[data-translation-import-dialog]").is_displayed())
+    driver.find_element(By.CSS_SELECTOR, '[data-translation-import-tab="manual"]').click()
+    wait.until(lambda _driver: _driver.find_element(By.CSS_SELECTOR, "[data-translation-import-manual]").is_displayed())
 
     name_input = driver.find_element(By.CSS_SELECTOR, "[data-translation-import-name]")
     name_input.send_keys("Temporary Translation")
