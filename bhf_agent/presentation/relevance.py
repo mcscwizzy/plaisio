@@ -8,6 +8,7 @@ it?  This is intentionally rule-based; it is not a model-inference layer.
 
 from __future__ import annotations
 
+from functools import lru_cache
 import re
 from typing import Any, Mapping
 
@@ -164,14 +165,19 @@ _BOOK_ORDER = {book: index for index, book in enumerate(BOOKS, start=1)}
 _BOOK_TOKEN_RE = re.compile(r"^\s*(?P<book>.+?)\s+\d+")
 
 
-def requested_book(reference: str) -> str:
-    """Return the canonical book name in a passage reference."""
-
-    match = _BOOK_TOKEN_RE.match(str(reference or ""))
+@lru_cache(maxsize=1024)
+def _requested_book_normalized(reference: str) -> str:
+    match = _BOOK_TOKEN_RE.match(reference)
     if not match:
         return ""
     candidate = " ".join(match.group("book").split())
     return _BOOK_ALIASES.get(candidate.casefold(), candidate)
+
+
+def requested_book(reference: str) -> str:
+    """Return the canonical book name in a passage reference."""
+
+    return _requested_book_normalized(str(reference or ""))
 
 
 def _source_book(metadata: Mapping[str, Any]) -> str:
@@ -179,7 +185,8 @@ def _source_book(metadata: Mapping[str, Any]) -> str:
     return _BOOK_ALIASES.get(title.casefold(), title)
 
 
-def _anchor_is_book_context(passage_ref: str, anchors: list[str]) -> bool:
+@lru_cache(maxsize=8192)
+def _anchor_is_book_context_normalized(passage_ref: str, anchors: tuple[str, ...]) -> bool:
     target_book = requested_book(passage_ref)
     target_chapter = next(
         (
@@ -200,6 +207,33 @@ def _anchor_is_book_context(passage_ref: str, anchors: list[str]) -> bool:
     return False
 
 
+def _anchor_is_book_context(passage_ref: str, anchors: list[str]) -> bool:
+    return _anchor_is_book_context_normalized(str(passage_ref or ""), tuple(anchors))
+
+
+@lru_cache(maxsize=16384)
+def _classify_semantic_relationship_cached(
+    passage_ref: str,
+    anchors: tuple[str, ...],
+    parent_object_id: str,
+    parent_type: str,
+    parent_title: str,
+    source_kind: str,
+    passage_relationship: str,
+) -> str:
+    return _classify_semantic_relationship_impl(
+        passage_ref,
+        anchors=list(anchors),
+        metadata={
+            "parent_object_id": parent_object_id,
+            "parent_type": parent_type,
+            "parent_title": parent_title,
+            "source_kind": source_kind,
+            "passage_relationship": passage_relationship,
+        },
+    )
+
+
 def classify_semantic_relationship(
     passage_ref: str,
     *,
@@ -208,6 +242,23 @@ def classify_semantic_relationship(
 ) -> str:
     """Classify an admitted item using authored metadata and source identity."""
 
+    return _classify_semantic_relationship_cached(
+        str(passage_ref or ""),
+        tuple(anchors),
+        str(metadata.get("parent_object_id") or ""),
+        str(metadata.get("parent_type") or ""),
+        str(metadata.get("parent_title") or ""),
+        str(metadata.get("source_kind") or ""),
+        str(metadata.get("passage_relationship") or ""),
+    )
+
+
+def _classify_semantic_relationship_impl(
+    passage_ref: str,
+    *,
+    anchors: list[str],
+    metadata: Mapping[str, Any],
+) -> str:
     parent_id = str(metadata.get("parent_object_id") or "").casefold()
     parent_type = str(metadata.get("parent_type") or "").casefold()
     source_kind = str(metadata.get("source_kind") or "").casefold()

@@ -111,12 +111,18 @@ def route_to_item(
     route: dict[str, Any],
     list_route_references: Any,
     path: str | Path | None = None,
+    scripture_links: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    scripture_links = (
-        list_route_references(route["id"], path=path)
-        if path
-        else list_route_references(route["id"])
-    )
+    if scripture_links is None:
+        scripture_links = (
+            route["scripture_links"]
+            if "scripture_links" in route
+            else (
+                list_route_references(route["id"], path=path)
+                if path
+                else list_route_references(route["id"])
+            )
+        )
     geometry = route.get("geojson", {}).get("geometry", {})
     return {
         "id": route["id"],

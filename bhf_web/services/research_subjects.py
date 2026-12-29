@@ -49,34 +49,47 @@ def narrative_section_ids(subject_ids: Any) -> tuple[str, ...]:
     ))
 
 
-def canonical_subjects(data: Mapping[str, Any], evidence: Any) -> list[str]:
-    subjects: list[str] = []
+def canonical_subject_context(data: Mapping[str, Any]):
+    """Return a reusable ``(evidence) -> subjects`` classifier for one payload."""
+
+    base_subjects: list[str] = []
     kind = str(data.get("type") or "").casefold().replace("-", "_")
     if kind in {"person", "people_group", "institution", "event", "timeline"}:
-        subjects.append("people_events_relationships")
+        base_subjects.append("people_events_relationships")
     elif kind in {"place", "route", "region"}:
-        subjects.append("biblical_geography")
+        base_subjects.append("biblical_geography")
     elif kind in {"theme", "covenant", "biblical_theology"}:
-        subjects.append("themes_biblical_connections")
+        base_subjects.append("themes_biblical_connections")
     elif kind in {"cultural_background", "archaeology"}:
-        subjects.append("archaeology_ancient_history")
+        base_subjects.append("archaeology_ancient_history")
     if kind == "book" and any(data.get(key) for key in ("genre", "structure", "literary_context", "intertextuality")):
-        subjects.append("biblical_narrative")
+        base_subjects.append("biblical_narrative")
     if any(data.get(key) for key in ("key_places", "related_places", "maps")):
-        subjects.append("biblical_geography")
+        base_subjects.append("biblical_geography")
     if any(data.get(key) for key in ("key_people", "related_people", "key_events", "related_events", "timeline")):
-        subjects.append("people_events_relationships")
+        base_subjects.append("people_events_relationships")
     if any(data.get(key) for key in ("major_themes", "covenantal_significance", "new_testament_connections")):
-        subjects.append("themes_biblical_connections")
-    evidence_text = str(evidence or "").casefold().replace("-", "_")
+        base_subjects.append("themes_biblical_connections")
     search = " ".join(str(data.get(key) or "") for key in (
         "title", "summary", "literary_context", "intertextuality", "major_themes", "keywords"
     )).casefold()
     if any(term in search for term in ("divine council", "cosmic geography", "heavenly assembly", "sacred space")):
-        subjects.append("divine_council_cosmic_geography")
-    if evidence_text in LANGUAGE_TYPES or any(term in search for term in ("hebrew", "greek", "manuscript", "textual criticism", "translation question", "grammar")):
-        subjects.append("language_text")
-    return list(dict.fromkeys(subjects))
+        base_subjects.append("divine_council_cosmic_geography")
+    search_has_language = any(term in search for term in ("hebrew", "greek", "manuscript", "textual criticism", "translation question", "grammar"))
+    base_subjects = list(dict.fromkeys(base_subjects))
+    base_subjects_with_language = list(dict.fromkeys([*base_subjects, "language_text"]))
+
+    def classify(evidence: Any) -> list[str]:
+        evidence_text = str(evidence or "").casefold().replace("-", "_")
+        if evidence_text in LANGUAGE_TYPES or search_has_language:
+            return list(base_subjects_with_language)
+        return list(base_subjects)
+
+    return classify
+
+
+def canonical_subjects(data: Mapping[str, Any], evidence: Any) -> list[str]:
+    return canonical_subject_context(data)(evidence)
 
 
 def naked_bible_subjects(item: Mapping[str, Any], evidence: Any) -> list[str]:
@@ -109,6 +122,7 @@ __all__ = [
     "LANGUAGE_TYPES",
     "SUBJECTS",
     "SUBJECT_LABELS",
+    "canonical_subject_context",
     "canonical_subjects",
     "naked_bible_subjects",
     "narrative_section_ids",

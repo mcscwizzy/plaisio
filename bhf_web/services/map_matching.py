@@ -44,7 +44,15 @@ class PassageTextMatcher:
         if cached is not None:
             return cached
 
-        normalized_term = normalize_for_match(term)
+        return self.contains_normalized(term, normalize_for_match(term))
+
+    def contains_normalized(self, term: str, normalized_term: str) -> bool:
+        """Check a candidate term when its normalized form is already known."""
+
+        cached = self._term_cache.get(term)
+        if cached is not None:
+            return cached
+
         matched = bool(
             normalized_term
             and normalized_term not in _STOPWORD_TERMS
@@ -106,6 +114,7 @@ def resolve_places_from_reference(
     verse_start: int | str | None,
     verse_end: int | str | None,
     list_place_references: Any,
+    list_place_references_for_passage: Any = None,
     path: str | Path | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, list[str]]]:
     canonical_book, chapter_number, start, end = _reference_window(
@@ -117,7 +126,16 @@ def resolve_places_from_reference(
     if canonical_book is None:
         return [], {}
 
-    references = list_place_references(path=path)
+    if callable(list_place_references_for_passage):
+        references = list_place_references_for_passage(
+            book=canonical_book,
+            chapter=chapter_number,
+            verse_start=start,
+            verse_end=end,
+            path=path,
+        )
+    else:
+        references = list_place_references(path=path)
     reference_place_ids = {
         reference["place_id"]
         for reference in references
@@ -142,6 +160,7 @@ def resolve_routes_from_reference(
     verse_start: int | str | None,
     verse_end: int | str | None,
     list_route_references: Any,
+    list_route_references_for_passage: Any = None,
     path: str | Path | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, list[str]]]:
     canonical_book, chapter_number, start, end = _reference_window(
@@ -153,7 +172,16 @@ def resolve_routes_from_reference(
     if canonical_book is None:
         return [], {}
 
-    references = list_route_references(path=path)
+    if callable(list_route_references_for_passage):
+        references = list_route_references_for_passage(
+            book=canonical_book,
+            chapter=chapter_number,
+            verse_start=start,
+            verse_end=end,
+            path=path,
+        )
+    else:
+        references = list_route_references(path=path)
     reference_route_ids = {
         reference["route_id"]
         for reference in references

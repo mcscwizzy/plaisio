@@ -32,6 +32,7 @@ from .retrieval import (
 from .retrieval.indexer import inventory_content_signature, inventory_signature
 from .scripture import (
     ScriptureReferenceSpan,
+    _range_bounds,
     build_book_alias_lookup,
     parse_scripture_query,
     scripture_match_score,
@@ -532,26 +533,8 @@ class SQLiteCanonicalRepository:
         query = parse_scripture_query(reference, book_alias_lookup=self.book_alias_lookup())
         if query is None:
             return []
-        rows = self._conn.execute(
-            """
-            SELECT object_id, reference_text, book, start_chapter, start_verse,
-                   end_chapter, end_verse, 'object' AS link_kind
-            FROM canonical_scripture_references
-            WHERE book = ?
-            UNION ALL
-            SELECT object_id, reference_text, book, start_chapter, start_verse,
-                   end_chapter, end_verse, 'evidence' AS link_kind
-            FROM canonical_evidence_scripture_references
-            WHERE book = ?
-            UNION ALL
-            SELECT object_id, reference_text, book, start_chapter, start_verse,
-                   end_chapter, end_verse, 'claim' AS link_kind
-            FROM canonical_claim_scripture_references
-            WHERE book = ?
-            ORDER BY object_id, reference_text
-            """,
-            (query.book, query.book, query.book),
-        ).fetchall()
+        scripture_sql, scripture_params = _scripture_overlap_query(query)
+        rows = self._conn.execute(scripture_sql, scripture_params).fetchall()
         matches_by_id: dict[str, list[ScriptureReferenceSpan]] = {}
         scoring_matches_by_id: dict[str, set[ScriptureReferenceSpan]] = {}
         evidence_linked_ids: set[str] = set()
@@ -630,16 +613,10 @@ class SQLiteCanonicalRepository:
             candidate_ids.update(str(row["object_id"]) for row in rows)
         scripture_mode = bool(scripture_query is not None and scripture_query.start_chapter is not None)
         if scripture_mode:
-            rows = self._conn.execute(
-                """
-                SELECT object_id FROM canonical_scripture_references WHERE book = ?
-                UNION
-                SELECT object_id FROM canonical_evidence_scripture_references WHERE book = ?
-                UNION
-                SELECT object_id FROM canonical_claim_scripture_references WHERE book = ?
-                """,
-                (scripture_query.book, scripture_query.book, scripture_query.book),
-            ).fetchall()
+            candidate_sql, candidate_params = _scripture_overlap_query(
+                scripture_query, columns="object_id", distinct=True
+            )
+            rows = self._conn.execute(candidate_sql, candidate_params).fetchall()
             candidate_ids.update(str(row["object_id"]) for row in rows)
         normalized_query = normalize_alias(query)
         fuzzy_person_ids: set[str] = set()
@@ -924,6 +901,17 @@ class SQLiteCanonicalRepository:
         ).fetchall()
         return [json.loads(str(row["payload_json"])) for row in rows]
 
+    def iter_object_payload_stream(self) -> Iterator[dict[str, Any]]:
+        """Yield canonical object payloads in stable id order without buffering all JSON."""
+
+        cursor = self._conn.execute(
+            "SELECT payload_json FROM canonical_objects ORDER BY id"
+        )
+        for row in cursor:
+            payload = json.loads(str(row["payload_json"]))
+            if isinstance(payload, dict):
+                yield payload
+
     def _objects_for_rows(self, rows: Sequence[sqlite3.Row]) -> list[CanonicalObject]:
         objects: list[CanonicalObject] = []
         for row in rows:
@@ -1024,6 +1012,84 @@ class SQLiteCanonicalRepository:
         return {str(row["id"]): row for row in rows}
 
 
+def _scripture_overlap_query(
+    query: ScriptureReferenceSpan,
+    *,
+    columns: str | None = None,
+    distinct: bool = False,
+) -> tuple[str, list[Any]]:
+    """Build an indexed SQL query for Scripture rows overlapping ``query``.
+
+    The SQL predicate is equivalent to :func:`scripture_reference_overlaps`.
+    Candidate start chapters are constrained through the existing
+    ``(book, start_chapter, start_verse)`` indexes, so SQLite returns only
+    overlapping rows instead of every row for the book.
+    """
+
+    if columns is None:
+        select_columns = (
+            "object_id, reference_text, book, start_chapter, start_verse, "
+            "end_chapter, end_verse, {link_kind} AS link_kind"
+        )
+    else:
+        select_columns = columns
+    tables = (
+        ("canonical_scripture_references", "object"),
+        ("canonical_evidence_scripture_references", "evidence"),
+        ("canonical_claim_scripture_references", "claim"),
+    )
+    query_start_chapter = query.start_chapter
+    if query_start_chapter is None:
+        statements: list[str] = []
+        params: list[Any] = []
+        for table, link_kind in tables:
+            statements.append(
+                f"SELECT {select_columns.format(link_kind=repr(link_kind))} "
+                f"FROM {table} WHERE book = ?"
+            )
+            params.append(query.book)
+    else:
+        query_start, query_end = _range_bounds(query)
+        statements = []
+        params = []
+        for table, link_kind in tables:
+            selected = select_columns.format(link_kind=repr(link_kind))
+            null_statement = (
+                f"SELECT {selected} FROM {table} "
+                "WHERE book = ? AND start_chapter IS NULL"
+            )
+            bounded_statement = (
+                f"SELECT {selected} FROM {table} "
+                "WHERE book = ? AND start_chapter IS NOT NULL "
+                "AND start_chapter <= ? "
+                "AND (COALESCE(end_chapter, start_chapter) > ? "
+                "OR (COALESCE(end_chapter, start_chapter) = ? "
+                "AND COALESCE(end_verse, start_verse, 999) >= ?)) "
+                "AND (start_chapter < ? "
+                "OR (start_chapter = ? AND COALESCE(start_verse, 1) <= ?))"
+            )
+            statements.extend((null_statement, bounded_statement))
+            params.extend(
+                (
+                    query.book,
+                    query.book,
+                    query_end[0],
+                    query_start[0],
+                    query_start[0],
+                    query_start[1],
+                    query_end[0],
+                    query_end[0],
+                    query_end[1],
+                )
+            )
+    sql = " UNION ALL ".join(statements)
+    if distinct:
+        return f"SELECT DISTINCT {columns} FROM ({sql})", params
+    if columns is None:
+        sql = f"{sql} ORDER BY object_id, reference_text"
+    return sql, params
+
+
 def _close_connection(connection: sqlite3.Connection) -> None:
     try:
         connection.close()
@@ -1084,6 +1150,11 @@ class SQLiteCanonicalLibrary(CanonicalLibrary):
         """Return canonical object payloads directly from the verified index."""
 
         return self.repository.iter_object_payloads()
+
+    def iter_canonical_payload_stream(self) -> Iterator[dict[str, Any]]:
+        """Yield canonical object payloads directly from the verified index."""
+
+        return self.repository.iter_object_payload_stream()
 
     def close(self) -> None:
         """Close the SQLite repository backing this compatibility facade."""

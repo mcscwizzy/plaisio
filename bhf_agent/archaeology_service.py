@@ -7,18 +7,23 @@ know table names, media policy, or resolver ranking details.
 
 from __future__ import annotations
 
+from functools import wraps
 from pathlib import Path
 from typing import Any, Iterable
 
 from .archaeology import LICENSE_NOT_RECORDED
 from .archaeology_resolver import resolve_archaeology_evidence
 from .bible import BibleError, normalize_book_name
+from .db.connection import study_connection_scope
 from .study_db import (
     DEFAULT_DB_PATH,
     StudyDataError,
+    count_archaeology_items,
     get_archaeology_item,
+    get_archaeology_items_by_ids,
     get_archaeology_site,
     list_archaeology_ckl_links,
+    list_archaeology_ckl_links_for_items,
     list_archaeology_items,
     list_archaeology_media,
     list_archaeology_scripture_links,
@@ -33,12 +38,22 @@ def _normalized_link_book(value: Any) -> str:
         return str(value or "").strip().casefold()
 
 
+def _scoped(method):
+    @wraps(method)
+    def wrapper(*args, **kwargs):
+        with study_connection_scope():
+            return method(*args, **kwargs)
+
+    return wrapper
+
+
 class ArchaeologyService:
     """Deterministic, local-first archaeology evidence service."""
 
     def __init__(self, path: str | Path = DEFAULT_DB_PATH) -> None:
         self.path = path
 
+    @_scoped
     def get_item(self, item_id: str) -> dict[str, Any]:
         item = get_archaeology_item(item_id, path=self.path)
         item["source"] = {
@@ -52,21 +67,34 @@ class ArchaeologyService:
         item["related_passages"] = self.related_passages(item_id)
         return item
 
+    @_scoped
     def get_site(self, site_id: str) -> dict[str, Any]:
         site = get_archaeology_site(site_id, path=self.path)
+        items = site.get("archaeology_items", [])
+        links_by_item = (
+            list_archaeology_ckl_links_for_items(
+                [item["id"] for item in items],
+                path=self.path,
+            )
+            if items
+            else {}
+        )
         site["related_ckl"] = self._unique_links(
-            link for item in site.get("archaeology_items", []) for link in self.related_ckl_objects(item["id"])
+            link for item in items for link in links_by_item.get(item["id"], [])
         )
         return site
 
+    @_scoped
     def for_passage(self, **kwargs: Any) -> dict[str, Any]:
         return resolve_archaeology_evidence(path=self.path, **kwargs)
 
+    @_scoped
     def catalog_count(self) -> int:
         """Return the number of reviewed archaeology records in the local catalog."""
 
-        return len(list_archaeology_items(path=self.path, include_media=False))
+        return count_archaeology_items(path=self.path)
 
+    @_scoped
     def search(
         self,
         query: str | None = None,
@@ -93,13 +121,18 @@ class ArchaeologyService:
         bounded_limit = max(1, min(int(limit), 100))
         sites = {
             record["id"]: record
-            for record in list_archaeology_sites(path=self.path, include_details=False)
+            for record in list_archaeology_sites(
+                path=self.path,
+                include_details=False,
+                include_sources=False,
+            )
         }
         results: list[dict[str, Any]] = []
         for item in list_archaeology_items(
             period=period,
             path=self.path,
             include_media=include_media,
+            include_sources=False,
         ):
             site_record = sites.get(item.get("site_id"), {})
             links = item.get("scripture_links", [])
@@ -145,6 +178,7 @@ class ArchaeologyService:
     def related_ckl_objects(self, item_id: str) -> list[dict[str, str]]:
         return list_archaeology_ckl_links(item_id, path=self.path)
 
+    @_scoped
     def related_to_ckl(
         self,
         ckl_object_id: str,
@@ -154,20 +188,24 @@ class ArchaeologyService:
         normalized = str(ckl_object_id or "").strip()
         if not normalized:
             return []
+        links = list_archaeology_ckl_links(
+            path=self.path,
+            ckl_object_id=normalized,
+        )
+        if not links:
+            return []
+        items = get_archaeology_items_by_ids(
+            [link["archaeology_item_id"] for link in links],
+            path=self.path,
+            include_media=include_media,
+        )
         return [
             self._card(
-                get_archaeology_item(
-                    link["archaeology_item_id"],
-                    path=self.path,
-                    include_media=include_media,
-                ),
+                items[link["archaeology_item_id"]],
                 {},
                 include_media=include_media,
             ) | {"relationship": link["relationship"], "relationship_notes": link["notes"]}
-            for link in list_archaeology_ckl_links(
-                path=self.path,
-                ckl_object_id=normalized,
-            )
+            for link in links
         ]
 
     def _card(
@@ -177,15 +215,25 @@ class ArchaeologyService:
         *,
         include_media: bool = True,
     ) -> dict[str, Any]:
-        media = list(item.get("media") or self.media_for_item(item["id"])) if include_media else []
+        if include_media:
+            media = (
+                list(item["media"])
+                if "media" in item and item["media"] is not None
+                else self.media_for_item(item["id"])
+            )
+        else:
+            media = []
         primary_media = next((record for record in media if record.get("thumbnail_url") or record.get("image_url")), None)
+        links = item.get("scripture_links")
+        if links is None:
+            links = self.related_passages(item["id"])
         return {
             "id": item["id"], "title": item.get("name", ""), "item_type": item.get("item_type", ""),
             "period": item.get("period", ""), "site_id": item.get("site_id", ""),
             "site_name": site.get("name", ""), "confidence": item.get("confidence", "unknown"),
             "summary": item.get("why_it_matters", ""),
             "caution": item.get("bhf_caution", ""),
-            "scripture_links": list(item.get("scripture_links") or self.related_passages(item["id"])),
+            "scripture_links": list(links),
             "media": media, "primary_media": primary_media,
         }
 

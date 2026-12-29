@@ -23,6 +23,7 @@ from framework.canonical_library.repository import (
 from framework.canonical_library.retrieval.indexer import (
     inventory_content_signature,
     inventory_signature,
+    inventory_tree_signature,
 )
 from framework.canonical_library.sqlite_repository import (
     SQLiteCanonicalLibrary,
@@ -70,6 +71,7 @@ class VerifiedCKLProvider:
         self._condition = threading.Condition(threading.RLock())
         self._verified: dict[_ProviderKey, Any] = {}
         self._inflight: dict[_ProviderKey, Future[Any]] = {}
+        self._immutable_verified: dict[_ProviderKey, tuple[_ProviderKey, tuple[Any, ...], Any]] = {}
         self._source_signatures: dict[_SourceSignatureKey, str] = {}
         self._source_signature_inflight: dict[_SourceSignatureKey, Future[str]] = {}
         self._initialization_waiters = 0
@@ -100,7 +102,19 @@ class VerifiedCKLProvider:
         config = self._config_provider()
         if not config.read_only:
             raise ValueError("the shared CKL provider requires a read-only repository")
+        backend = str(config.backend or "").strip().lower()
+        if backend not in {"json", "sqlite"}:
+            raise ValueError(f"unsupported CKL backend: {backend}")
+        if is_vercel_runtime():
+            reusable = self._immutable_cached_library(config, backend)
+            if reusable is not None:
+                return reusable
         identity = self._source_identity(config)
+        immutable_guard = (
+            self._immutable_source_guard(identity)
+            if identity.vercel_runtime
+            else None
+        )
 
         with self._condition:
             if self._closed:
@@ -157,6 +171,16 @@ class VerifiedCKLProvider:
                 self._condition.notify_all()
                 raise error
             self._verified[identity.key] = library
+            if identity.vercel_runtime and immutable_guard is not None:
+                structure_key = self._immutable_structure_key(config, backend, identity.json_root, identity.database_path)
+                self._immutable_verified.pop(structure_key, None)
+                if len(self._immutable_verified) >= 16:
+                    self._immutable_verified.pop(next(iter(self._immutable_verified)))
+                self._immutable_verified[structure_key] = (
+                    identity.key,
+                    immutable_guard,
+                    library,
+                )
             self._metrics["successful_initializations"] += 1
             future.set_result(library)
             self._condition.notify_all()
@@ -191,28 +215,109 @@ class VerifiedCKLProvider:
             self._closed = True
             libraries = list(self._verified.values())
             self._verified.clear()
+            self._immutable_verified.clear()
             self._source_signatures.clear()
             self._condition.notify_all()
         for library in libraries:
             _close_library(library)
 
-    def _source_identity(self, config: CKLRepositoryConfig) -> _SourceIdentity:
-        backend = str(config.backend or "").strip().lower()
-        if backend not in {"json", "sqlite"}:
-            raise ValueError(f"unsupported CKL backend: {backend}")
+    @staticmethod
+    def _resolve_source_paths(
+        config: CKLRepositoryConfig,
+        backend: str,
+    ) -> tuple[Path, Path | None]:
         json_root = (
             Path(config.json_root).expanduser().resolve(strict=False)
             if config.json_root
             else Path(__file__).resolve().parents[2] / "framework" / "canonical_library"
         )
+        database_path: Path | None = None
+        if backend == "sqlite":
+            database_path = Path(config.database_path).expanduser().resolve(strict=False)
+        return json_root, database_path
+
+    @staticmethod
+    def _stat_guard(path: Path | None) -> _FileSignature:
+        if path is None:
+            return None
+        try:
+            stat = path.stat()
+        except OSError:
+            return None
+        return (
+            stat.st_dev,
+            stat.st_ino,
+            stat.st_size,
+            stat.st_mtime_ns,
+            stat.st_ctime_ns,
+        )
+
+    @staticmethod
+    def _immutable_structure_key(
+        config: CKLRepositoryConfig,
+        backend: str,
+        json_root: Path,
+        database_path: Path | None,
+    ) -> _ProviderKey:
+        return (
+            backend,
+            json_root.as_posix(),
+            database_path.as_posix() if database_path else None,
+            str(config.stale_database_policy or "").strip().lower(),
+            bool(config.read_only),
+            max(int(config.cache_size), 1),
+            True,
+        )
+
+    @classmethod
+    def _immutable_source_guard(cls, identity: _SourceIdentity) -> tuple[Any, ...]:
+        return (
+            inventory_tree_signature(identity.json_root),
+            identity.database_signature,
+        )
+
+    def _immutable_cached_library(
+        self,
+        config: CKLRepositoryConfig,
+        backend: str,
+    ) -> Any | None:
+        json_root, database_path = self._resolve_source_paths(config, backend)
+        structure_key = self._immutable_structure_key(config, backend, json_root, database_path)
+        with self._condition:
+            record = self._immutable_verified.get(structure_key)
+        if record is None:
+            return None
+        identity_key, recorded_guard, library = record
+        current_guard = (
+            inventory_tree_signature(json_root),
+            self._stat_guard(database_path),
+        )
+        with self._condition:
+            if self._closed:
+                return None
+            current = self._immutable_verified.get(structure_key)
+            if current is not record or recorded_guard != current_guard:
+                if current is record:
+                    self._immutable_verified.pop(structure_key, None)
+                return None
+            if self._verified.get(identity_key) is not library:
+                self._immutable_verified.pop(structure_key, None)
+                return None
+            self._metrics["cache_hits"] += 1
+            return library
+
+    def _source_identity(self, config: CKLRepositoryConfig) -> _SourceIdentity:
+        backend = str(config.backend or "").strip().lower()
+        if backend not in {"json", "sqlite"}:
+            raise ValueError(f"unsupported CKL backend: {backend}")
+        json_root, database_path = self._resolve_source_paths(config, backend)
         with diagnostic_stage("ckl_source_inventory_identity"):
             source_file_signature = inventory_signature(json_root)
             source_manifest = manifest_fingerprint(json_root)
 
-        database_path: Path | None = None
         database_signature: _FileSignature = None
         if backend == "sqlite":
-            database_path = Path(config.database_path).expanduser().resolve(strict=False)
+            assert database_path is not None
             with diagnostic_stage("ckl_sqlite_index_discovery"):
                 try:
                     stat = database_path.stat()

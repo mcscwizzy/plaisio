@@ -5,8 +5,11 @@ from __future__ import annotations
 from typing import Any, Mapping, Sequence
 
 from .models import mapping
-from .references import _BOOK_ALIASES, anchor_specificity, references_overlap
-from framework.canonical_library.scripture import format_scripture_reference, parse_scripture_references
+from .references import (
+    anchor_specificity,
+    normalized_scripture_anchors,
+    references_overlap,
+)
 
 from .relevance import (
     SEMANTICALLY_MISANCHORED,
@@ -26,11 +29,7 @@ def scripture_anchors(value: Any) -> list[str]:
     for raw in raw_values:
         if isinstance(raw, Mapping):
             raw = raw.get("reference")
-        for parsed in parse_scripture_references(
-            str(raw or ""),
-            book_alias_lookup=_BOOK_ALIASES,
-        ):
-            anchor = format_scripture_reference(parsed)
+        for anchor in normalized_scripture_anchors(str(raw or "")):
             if anchor not in seen:
                 anchors.append(anchor)
                 seen.add(anchor)
