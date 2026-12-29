@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import gzip
 import hashlib
+import io
 import json
 import sqlite3
 from pathlib import Path
@@ -647,6 +648,28 @@ def build_pack_payload(
     return payload
 
 
+def compress_offline_pack(raw: bytes) -> bytes:
+    """Compress pack JSON with a fixed, platform-independent gzip header.
+
+    ``gzip.compress`` writes a platform-specific OS identifier byte on older
+    Python versions, so a pack built on Linux differs from the committed
+    artifact built on macOS. ``GzipFile`` always writes OS ``0xFF`` (unknown),
+    and explicit ``filename``/``mtime``/``compresslevel`` values keep output
+    byte-for-byte deterministic.
+    """
+
+    buffer = io.BytesIO()
+    with gzip.GzipFile(
+        filename="",
+        mode="wb",
+        compresslevel=9,
+        fileobj=buffer,
+        mtime=0,
+    ) as handle:
+        handle.write(raw)
+    return buffer.getvalue()
+
+
 def write_offline_pack(
     database_path: str | Path,
     output_path: str | Path = DEFAULT_OUTPUT,
@@ -663,7 +686,7 @@ def write_offline_pack(
         separators=(",", ":"),
         sort_keys=True,
     ).encode("utf-8")
-    compressed = gzip.compress(raw, compresslevel=9, mtime=0)
+    compressed = compress_offline_pack(raw)
     if len(compressed) > MAX_PACK_GZIP_BYTES:
         raise ValueError(
             f"Offline lexical pack is {len(compressed)} bytes gzip; "

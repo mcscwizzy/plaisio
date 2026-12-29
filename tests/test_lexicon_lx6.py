@@ -211,6 +211,23 @@ def test_lx6_database_manifest_matches_logical_hash(lexical_database_path: Path)
     assert manifest["database"]["expanded_sha256"]
 
 
+def test_lx6_offline_pack_gzip_header_is_platform_independent():
+    payload = b'{"format_version":1,"pack_id":"lexicon"}'
+    first = pack_tool.compress_offline_pack(payload)
+    second = pack_tool.compress_offline_pack(payload)
+    assert first == second
+    assert gzip.decompress(first) == payload
+    # Fixed 10-byte header: gzip magic, deflate, no flags, mtime 0,
+    # maximum-compression XFL, and the fixed OS identifier 0xFF (unknown)
+    # instead of a platform-specific Linux (0x03) or macOS (0x13) byte.
+    assert first[:10] == b"\x1f\x8b\x08\x00\x00\x00\x00\x00\x02\xff"
+    assert first[4:8] == b"\x00\x00\x00\x00"
+    assert first[9] == 0xFF
+    committed = PACK_ARTIFACT.read_bytes()
+    assert committed[:10] == first[:10]
+    assert committed[9] == 0xFF
+
+
 def test_lx6_offline_pack_artifact_budget_manifest_and_content(
     pack_manifest, pack_payload, lexical_database_path: Path
 ):
