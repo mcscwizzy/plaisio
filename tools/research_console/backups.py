@@ -59,10 +59,23 @@ def _sha256_file(path: Path) -> str:
 
 
 def _safe_relpath(relative: str) -> Path:
+    if not isinstance(relative, str) or not relative.strip():
+        raise BackupError("BACKUP_MANIFEST_INVALID", "Backup manifest contains an empty file path.")
+    if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in relative) or "\\" in relative or relative.startswith("/"):
+        raise BackupError("BACKUP_MANIFEST_INVALID", "Backup manifest contains an unsafe file path.", path=relative[:120])
+    parts = relative.split("/")
+    if any(part in {"", ".", ".."} or len(part) > 200 for part in parts):
+        raise BackupError("BACKUP_MANIFEST_INVALID", "Backup manifest contains an unsafe file path.", path=relative[:120])
     candidate = Path(relative)
     if candidate.is_absolute() or ".." in candidate.parts:
-        raise BackupError("BACKUP_MANIFEST_INVALID", "Backup manifest contains an unsafe file path.", path=relative)
+        raise BackupError("BACKUP_MANIFEST_INVALID", "Backup manifest contains an unsafe file path.", path=relative[:120])
     return candidate
+
+
+def _replace_path(source: Path | str, target: Path | str) -> None:
+    """Single replace hook used by restore so tests can simulate interruption."""
+
+    os.replace(source, target)
 
 
 def _validate_backup_id(backup_id: str) -> str:
@@ -155,7 +168,9 @@ class BackupService:
 
         for dirname in INCLUDED_STATE_DIRS:
             source_dir = self.state_root / dirname
-            if not source_dir.exists() or not source_dir.is_dir() or source_dir.is_symlink():
+            if source_dir.is_symlink():
+                raise BackupError("BACKUP_SYMLINK_NOT_ALLOWED", "Backups do not follow symlinks.", path=dirname)
+            if not source_dir.exists() or not source_dir.is_dir():
                 continue
             for source in sorted(source_dir.rglob("*")):
                 if source.is_dir():
@@ -166,7 +181,9 @@ class BackupService:
 
         if include_transcript_cache:
             source_dir = self.state_root / "normalized"
-            if source_dir.exists() and source_dir.is_dir() and not source_dir.is_symlink():
+            if source_dir.is_symlink():
+                raise BackupError("BACKUP_SYMLINK_NOT_ALLOWED", "Backups do not follow symlinks.", path="normalized")
+            if source_dir.exists() and source_dir.is_dir():
                 for source in sorted(source_dir.rglob("*")):
                     if source.is_dir():
                         continue
@@ -175,6 +192,8 @@ class BackupService:
         console_dir = Path(self.config.console_dir)
         for filename in CONSOLE_CONFIG_FILENAMES:
             source = console_dir / filename
+            if source.is_symlink():
+                raise BackupError("BACKUP_SYMLINK_NOT_ALLOWED", "Backups do not follow symlinks.", path=f"state/console/{filename}")
             if source.exists() and source.is_file():
                 add_file(source, state_files_dir / "console" / filename, "console_config")
 
@@ -286,6 +305,15 @@ class BackupService:
             files = []
             issues.append({"path": "manifest.json", "issue": "files_not_array"})
         files_dir = directory / "files"
+        if files_dir.is_symlink():
+            return {
+                "valid": False,
+                "backup_id": validated,
+                "checksum_verified": False,
+                "file_count": len(files),
+                "issues": [{"path": "files", "issue": "unsafe_symlink"}],
+                "manifest_sha256": manifest_sha256,
+            }
         verified_count = 0
         covered_paths: set[str] = set()
         for entry in files:
@@ -301,6 +329,9 @@ class BackupService:
                 continue
             covered_paths.add(safe_relative.as_posix())
             target = files_dir / safe_relative
+            if target.is_symlink():
+                issues.append({"path": relative, "issue": "unsafe_symlink"})
+                continue
             if not target.is_file():
                 issues.append({"path": relative, "issue": "missing_file"})
                 continue
@@ -311,6 +342,10 @@ class BackupService:
             verified_count += 1
         if files_dir.is_dir():
             for item in sorted(files_dir.rglob("*")):
+                if item.is_symlink():
+                    relative = item.relative_to(files_dir).as_posix() if item.is_relative_to(files_dir) else str(item)
+                    issues.append({"path": relative, "issue": "unsafe_symlink"})
+                    continue
                 if item.is_file():
                     relative = item.relative_to(files_dir).as_posix()
                     if relative not in covered_paths:
@@ -336,7 +371,7 @@ class BackupService:
             return []
         rows: list[dict[str, Any]] = []
         for entry in sorted(self.backup_dir.iterdir(), key=lambda path: path.name, reverse=True):
-            if not entry.is_dir() or entry.name.startswith("."):
+            if entry.is_symlink() or not entry.is_dir() or entry.name.startswith("."):
                 continue
             manifest_path = entry / self.manifest_name
             if not manifest_path.is_file():
@@ -381,12 +416,6 @@ class BackupService:
         restored_by: str = "operator",
     ) -> dict[str, Any]:
         validated = _validate_backup_id(backup_id)
-        if not confirm:
-            raise BackupError(
-                "BACKUP_CONFIRMATION_REQUIRED",
-                "Restoring a backup requires explicit confirmation and replaces current private console state.",
-                backup_id=validated,
-            )
         verification = self.verify_backup(validated)
         if not verification["valid"]:
             raise BackupError(
@@ -409,32 +438,81 @@ class BackupService:
             "console_files": [str(entry["path"]) for entry in files if entry.get("category") == "console_config"],
         }
         if dry_run:
+            # Dry-run validates checksums and returns the plan without any writes.
             return {"restored": False, "dry_run": True, **plan}
-
+        if not confirm:
+            raise BackupError(
+                "BACKUP_CONFIRMATION_REQUIRED",
+                "Restoring a backup requires explicit confirmation and replaces current private console state.",
+                backup_id=validated,
+            )
         pre_restore = self.create_backup(include_transcript_cache=include_transcript_cache, created_by=f"{restored_by}:pre-restore")
+        try:
+            applied = self._apply_backup(validated)
+        except BaseException as exc:
+            rollback_ok = False
+            rollback_error = None
+            try:
+                self._apply_backup(str(pre_restore["backup_id"]))
+                rollback_ok = True
+            except BaseException as rollback_exc:  # pragma: no cover - double fault path
+                rollback_error = type(rollback_exc).__name__
+            raise BackupError(
+                "BACKUP_RESTORE_INTERRUPTED",
+                "Restore did not complete; the console attempted automatic rollback from the pre-restore backup.",
+                backup_id=validated,
+                pre_restore_backup_id=pre_restore.get("backup_id"),
+                rolled_back=rollback_ok,
+                rollback_error=rollback_error,
+                error=type(exc).__name__,
+                detail=str(exc)[:300],
+            ) from exc
+        return {
+            "restored": True,
+            "dry_run": False,
+            **plan,
+            **applied,
+            "pre_restore_backup_id": pre_restore["backup_id"],
+            "restored_by": restored_by,
+            "restored_at": _utc_now(),
+        }
+
+    def _apply_backup(self, backup_id: str) -> dict[str, Any]:
+        """Apply a verified backup snapshot to private live state."""
+
+        validated = _validate_backup_id(backup_id)
+        manifest = self.read_manifest(validated)
+        files = [entry for entry in manifest.get("files", []) if isinstance(entry, Mapping)]
+        included_dirs = [str(item) for item in manifest.get("included_state_dirs", []) if isinstance(item, str)]
+        include_transcript_cache = bool(manifest.get("include_transcript_cache"))
         backup_directory = self._backup_path(validated)
         files_dir = backup_directory / "files"
+        if files_dir.is_symlink():
+            raise BackupError("RESTORE_PATH_UNSAFE", "Backup files directory must not be a symlink.")
         staging_root = self.state_root / f".restore-{validated}-{secrets.token_hex(4)}"
         staging_root.mkdir(parents=True, exist_ok=False)
         try:
             for entry in files:
                 relative = _safe_relpath(str(entry["path"]))
                 source = files_dir / relative
+                if source.is_symlink():
+                    raise BackupError("RESTORE_PATH_UNSAFE", "Backup files must not be symlinks.", path=relative.as_posix())
                 destination = staging_root / "files" / relative
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(source, destination)
 
-            # Restore SQLite databases atomically one by one, after pre-restore backup.
             restored_databases: list[str] = []
             for filename in SQLITE_DB_FILENAMES:
                 staged_db = staging_root / "files" / "state" / filename
                 live_db = self.state_root / filename
                 if not staged_db.is_file():
                     continue
+                if live_db.is_symlink():
+                    raise BackupError("RESTORE_PATH_UNSAFE", "Live database must not be a symlink.", path=filename)
                 temporary = self.state_root / f".{filename}.restore-{secrets.token_hex(4)}.tmp"
                 shutil.copy2(staged_db, temporary)
                 try:
-                    os.replace(temporary, live_db)
+                    _replace_path(temporary, live_db)
                 finally:
                     if temporary.exists():
                         temporary.unlink(missing_ok=True)
@@ -444,7 +522,6 @@ class BackupService:
                         sidecar.unlink()
                 restored_databases.append(filename)
 
-            # Restore complete state directories for included categories.
             restored_directories: list[str] = []
             for dirname in INCLUDED_STATE_DIRS + (("normalized",) if include_transcript_cache else ()):
                 if dirname not in included_dirs and dirname != "normalized":
@@ -454,20 +531,21 @@ class BackupService:
                 staged_dir = staging_root / "files" / "state" / dirname
                 live_dir = self.state_root / dirname
                 old_dir = self.state_root / f".{dirname}.restore-old-{secrets.token_hex(4)}"
+                if live_dir.is_symlink():
+                    raise BackupError("RESTORE_PATH_UNSAFE", "State directory must not be a symlink.", path=dirname)
                 if live_dir.exists():
-                    if live_dir.is_symlink():
-                        raise BackupError("RESTORE_PATH_UNSAFE", "State directory must not be a symlink.", path=dirname)
-                    os.replace(live_dir, old_dir)
+                    _replace_path(live_dir, old_dir)
                 if staged_dir.is_dir():
-                    os.replace(staged_dir, live_dir)
+                    _replace_path(staged_dir, live_dir)
                 else:
                     live_dir.mkdir(parents=True, exist_ok=True)
                 shutil.rmtree(old_dir, ignore_errors=True)
                 restored_directories.append(dirname)
 
-            # Restore private console configuration files but preserve local session tokens/secret.
             restored_console_files: list[str] = []
             console_dir = Path(self.config.console_dir)
+            if console_dir.is_symlink():
+                raise BackupError("RESTORE_PATH_UNSAFE", "Console configuration directory must not be a symlink.")
             console_dir.mkdir(parents=True, exist_ok=True)
             for entry in files:
                 if entry.get("category") != "console_config":
@@ -480,37 +558,21 @@ class BackupService:
                     continue
                 staged_file = staging_root / "files" / relative
                 live_file = console_dir / filename
+                if live_file.is_symlink():
+                    raise BackupError("RESTORE_PATH_UNSAFE", "Console config file must not be a symlink.", path=filename)
                 temporary = console_dir / f".{filename}.restore-{secrets.token_hex(4)}.tmp"
                 shutil.copy2(staged_file, temporary)
                 try:
-                    os.replace(temporary, live_file)
+                    _replace_path(temporary, live_file)
                 finally:
                     if temporary.exists():
                         temporary.unlink(missing_ok=True)
                 restored_console_files.append(filename)
-
             return {
-                "restored": True,
-                "dry_run": False,
-                **plan,
                 "restored_databases": restored_databases,
                 "restored_directories": restored_directories,
                 "restored_console_files": restored_console_files,
-                "pre_restore_backup_id": pre_restore["backup_id"],
-                "restored_by": restored_by,
-                "restored_at": _utc_now(),
             }
-        except BackupError:
-            raise
-        except Exception as exc:
-            raise BackupError(
-                "BACKUP_RESTORE_FAILED",
-                "Restore failed; the pre-restore backup is available for manual recovery.",
-                backup_id=validated,
-                pre_restore_backup_id=pre_restore.get("backup_id"),
-                error=type(exc).__name__,
-                detail=str(exc)[:300],
-            ) from exc
         finally:
             shutil.rmtree(staging_root, ignore_errors=True)
 

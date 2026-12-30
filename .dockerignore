@@ -16,6 +16,8 @@ env/
 node_modules/
 .bhf/
 .bhf-data/
+.bhf-data/podcast-research/**
+.bhf-benchmark-evidence/
 local.config.json
 .env
 .env.*
@@ -43,6 +45,7 @@ tests/
 .github/
 mobile/
 tools/
+tools/research_console/**
 examples/
 profiles/
 requirements-gui.txt

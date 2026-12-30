@@ -129,7 +129,8 @@
 
   <section class="card" aria-labelledby="output-heading" data-testid="publication-output">
     <h2 id="output-heading">Private output and verification</h2>
-    <p class="hint">Default private output directory: <code>{{ view.default_output_dir }}</code>. Output inside the repository must stay under the isolated private console state directory; tracked, public runtime, CKL, docs, tests, and tools paths are rejected server-side.</p>
+    <p class="hint">Default private output directory: <code>{{ view.default_output_dir }}</code>. Output must stay under the isolated private console state directory; tracked, public runtime, CKL, docs, tests, tools, and symlinked paths are rejected server-side.</p>
+    <p><a class="button secondary compact" href="/git?source_id={{ view.selected_source_id|urlencode }}&channel={{ view.selected_channel|urlencode }}">Prepare authorized Git publication →</a></p>
     <div class="summary-grid">
       <p><strong>Output directory</strong><code>{{ view.resolved_output_dir or view.output_dir }}</code></p>
       <p><strong>Directory exists</strong>{{ 'yes' if view.output_files.exists else 'no' }}</p>

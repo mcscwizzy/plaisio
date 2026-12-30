@@ -32,13 +32,16 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--demo", action="store_true", help="Use the isolated, clearly marked synthetic demonstration workspace.")
     parser.add_argument("--rebuild-demo", action="store_true", help="Rebuild the isolated synthetic demonstration workspace from bundled synthetic fixtures.")
-    parser.add_argument("--state-dir", default=None, help="Private isolated state root (default: ignored .bhf-data/research-console).")
+    parser.add_argument("--state-dir", default=None, help="Private isolated state root (default: ignored .bhf-data/podcast-research).")
     parser.add_argument("--registry", default=None, help="Private draft registry path (never the tracked source registry).")
     parser.add_argument("--host", default=DEFAULT_HOST, help=f"Loopback bind host (default: {DEFAULT_HOST}).")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT, help=f"Port (default: {DEFAULT_PORT}).")
     parser.add_argument("--allow-non-loopback", action="store_true", help="Explicitly allow binding a non-loopback address. Not recommended.")
     parser.add_argument("--operator-token", default=None, help="Operator token (default: env or private token file).")
     parser.add_argument("--reviewer-token", default=None, help="Reviewer token (default: env or private token file).")
+    parser.add_argument("--git-repo-root", default=None, help="Isolated Git repository root for the authorized publication workflow (default: current repository).")
+    parser.add_argument("--git-binary", default=None, help="Local git executable (default: git or env).")
+    parser.add_argument("--gh-binary", default=None, help="Local GitHub CLI executable (default: gh or env).")
     return parser
 
 
@@ -55,6 +58,9 @@ def main(argv: list[str] | None = None) -> int:
             reviewer_token=args.reviewer_token,
             demo=bool(args.demo or args.rebuild_demo),
             allow_non_loopback=bool(args.allow_non_loopback),
+            git_repo_root=args.git_repo_root,
+            git_binary=args.git_binary,
+            gh_binary=args.gh_binary,
         )
     except ConsoleConfigError as exc:
         print(f"Research Console configuration error: {exc.code}: {exc.message}", file=sys.stderr)
@@ -89,11 +95,14 @@ def main(argv: list[str] | None = None) -> int:
     print(f"  operator (worker/queue/settings/prompts): {config.operator_token}")
     print(f"  reviewer (editorial/rights/publication): {config.reviewer_token}")
     print("Open the URL in a local browser and sign in with one token.")
+    print("Access logging is disabled so local tokens and private research paths are not written to logs.")
     print()
 
     import uvicorn
 
-    uvicorn.run(app, host=bind_host, port=config.port, log_level="info", access_log=True)
+    # Keep request/access logs disabled: query strings and paths may contain
+    # private console state, and session tokens must never be logged.
+    uvicorn.run(app, host=bind_host, port=config.port, log_level="warning", access_log=False)
     return 0
 
 

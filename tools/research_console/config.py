@@ -32,6 +32,9 @@ DEFAULT_STATE_ENV = "BHF_RESEARCH_CONSOLE_STATE_DIR"
 DEFAULT_OPERATOR_TOKEN_ENV = "BHF_RESEARCH_CONSOLE_OPERATOR_TOKEN"
 DEFAULT_REVIEWER_TOKEN_ENV = "BHF_RESEARCH_CONSOLE_REVIEWER_TOKEN"
 DEFAULT_SESSION_SECRET_ENV = "BHF_RESEARCH_CONSOLE_SESSION_SECRET"
+DEFAULT_GIT_BINARY_ENV = "BHF_RESEARCH_CONSOLE_GIT_BINARY"
+DEFAULT_GH_BINARY_ENV = "BHF_RESEARCH_CONSOLE_GH_BINARY"
+DEFAULT_GIT_REPO_ENV = "BHF_RESEARCH_CONSOLE_GIT_REPO_ROOT"
 DEFAULT_SETTINGS = {
     "worker": {
         "batch_size": DEFAULT_BATCH_SIZE,
@@ -180,6 +183,9 @@ class ConsoleConfig:
     session_secret: str = ""
     demo: bool = False
     clock: Any = None
+    git_repo_root: Path = field(default_factory=lambda: ROOT)
+    git_binary: str = "git"
+    gh_binary: str = "gh"
     tracked_registry_path: Path = field(default_factory=lambda: ROOT / "framework/research/podcasts/sources.json")
 
     @property
@@ -205,6 +211,9 @@ class ConsoleConfig:
         demo: bool = False,
         clock: Any = None,
         allow_non_loopback: bool = False,
+        git_repo_root: Path | str | None = None,
+        git_binary: str | None = None,
+        gh_binary: str | None = None,
     ) -> "ConsoleConfig":
         resolved_host = validate_bind_host(host, allow_non_loopback=allow_non_loopback)
         resolved_port = validate_port(port)
@@ -237,6 +246,20 @@ class ConsoleConfig:
             reviewer_token,
         )
         effective_secret = _resolve_session_secret(console_dir, session_secret)
+        raw_git_repo = git_repo_root or os.environ.get(DEFAULT_GIT_REPO_ENV) or repo_root
+        git_repo = Path(raw_git_repo).expanduser()
+        if not git_repo.is_absolute():
+            git_repo = repo_root / git_repo
+        if git_repo.is_symlink():
+            raise ConsoleConfigError("CONSOLE_GIT_REPO_UNSAFE", "Git repository root must not be a symlink.")
+        resolved_git_repo = git_repo.resolve()
+        if not resolved_git_repo.is_dir():
+            raise ConsoleConfigError("CONSOLE_GIT_REPO_INVALID", "Git repository root must be an existing directory.")
+        resolved_git_binary = str(git_binary or os.environ.get(DEFAULT_GIT_BINARY_ENV) or "git").strip()
+        resolved_gh_binary = str(gh_binary or os.environ.get(DEFAULT_GH_BINARY_ENV) or "gh").strip()
+        for label, value in (("git", resolved_git_binary), ("gh", resolved_gh_binary)):
+            if not value or any(ord(ch) < 0x20 for ch in value) or "\x00" in value:
+                raise ConsoleConfigError("CONSOLE_GIT_BINARY_INVALID", f"The {label} executable path is invalid.")
         return cls(
             root=repo_root,
             state_dir=state_root,
@@ -251,6 +274,9 @@ class ConsoleConfig:
             session_secret=effective_secret,
             demo=bool(demo),
             clock=clock,
+            git_repo_root=resolved_git_repo,
+            git_binary=resolved_git_binary,
+            gh_binary=resolved_gh_binary,
             tracked_registry_path=tracked_registry,
         )
 

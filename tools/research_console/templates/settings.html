@@ -200,6 +200,11 @@
                   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                   <button type="submit" class="secondary compact">Verify checksums</button>
                 </form>
+                <form method="post" action="/settings/backups/{{ backup.backup_id|urlencode }}/restore" class="inline-form">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                  <input type="hidden" name="dry_run" value="yes">
+                  <button type="submit" class="secondary compact">Dry-run restore</button>
+                </form>
               {% endif %}
             </td>
           </tr>
@@ -226,7 +231,7 @@
       </section>
       <section class="card card-note" aria-labelledby="restore-heading">
         <h3 id="restore-heading">Restore backup</h3>
-        <p class="hint">Restore first validates the manifest and checksums, then creates an automatic pre-restore backup of the current state, then replaces private databases and JSON/directory state. Authentication tokens and signing secret are preserved and never part of backups.</p>
+        <p class="hint">Restore first validates the manifest and checksums, then creates an automatic pre-restore backup of the current state, then replaces private databases and JSON/directory state. If restore is interrupted, the console attempts automatic rollback from the pre-restore backup. Authentication tokens and signing secret are preserved and never part of backups. Dry-run validates checksums and reports the restore plan without making any writes.</p>
         {% if view.backups %}
           <form method="post" action="/settings/backups/restore" class="stack-form" data-loading-form>
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">

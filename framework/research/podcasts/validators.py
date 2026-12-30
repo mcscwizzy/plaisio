@@ -2207,6 +2207,24 @@ def validate_proposal(
                     "Proposal file content does not match the validated envelope hash.",
                 )
 
+    # Worker proposals are draft research only. They cannot grant editorial
+    # review, rights, or publication authorization; only human review actions can.
+    proposal_forbidden = sorted(
+        key
+        for key in proposal
+        if str(key).lower() in {
+            "review_decision", "reviewed_by", "reviewed_at", "editorial_decision",
+            "rights_decision", "rights_decisions", "publication_decision", "approved_by",
+        }
+    )
+    if proposal_forbidden:
+        _err(
+            errors,
+            E.PROPOSAL_AUTHORIZATION_FORBIDDEN,
+            "proposal",
+            "Worker proposals cannot include review, rights, or publication authorization fields.",
+            fields=proposal_forbidden,
+        )
     observations = proposal.get("observations")
     if not isinstance(observations, list):
         _err(errors, E.FIELD_TYPE_INVALID, "observations", "observations must be an array.")
@@ -2291,6 +2309,35 @@ def validate_proposal(
                 _join(obs_path, "episode_id"),
                 "Observation episode_id is outside the assigned job scope.",
                 value=observation.get("episode_id"),
+            )
+        forbidden_fields = sorted(
+            key
+            for key in observation
+            if str(key).lower() in {
+                "decision", "decision_id", "review_decision", "reviewed_by", "reviewed_at",
+                "reviewer_id", "approved_by", "approval", "rights_decision", "publication_decision",
+            }
+            or "decision" in str(key).lower()
+        )
+        if forbidden_fields:
+            _err(
+                errors,
+                E.PROPOSAL_AUTHORIZATION_FORBIDDEN,
+                _join(obs_path, "authorization"),
+                "Worker proposals cannot include review, rights, or publication authorization fields.",
+                fields=forbidden_fields,
+            )
+        if (
+            observation.get("review_status") not in {None, "draft"}
+            or observation.get("editorial_disposition") not in {None, "pending"}
+            or observation.get("publication_status") not in {None, "draft", "withheld"}
+            or observation.get("publication_eligibility") not in {None, "ineligible"}
+        ):
+            _err(
+                errors,
+                E.PROPOSAL_AUTHORIZATION_FORBIDDEN,
+                _join(obs_path, "authorization"),
+                "Worker proposals must remain draft, pending, and ineligible for publication.",
             )
         errors.extend(validate_observation(
             observation,

@@ -25,6 +25,7 @@ from framework.research.podcasts import (
     episode_fingerprint,
     podcast_metadata_fingerprint,
 )
+from framework.research.podcasts.workers import AUTH_OR_USAGE_CODES
 from framework.research.podcasts.queue import QueueError, QueueStore
 from framework.research.podcasts.review import (
     ALLOWED_CONFLICT_FOR_APPROVAL,
@@ -37,7 +38,7 @@ from framework.research.podcasts.review import (
     REVIEW_DECISIONS,
 )
 from framework.research.podcasts.review_store import ReviewStore
-from framework.research.podcasts.security import safe_join
+from framework.research.podcasts.security import SecurityError, safe_join
 from framework.research.podcasts.storage import atomic_write_json
 from framework.research.podcasts.validators import (
     ALLOWED_CHANNELS,
@@ -64,7 +65,12 @@ from .config import (
     validate_bind_host,
     validate_port,
 )
-from .security import ConsoleSecurityError, reject_credential_fields
+from .git_workflow import GitWorkflowError, GitWorkflowService
+from .security import (
+    ConsoleSecurityError,
+    redact_text,
+    reject_credential_fields,
+)
 from .store import ConsoleStore
 
 EDITOR_ADVANCED_JSON_FIELDS = {
@@ -83,6 +89,8 @@ EDITOR_LIST_FIELDS = (
 )
 EDITOR_TEXT_FIELDS = ("observation", "evidence_boundary_note", "ai_disclosure")
 SOURCE_PROTECTED_OUTPUT_NAMES = {"bhf_web", "framework", "canonical_library", "docs", "tests", "tools", "scripts", "state"}
+SMOKE_STATUS_FILENAME = "synthetic-smoke-test.json"
+WORKER_SESSION_LOG_RELPATH = ("logs", "worker-sessions.jsonl")
 
 
 class ConsoleActionError(Exception):
@@ -189,6 +197,9 @@ class ConsoleService:
 
     def backup_service(self) -> BackupService:
         return BackupService(self.config)
+
+    def git_service(self) -> GitWorkflowService:
+        return GitWorkflowService(self.config, console_store=self.console_store())
 
     def workspace(self) -> ResearchWorkspace:
         return ResearchWorkspace(
@@ -1225,6 +1236,15 @@ class ConsoleService:
                 "reason_code": (result.get("pause_reason_code") or reason_code or None),
             },
         )
+        updated_job = queue.queue.get_job(job_id) or {}
+        self._append_worker_log(
+            f"queue_{action}",
+            job_id=job_id,
+            adapter=str(updated_job.get("worker_adapter") or "") or None,
+            actor=actor,
+            role=role,
+            details={"job_status": updated_job.get("status"), "reason_code": reason_code or None},
+        )
         return result
 
     def recover_expired(self, *, actor: str, role: str) -> dict[str, Any]:
@@ -1242,10 +1262,303 @@ class ConsoleService:
                 "temp_file_count": result.get("temp_file_count"),
             },
         )
+        for entry in result.get("jobs") or []:
+            if isinstance(entry, Mapping):
+                self._append_worker_log(
+                    "lease_recovered",
+                    job_id=str(entry.get("job_id") or ""),
+                    actor=actor,
+                    role=role,
+                    details={"recovered_job_count": result.get("recovered_job_count")},
+                )
         return result
 
     # ------------------------------------------------------------------
     # Worker Manager
+
+    def _worker_log_path(self) -> Path:
+        path = safe_join(self.config.state_dir, *WORKER_SESSION_LOG_RELPATH)
+        logs_dir = path.parent
+        if logs_dir.is_symlink() or path.is_symlink():
+            raise ConsoleActionError("WORKER_LOG_PATH_UNSAFE", "Worker session log path must not be a symlink.")
+        return path
+
+    def _append_worker_log(
+        self,
+        event: str,
+        *,
+        job_id: str,
+        session_id: str | None = None,
+        adapter: str | None = None,
+        actor: str = "local-console",
+        role: str = "system",
+        details: Mapping[str, Any] | None = None,
+    ) -> None:
+        """Append a metadata-only worker session log line (no transcripts or secrets)."""
+
+        try:
+            path = self._worker_log_path()
+            path.parent.mkdir(parents=True, exist_ok=True)
+            payload = {
+                "timestamp": _utc_now(),
+                "event": redact_text(event, limit=80),
+                "job_id": redact_text(job_id, limit=120),
+                "session_id": redact_text(session_id, limit=120) if session_id else None,
+                "adapter": redact_text(adapter, limit=80) if adapter else None,
+                "actor": redact_text(actor, limit=120),
+                "role": redact_text(role, limit=40),
+                "details": {
+                    str(key): redact_text(value, limit=200) if isinstance(value, (str, int, float, bool)) else None
+                    for key, value in (details or {}).items()
+                    if str(key).lower() not in {"prompt", "prompt_text", "transcript", "transcript_text", "observation"}
+                },
+            }
+            with path.open("a", encoding="utf-8") as handle:
+                handle.write(json.dumps(payload, ensure_ascii=False, sort_keys=True) + "\n")
+        except Exception:
+            # Operational logging must never block queue/worker actions.
+            pass
+
+    def _read_worker_log(self, *, limit: int = 20) -> list[dict[str, Any]]:
+        try:
+            path = self._worker_log_path()
+        except Exception:
+            return []
+        if not path.is_file():
+            return []
+        try:
+            lines = path.read_text(encoding="utf-8").splitlines()[-limit:]
+        except OSError:
+            return []
+        rows: list[dict[str, Any]] = []
+        for line in reversed(lines):
+            try:
+                item = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(item, dict):
+                rows.append(item)
+        return rows
+
+    def _smoke_status_path(self) -> Path:
+        path = Path(self.config.console_dir) / SMOKE_STATUS_FILENAME
+        if path.is_symlink():
+            raise ConsoleActionError("SMOKE_STATUS_PATH_UNSAFE", "Synthetic smoke status path must not be a symlink.")
+        return path
+
+    def synthetic_smoke_status(self) -> dict[str, Any]:
+        path = self._smoke_status_path()
+        stored: dict[str, Any] | None = None
+        if path.is_file():
+            try:
+                payload = json.loads(path.read_text(encoding="utf-8"))
+                if isinstance(payload, dict):
+                    stored = payload
+            except (OSError, ValueError):
+                stored = None
+        if stored is None:
+            return {
+                "status": "outstanding",
+                "label": "Outstanding — operator-attended Freebuff execution has not been recorded",
+                "recorded_by": None,
+                "recorded_at": None,
+                "note": (
+                    "The console does not execute or simulate a real Freebuff session. An operator must run the "
+                    "documented synthetic smoke procedure manually and record the outcome here."
+                ),
+                "attended_execution_outstanding": True,
+            }
+        status = str(stored.get("status") or "outstanding")
+        return {
+            "status": status,
+            "label": {
+                "outstanding": "Outstanding — operator-attended Freebuff execution has not been recorded",
+                "in_progress": "In progress — operator-attended execution started but not recorded complete",
+                "completed": "Operator-attested synthetic smoke test recorded complete",
+            }.get(status, status),
+            "recorded_by": stored.get("recorded_by"),
+            "recorded_at": stored.get("recorded_at"),
+            "note": stored.get("note") or "",
+            "attended_execution_outstanding": status != "completed",
+        }
+
+    def prepare_synthetic_smoke_from_form(
+        self,
+        form: Mapping[str, Any],
+        *,
+        actor: str,
+        role: str,
+    ) -> dict[str, Any]:
+        reject_credential_fields(form)
+        if not self.config.is_demo_workspace:
+            raise ConsoleActionError(
+                "SMOKE_SYNTHETIC_WORKSPACE_REQUIRED",
+                "Console smoke preparation is limited to the marked isolated synthetic demo workspace. Use the documented synthetic CLI procedure for other isolated state roots.",
+            )
+        operator_id = str(form.get("operator_id") or "").strip()
+        if not operator_id:
+            raise ConsoleActionError("OPERATOR_ID_REQUIRED", "Enter your operator identity before preparing the synthetic smoke workflow.")
+        if str(form.get("confirm") or "").lower() not in {"yes", "on", "true", "1"}:
+            raise ConsoleActionError("CONFIRMATION_REQUIRED", "Preparing a synthetic Freebuff smoke job requires explicit confirmation.")
+        source_id = "pri5-workshop"
+        episode_id = "pri5-workshop:ep-inferred"
+        budget = _parse_optional_int(form.get("budget_minutes"), name="Session budget", minimum=45, maximum=50) or 45
+        queue = self.queue_service()
+        result = queue.enqueue_job(
+            source_id=source_id,
+            episode_ids=[episode_id],
+            registry_path=queue.registry_path,
+            adapter="freebuff-interactive",
+            template_id=PRI5_TEMPLATE_ID,
+            batch_size=1,
+            session_budget_minutes=budget,
+            max_attempts=1,
+        )
+        job_id = str(result["job_id"])
+        prompt = queue.next_prompt(job_id, budget_minutes=budget)
+        self._log(
+            actor=operator_id,
+            role=role,
+            action="synthetic_smoke_prepared",
+            target_type="job",
+            target_id=job_id,
+            details={
+                "job_id": job_id,
+                "source_id": source_id,
+                "episode_id": episode_id,
+                "adapter": "freebuff-interactive",
+                "prompt_sha256": prompt.get("prompt_sha256"),
+                "session_id": prompt.get("session_id"),
+            },
+        )
+        self._append_worker_log(
+            "synthetic_smoke_prepared",
+            job_id=job_id,
+            session_id=str(prompt.get("session_id") or "") or None,
+            adapter="freebuff-interactive",
+            actor=operator_id,
+            role=role,
+            details={"episode_id": episode_id, "budget_minutes": budget},
+        )
+        return {"job_id": job_id, "session_id": prompt.get("session_id")}
+
+    def record_smoke_outcome_from_form(
+        self,
+        form: Mapping[str, Any],
+        *,
+        actor: str,
+        role: str,
+    ) -> dict[str, Any]:
+        reject_credential_fields(form)
+        operator_id = str(form.get("operator_id") or "").strip()
+        if not operator_id:
+            raise ConsoleActionError("OPERATOR_ID_REQUIRED", "Enter your operator identity before recording the synthetic smoke outcome.")
+        if str(form.get("confirm") or "").lower() not in {"yes", "on", "true", "1"}:
+            raise ConsoleActionError("CONFIRMATION_REQUIRED", "Recording a synthetic smoke-test outcome requires explicit confirmation.")
+        status = str(form.get("status") or "").strip()
+        if status not in {"outstanding", "in_progress", "completed"}:
+            raise ConsoleActionError("SMOKE_STATUS_INVALID", "Choose outstanding, in_progress, or completed.")
+        note = str(form.get("note") or "").strip()
+        if len(note) > 600:
+            raise ConsoleActionError("SMOKE_NOTE_TOO_LONG", "Smoke-test note must be at most 600 characters.")
+        if status == "completed" and not note:
+            raise ConsoleActionError(
+                "SMOKE_NOTE_REQUIRED",
+                "Describe the operator-attended synthetic run before recording completion.",
+            )
+        payload = {
+            "schema_version": "1.0",
+            "status": status,
+            "recorded_by": operator_id,
+            "recorded_at": _utc_now(),
+            "note": note,
+            "synthetic_only": True,
+            "console_executed_attended_session": False,
+        }
+        path = self._smoke_status_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        atomic_write_json(path, payload)
+        self._log(
+            actor=operator_id,
+            role=role,
+            action="synthetic_smoke_outcome_recorded",
+            target_type="synthetic_smoke",
+            target_id="freebuff",
+            details={"status": status, "note": note[:200]},
+        )
+        return self.synthetic_smoke_status()
+
+    @staticmethod
+    def _classify_session(session: Mapping[str, Any], *, now: str) -> dict[str, Any]:
+        status = str(session.get("status") or "unknown")
+        lease = str(session.get("lease_expires_at") or "")
+        stop_reason = str(session.get("stop_reason") or "")
+        expired = status == "active" and bool(lease) and lease <= now
+        if status == "active":
+            operational_state = "expired" if expired else "active_unverified"
+            label = "Expired lease — session record needs recovery" if expired else "Active session record — execution unverified"
+            note = (
+                "The lease expired. Treat the worker as stopped/interrupted; recover the lease before continuing."
+                if expired
+                else "A session record exists, but the console cannot see or confirm an external Freebuff process. Do not assume a worker is running."
+            )
+        elif status == "stopped":
+            if stop_reason == "completed":
+                operational_state = "completed"
+                label = "Completed session"
+                note = "The session stopped after completing assigned work or a checkpoint batch."
+            elif stop_reason in AUTH_OR_USAGE_CODES or "USAGE_LIMIT" in stop_reason or "AUTH" in stop_reason:
+                operational_state = "paused_limit"
+                label = "Stopped by provider authentication or usage limit"
+                note = "Provider limits are preserved and never bypassed. Resumable state remains in the queue for a later attended session."
+            elif stop_reason in {"replaced_by_next_prompt", "interrupted", "WORKER_TRANSIENT_ERROR"} or "WORKER_" in stop_reason:
+                operational_state = "interrupted"
+                label = "Interrupted or replaced session"
+                note = "The session ended before finishing all assigned episodes. Ingest completed proposals and resume remaining work."
+            else:
+                operational_state = "stopped"
+                label = f"Stopped session ({stop_reason or 'reason not recorded'})"
+                note = "The session is no longer active."
+        else:
+            operational_state = status
+            label = status.replace("_", " ")
+            note = ""
+        return {
+            "operational_state": operational_state,
+            "operational_label": label,
+            "operational_note": note,
+            "lease_expired": expired,
+            "execution_verified": False,
+        }
+
+    @staticmethod
+    def _classify_job_worker_state(job: Mapping[str, Any], active_session: Mapping[str, Any] | None, *, now: str) -> dict[str, Any]:
+        job_status = str(job.get("status") or "unknown")
+        if active_session is not None:
+            classification = ConsoleService._classify_session(active_session, now=now)
+            state = classification["operational_state"]
+            return {
+                "state": state,
+                "label": classification["operational_label"],
+                "note": classification["operational_note"],
+                "execution_verified": False,
+            }
+        mapping = {
+            "completed": ("completed", "Completed", "All assigned work completed. Review determines editorial outcomes."),
+            "paused": ("paused", "Paused", "The job is paused; no new prompt is generated until resumed."),
+            "failed": ("failed", "Failed", "A worker failure reached a terminal state."),
+            "cancelled": ("cancelled", "Cancelled", "The job was cancelled by an operator."),
+            "review_required": ("review_required", "Review required", "Recovery or retry requires operator review."),
+            "pending": ("pending", "Pending", "Ready for a prompt or continuation session; no worker is running."),
+            "retry_wait": ("retry_wait", "Retry waiting", "Waiting for an operator retry after a worker failure; no worker is running."),
+            "running": (
+                "unverified",
+                "Running without an active session record (unverified)",
+                "No active session record exists. Do not assume a worker is running; recover or start a prompt.",
+            ),
+        }
+        state, label, note = mapping.get(job_status, (job_status, job_status.replace("_", " "), ""))
+        return {"state": state, "label": label, "note": note, "execution_verified": False}
 
     def worker_view(
         self,
@@ -1272,14 +1585,36 @@ class ConsoleService:
                 raise ConsoleActionError("QUEUE_JOB_UNKNOWN", "Job does not exist in the local queue.", status_code=404, job_id=selected_id)
             rows = queue_store.job_episodes(selected_id)
             sessions = queue_store.sessions_for_job(selected_id)
-            parsed_sessions = [
-                {
-                    **session,
-                    "assigned_episode_ids": self._json_list(session.get("assigned_episode_ids_json")),
-                    "prompt_available": bool(self.read_prompt_text(session.get("prompt_relpath")) is not None),
-                }
-                for session in sessions
-            ]
+            now = queue_store.now()
+            rows_by_id = {str(row.get("episode_id")): row for row in rows}
+            parsed_sessions = []
+            for session in sessions:
+                assigned_ids = self._json_list(session.get("assigned_episode_ids_json"))
+                classification = self._classify_session(session, now=now)
+                assigned_detail = []
+                for episode_id in assigned_ids:
+                    row = rows_by_id.get(episode_id) or {}
+                    assigned_detail.append(
+                        {
+                            "episode_id": episode_id,
+                            "status": row.get("status") or "unknown",
+                            "attempt_count": row.get("attempt_count"),
+                            "max_attempts": row.get("max_attempts"),
+                            "last_error_code": row.get("last_error_code"),
+                        }
+                    )
+                parsed_sessions.append(
+                    {
+                        **session,
+                        "assigned_episode_ids": assigned_ids,
+                        "assigned_episode_detail": assigned_detail,
+                        "assigned_count": len(assigned_ids),
+                        "assigned_completed_count": sum(1 for item in assigned_detail if item["status"] == "completed"),
+                        "assigned_remaining_count": sum(1 for item in assigned_detail if item["status"] not in {"completed", "cancelled"}),
+                        "prompt_available": bool(self.read_prompt_text(session.get("prompt_relpath")) is not None),
+                        **classification,
+                    }
+                )
             active_session = next((item for item in reversed(parsed_sessions) if item.get("status") == "active"), None)
             chosen_session = active_session
             if session_id.strip():
@@ -1293,6 +1628,15 @@ class ConsoleService:
                 for row in rows
                 if row.get("status") not in {"completed", "cancelled"}
             ]
+            worker_state = self._classify_job_worker_state(job, active_session, now=now)
+            expired = bool(
+                active_session and str(active_session.get("lease_expires_at") or "") <= now
+            )
+            interrupted_sessions = [
+                item
+                for item in parsed_sessions
+                if item.get("operational_state") in {"interrupted", "paused_limit", "expired"}
+            ]
             selected_job = {
                 "job": job,
                 "episodes": rows,
@@ -1303,6 +1647,7 @@ class ConsoleService:
                 "session_count": len(parsed_sessions),
                 "active_session": active_session,
                 "selected_session": chosen_session,
+                "assigned_episode_detail": (chosen_session or {}).get("assigned_episode_detail") or [],
                 "prompt_text": prompt_text,
                 "prompt_missing": bool(chosen_session) and prompt_text is None,
                 "inbox_files": self._inbox_files(selected_id),
@@ -1313,11 +1658,28 @@ class ConsoleService:
                 "job_events": queue_store.events(job_id=selected_id)[-20:],
                 "adapter_info": adapter_capabilities(str(job.get("worker_adapter") or ""), workspace=self.config.root),
                 "can_generate_prompt": job.get("status") in {"pending", "running"},
-                "requires_recover": bool(
-                    active_session and str(active_session.get("lease_expires_at") or "") <= queue_store.now()
-                ),
+                "requires_recover": expired,
                 "ingest_allowed": bool(self._inbox_files(selected_id)),
                 "budget_options": list(range(45, 51)),
+                "worker_state": worker_state,
+                "worker_state_label": worker_state["label"],
+                "worker_state_note": worker_state["note"],
+                "execution_verified": False,
+                "interrupted_sessions": interrupted_sessions,
+                "recovery": {
+                    "expired_lease": expired,
+                    "interrupted_session_count": len(interrupted_sessions),
+                    "remaining_count": len(remaining),
+                    "completed_count": sum(1 for row in rows if row.get("status") == "completed"),
+                    "can_recover": expired,
+                    "continuation_available": job.get("status") in {"pending", "running"} and not expired,
+                    "steps": [
+                        "Ingest any completed proposal files from the inbox first.",
+                        "Recover expired leases so interrupted episodes return to pending with attempt accounting.",
+                        "Generate a continuation prompt for unfinished episodes only; completed episodes are never reassigned.",
+                        "Start a fresh operator-attended session manually; the console never chains sessions or bypasses provider limits.",
+                    ],
+                },
             }
         return {
             "jobs": jobs,
@@ -1328,6 +1690,10 @@ class ConsoleService:
             "adapters": adapter_registry(workspace=self.config.root),
             "settings": self.settings["worker"],
             "state_root": str(self.config.state_dir),
+            "session_log": self._read_worker_log(limit=20),
+            "smoke": self.synthetic_smoke_status(),
+            "synthetic_workspace": self.config.is_demo_workspace,
+            "smoke_episode_id": "pri5-workshop:ep-inferred",
         }
 
     def generate_prompt(
@@ -1378,6 +1744,20 @@ class ConsoleService:
                 "template": result.get("template"),
             },
         )
+        self._append_worker_log(
+            "prompt_generated",
+            job_id=job_id,
+            session_id=str(result.get("session_id") or "") or None,
+            adapter=str(result.get("adapter") or "") or None,
+            actor=actor,
+            role=role,
+            details={
+                "assigned_count": len(result.get("assigned_episode_ids") or []),
+                "remaining_count": len(result.get("remaining_episode_ids") or []),
+                "budget_minutes": result.get("budget_minutes"),
+                "new_session": bool(new_session),
+            },
+        )
         return result
 
     def ingest_job(self, job_id: str, *, actor: str, role: str) -> dict[str, Any]:
@@ -1404,6 +1784,20 @@ class ConsoleService:
                     for item in (result.get("errors") or [])
                     if isinstance(item, Mapping)
                 ][:20],
+            },
+        )
+        self._append_worker_log(
+            "proposals_ingested",
+            job_id=job_id,
+            adapter=str(job.get("worker_adapter") or "") or None,
+            actor=actor,
+            role=role,
+            details={
+                "accepted_count": result.get("accepted_count"),
+                "duplicate_count": result.get("duplicate_count"),
+                "quarantined_count": result.get("quarantined_count"),
+                "rejected_count": result.get("rejected_count"),
+                "job_status": result.get("job_status"),
             },
         )
         return result
@@ -2056,25 +2450,27 @@ class ConsoleService:
         text = str(raw_output_dir or "").strip()
         if not text:
             raise ConsoleActionError("PUBLICATION_OUTPUT_REQUIRED", "Publication output directory is required.")
-        candidate = Path(text).expanduser()
-        if not candidate.is_absolute():
-            candidate = (self.config.state_dir / candidate).resolve()
-        else:
-            candidate = candidate.resolve()
-        if candidate.is_symlink():
-            raise ConsoleActionError("PUBLICATION_OUTPUT_UNSAFE", "Publication output directory must not be a symlink.")
+        import os as _os
+
+        state_root = self.config.state_dir.resolve()
+        raw_path = Path(text).expanduser()
+        if not raw_path.is_absolute():
+            raw_path = state_root / raw_path
+        candidate = Path(_os.path.abspath(raw_path))
+        if not candidate.is_relative_to(state_root):
+            raise ConsoleActionError(
+                "PUBLICATION_OUTPUT_UNSAFE",
+                "Publication output must stay under the isolated private console state directory.",
+            )
+        current = state_root
+        for part in candidate.relative_to(state_root).parts:
+            current = current / part
+            if current.is_symlink():
+                raise ConsoleActionError("PUBLICATION_OUTPUT_UNSAFE", "Publication output must not traverse symlinks.")
         if candidate == self.config.root.resolve():
             raise ConsoleActionError("PUBLICATION_OUTPUT_UNSAFE", "Publication output cannot be the repository root.")
-        if candidate.is_relative_to(self.config.root.resolve()):
-            try:
-                candidate.relative_to(self.config.state_dir.resolve())
-            except ValueError:
-                raise ConsoleActionError(
-                    "PUBLICATION_OUTPUT_UNSAFE",
-                    "Publication output inside the repository must stay under the isolated private console state directory.",
-                )
-            if any(part in SOURCE_PROTECTED_OUTPUT_NAMES for part in candidate.relative_to(self.config.root.resolve()).parts):
-                raise ConsoleActionError("PUBLICATION_OUTPUT_UNSAFE", "Publication output cannot target public runtime, CKL, or repository files.")
+        if any(part in SOURCE_PROTECTED_OUTPUT_NAMES for part in candidate.relative_to(state_root).parts):
+            raise ConsoleActionError("PUBLICATION_OUTPUT_UNSAFE", "Publication output cannot target protected runtime, CKL, docs, tests, or tool directories.")
         return candidate
 
     def publication_view(
@@ -2524,6 +2920,40 @@ class ConsoleService:
         return result
 
     # ------------------------------------------------------------------
+    # Authorized Git publication workflow
+
+    def git_view(
+        self,
+        *,
+        source_id: str = "",
+        channel: str = "",
+        output_dir: str = "",
+        verify_requested: bool = False,
+    ) -> dict[str, Any]:
+        return self.git_service().view(
+            source_id=source_id,
+            channel=channel,
+            output_dir=output_dir,
+            verify_requested=verify_requested,
+        )
+
+    def git_create_branch(self, form: Mapping[str, Any], *, actor: str, role: str) -> dict[str, Any]:
+        reject_credential_fields(form)
+        return self.git_service().create_branch(form, actor=actor, role=role)
+
+    def git_commit(self, form: Mapping[str, Any], *, actor: str, role: str) -> dict[str, Any]:
+        reject_credential_fields(form)
+        return self.git_service().commit(form, actor=actor, role=role)
+
+    def git_push(self, form: Mapping[str, Any], *, actor: str, role: str) -> dict[str, Any]:
+        reject_credential_fields(form)
+        return self.git_service().push(form, actor=actor, role=role)
+
+    def git_open_pr(self, form: Mapping[str, Any], *, actor: str, role: str) -> dict[str, Any]:
+        reject_credential_fields(form)
+        return self.git_service().open_draft_pr(form, actor=actor, role=role)
+
+    # ------------------------------------------------------------------
     # Settings, storage, backup, and recovery
 
     def settings_view(self, *, verify_backup_id: str = "", notice: str = "") -> dict[str, Any]:
@@ -2715,21 +3145,30 @@ class ConsoleService:
         return result
 
     def restore_backup_from_form(self, backup_id: str, form: Mapping[str, Any], *, actor: str, role: str) -> dict[str, Any]:
-        if str(form.get("confirm") or "").lower() not in {"yes", "on", "true", "1"}:
+        dry_run = str(form.get("dry_run") or "").lower() in {"yes", "on", "true", "1"}
+        confirmed = str(form.get("confirm") or "").lower() in {"yes", "on", "true", "1"}
+        if not dry_run and not confirmed:
             raise ConsoleActionError("BACKUP_CONFIRMATION_REQUIRED", "Restoring a backup requires explicit confirmation and replaces current private state.")
-        result = self.backup_service().restore_backup(backup_id, confirm=True, restored_by=actor)
+        result = self.backup_service().restore_backup(
+            backup_id,
+            confirm=confirmed,
+            dry_run=dry_run,
+            restored_by=actor,
+        )
         self._log(
             actor=actor,
             role=role,
-            action="backup_restored",
+            action="backup_restore_dry_run" if dry_run else "backup_restored",
             target_type="backup",
             target_id=backup_id,
             details={
+                "dry_run": dry_run,
                 "restored_databases": result.get("restored_databases"),
                 "restored_directories": result.get("restored_directories"),
                 "restored_console_files": result.get("restored_console_files"),
                 "pre_restore_backup_id": result.get("pre_restore_backup_id"),
                 "include_transcript_cache": result.get("include_transcript_cache"),
+                "file_count": result.get("file_count"),
             },
         )
         return result

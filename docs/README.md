@@ -98,8 +98,10 @@ PLAISIO, BHF, and CKL.
   [PRI3 report](podcast-ingestion-pri3-report.md),
   [PRI4 report](podcast-ingestion-pri4-report.md),
   [PRI5 report](podcast-ingestion-pri5-report.md),
-  [PRI6 report](podcast-ingestion-pri6-report.md), and
-  [PRI7 report](podcast-ingestion-pri7-report.md). PRI2 implements the universal
+  [PRI6 report](podcast-ingestion-pri6-report.md),
+  [PRI7 report](podcast-ingestion-pri7-report.md),
+  [PRI8 report](podcast-ingestion-pri8-report.md), and
+  [operational runbook](podcast-ingestion-operations-runbook.md). PRI2 implements the universal
   source registry, versioned schemas, deterministic validators, and read-only
   Naked Bible compatibility adapter. PRI3 implements resumable discovery,
   metadata verification, authorized source acquisition, and deterministic
@@ -117,8 +119,16 @@ PLAISIO, BHF, and CKL.
   bind `127.0.0.1:8790`) with all eleven primary pages, synthetic demo
   workspace, local session/CSRF/origin protection, worker prompt/inbox
   workflow, editorial review, rights, publication, prompt management, and
-  private backups. No real transcripts are acquired, no real research is
-  ingested or published, no public artifacts changed, and PRI8 has not started.
+  private backups. PRI8 hardens local request/session/path security, adds an
+  explicitly authorized Git publication workflow (verified artifact preview,
+  allowlisted staging, dedicated branch/worktree, confirmed commit/push/draft
+  PR to `preview`, operation history; never merge or protected-branch push),
+  adds honest worker operational states and the synthetic Freebuff smoke
+  workflow, hardens backup dry-run/rollback, and proves deployment exclusion.
+  No real transcripts are acquired, no real research is ingested or published,
+  no real GitHub action was performed, no public artifacts changed, actual
+  operator-attended Freebuff smoke execution remains outstanding, and PRI9 has
+  not started.
 - [Phase 6F research discovery and readability report](archive/implementation-reports/navigation/phase6f-research-discovery-refinement.md)
   — passage-aware Explore research, simpler disclosures, mobile/PWA readability,
   and acceptance evidence.

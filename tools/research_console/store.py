@@ -16,6 +16,8 @@ from typing import Any, Iterator, Mapping
 
 from framework.research.podcasts.storage import resolve_state_root
 
+from .security import redact_mapping, redact_text
+
 CONSOLE_STORE_SCHEMA_VERSION = 1
 CONSOLE_DB_FILENAME = "console.sqlite"
 
@@ -125,7 +127,8 @@ class ConsoleStore:
         details: Mapping[str, Any] | None = None,
         timestamp: str | None = None,
     ) -> dict[str, Any]:
-        payload = json.dumps(dict(details or {}), ensure_ascii=False, sort_keys=True)
+        safe_details = redact_mapping(dict(details or {}))
+        payload = json.dumps(safe_details, ensure_ascii=False, sort_keys=True)
         with self.transaction() as connection:
             cursor = connection.execute(
                 """
@@ -135,11 +138,11 @@ class ConsoleStore:
                 """,
                 (
                     timestamp or self.now(),
-                    actor,
+                    redact_text(actor, limit=120),
                     role,
                     action,
                     target_type,
-                    target_id,
+                    redact_text(target_id, limit=200) if target_id is not None else None,
                     outcome,
                     payload,
                 ),

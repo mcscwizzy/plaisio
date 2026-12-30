@@ -199,7 +199,7 @@ def test_console_primary_pages_keyboard_navigation_and_screenshots(
     expect(page.locator('[data-testid="stat-review"]')).to_be_visible()
     expect(page.locator('[data-testid="stat-errors"]')).to_be_visible()
     nav_links = page.locator(".primary-nav a")
-    assert nav_links.count() == 11
+    assert nav_links.count() == 12
     nav_labels = [nav_links.nth(index).inner_text() for index in range(nav_links.count())]
     assert nav_labels == [
         "Overview",
@@ -211,6 +211,7 @@ def test_console_primary_pages_keyboard_navigation_and_screenshots(
         "Research Quality",
         "Rights Management",
         "Publication",
+        "Git Publication",
         "Prompt Manager",
         "Settings",
     ]
@@ -631,7 +632,7 @@ def test_console_ui_review_edit_approval_rights_revocation_and_publication(
     decide_form.locator("[data-confirm-submit]").click()
     page.wait_for_url(f"{rights_url}&notice=rights_recorded")
 
-    output_dir = tmp_path / "playwright-publication-output"
+    output_dir = console_server["config"].state_dir / "playwright-publication-output"
     page.goto(
         f"{base_url}/publication?source_id=pri5-workshop&channel=community_beta",
         wait_until="load",

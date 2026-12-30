@@ -1,7 +1,7 @@
 # PLAISIO podcast research ingestion architecture
 
-Status: PRI1 architecture design with PRI2, PRI3, PRI4, PRI5, PRI6, and PRI7
-implementation notes. Later phases remain target design. No podcast transcripts, audio,
+Status: PRI1 architecture design with PRI2, PRI3, PRI4, PRI5, PRI6, PRI7, and
+PRI8 implementation notes. Later phases remain target design. No podcast transcripts, audio,
 observations, or source records were acquired from real sources for these
 phases. The delivery
 roadmap has ten phases (PRI1-PRI10) and includes the PLAISIO Research Console as
@@ -42,6 +42,17 @@ JavaScript/CSS. It binds to `127.0.0.1:8790` by default, keeps private state
 under the ignored state root, reuses `ResearchBackend` and
 `PodcastQueueService`, and remains excluded from public runtime and deployment
 packages. See the [PRI7 report](podcast-ingestion-pri7-report.md).
+PRI8 hardens the console with Host/DNS-rebinding and request-size guards,
+PLAISIO-grade security headers, path/symlink/filename restrictions, redacted
+audits, and worker-proposal authorization rejection. It adds
+`tools/research_console/git_workflow.py` for explicitly confirmed local branch,
+commit, feature-branch push, and draft PR creation targeting `preview`, with
+verified artifact preview, public path allowlist, protected-branch blocks, and
+operation history; merge and protected-branch pushes do not exist. It also adds
+honest worker states/recovery and synthetic smoke status, hardened backup
+dry-run/rollback, and deployment exclusion coverage. See the
+[PRI8 report](podcast-ingestion-pri8-report.md) and
+[operational runbook](podcast-ingestion-operations-runbook.md).
 
 ## Purpose and constraints
 
@@ -621,8 +632,10 @@ A public podcast artifact is emitted only when:
 If any gate fails, the record is withheld with a machine-readable reason.
 Publication artifacts are deterministic and rebuild-verified. Adding a new
 source does not change existing source output unless its inputs changed.
-Git publication is a separate explicit action in the local Research Console:
-branch, commit, and draft pull request only after operator authorization. It
+Git publication is a separate explicit action in the local Research Console
+(implemented in PRI8 under `tools/research_console/git_workflow.py`): verified
+artifact preview, allowlisted branch staging, commit, feature-branch push, and
+draft pull request to `preview` only after separate operator confirmations. It
 never merges, never pushes to protected `preview` or `master`, and never
 includes private state or transcripts.
 
@@ -711,10 +724,16 @@ audit is not a hosted measurement.
 ## PLAISIO Research Console (local-only private application)
 
 Implementation status: the PRI7 console is implemented under
-`tools/research_console/` with default bind `127.0.0.1:8790`. See the
-[PRI7 report](podcast-ingestion-pri7-report.md) for implemented pages, local
-startup, screenshots, and limitations. PRI8 security hardening and Git
-automation remain future work.
+`tools/research_console/` with default bind `127.0.0.1:8790`, and PRI8 adds
+Request Guard middleware/security headers, the authorized local Git publication
+workflow (`git_workflow.py`, `/git`), honest worker operational states/recovery,
+synthetic Freebuff smoke status, backup dry-run/rollback, and deployment
+exclusion tests. See the [PRI7 report](podcast-ingestion-pri7-report.md),
+[PRI8 report](podcast-ingestion-pri8-report.md), and
+[operational runbook](podcast-ingestion-operations-runbook.md) for implemented
+pages, startup, screenshots, operations, and limitations. Actual
+operator-attended Freebuff smoke execution remains outstanding; PRI9 has not
+started.
 
 ### Purpose and stack
 
@@ -735,33 +754,38 @@ Preferred technology stack, matching PLAISIO:
   navigation, and explicit status badges. The console reuses design tokens and
   visual conventions, not public reader routes or public runtime data.
 
-Proposed local layout (final paths decided in PRI7):
+Implemented local layout (PRI7-PRI8):
 
 ```text
 # Local-only application (not deployed, not packaged in the wheel/sdist)
 tools/research_console/
     app.py               # separate FastAPI app, localhost-only entry point
-    services/            # dashboard, queue, workers, editor, review, rights,
-                         # publication, git authorization, backup
-    templates/           # Jinja2 pages
+    service.py           # ConsoleService adapting PRI2-PRI6 services
+    security.py          # sessions, CSRF, origin/Host/body/path guards
+    git_workflow.py      # authorized local Git publication workflow
+    backups.py           # verified private backup/restore with rollback
+    templates/           # Jinja2 pages, including git.html and worker.html
     static/              # lightweight JS/CSS using PLAISIO design tokens
 
 # Ignored private local state (never committed, never deployed)
 <state-root>/
-    research-console.sqlite
-    queue/
+    queue.sqlite, review.sqlite, console.sqlite
+    console/                 # private registry, settings, tokens, smoke status
     prompts/
-    proposals/
-    transcript-cache/        # operator-managed, not committed
+    checkpoints/
+    inbox/
+    publication/
     backups/
-    logs/
+    logs/                    # metadata-only worker-session.jsonl
+    git-worktrees/           # isolated publication worktrees
 ```
 
-`tools/` is already excluded by `.vercelignore` and is not included in the
-setuptools package discovery. PRI7 must still add an explicit packaging guard
-test that fails if any console module, template, static file, state path, or
-SQLite database appears in the wheel, sdist, Docker runtime inputs, or Vercel
-bundle. `vercel.json` `includeFiles` must not list console or state paths.
+`tools/` is excluded by `.vercelignore`, `.dockerignore`, and setuptools
+package discovery. PRI8 packaging/deployment guard tests fail if any console
+module, template, static file, state path, database, backup, or transcript is
+included in the wheel/sdist configuration, Docker public image inputs, or
+Vercel bundle; `vercel.json` `includeFiles` lists no console or state paths and
+`excludeFiles` stays `{.bhf-data/**,build/**}`.
 
 ### Console architecture
 

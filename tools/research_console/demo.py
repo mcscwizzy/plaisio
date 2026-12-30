@@ -71,6 +71,8 @@ DEMO_STATE_ITEMS = (
     "publication",
     "backups",
     "temporary",
+    "logs",
+    "git-worktrees",
 )
 DEMO_CONSOLE_FILES = (REGISTRY_FILENAME, SETTINGS_FILENAME, DEMO_MARKER_FILENAME)
 
@@ -374,6 +376,78 @@ def _state_has_jobs(state_dir: Path) -> bool:
         return False
 
 
+def _state_has_any_content(config: ConsoleConfig) -> bool:
+    """Return True when the state root or console dir holds private state."""
+
+    state_root = Path(config.state_dir)
+    for name in DEMO_STATE_ITEMS:
+        target = state_root / name
+        if target.is_symlink():
+            return True
+        if target.is_file():
+            return True
+        if target.is_dir() and any(target.iterdir()):
+            return True
+    console_dir = Path(config.console_dir)
+    for name in (DEMO_MARKER_FILENAME, SETTINGS_FILENAME, "smoke-test.json", "synthetic-smoke-test.json"):
+        target = console_dir / name
+        if target.exists() or target.is_symlink():
+            return True
+    # config.build initializes the private registry from the tracked registry for
+    # a fresh workspace. Treat that baseline copy as empty, but any customized
+    # private registry is real non-demo research state.
+    registry_path = Path(config.registry_path)
+    if registry_path.is_symlink():
+        return True
+    if registry_path.is_file():
+        baseline_path = Path(config.tracked_registry_path)
+        try:
+            same_as_baseline = (
+                baseline_path.is_file()
+                and json.loads(registry_path.read_text(encoding="utf-8"))
+                == json.loads(baseline_path.read_text(encoding="utf-8"))
+            )
+        except (OSError, ValueError):
+            same_as_baseline = False
+        if not same_as_baseline:
+            return True
+    return False
+
+
+def _state_has_non_demo_sources(config: ConsoleConfig) -> bool:
+    """Refuse demo reset when existing queue/registry tracks non-demo sources."""
+
+    demo_ids = {str(item["source_id"]) for item in build_demo_registry().get("sources") or []}
+    queue_db = Path(config.state_dir) / "queue.sqlite"
+    if queue_db.is_file():
+        if queue_db.is_symlink():
+            return True
+        try:
+            connection = sqlite3.connect(str(queue_db))
+            try:
+                rows = connection.execute("SELECT DISTINCT source_id FROM sources").fetchall()
+            finally:
+                connection.close()
+        except sqlite3.Error:
+            return True
+        if any(str(row[0]) not in demo_ids for row in rows if row and row[0]):
+            return True
+    registry_path = Path(config.registry_path)
+    if registry_path.is_file() and not registry_path.is_symlink():
+        try:
+            registry = json.loads(registry_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return True
+        source_ids = {
+            str(item.get("source_id"))
+            for item in (registry.get("sources") or [])
+            if isinstance(item, Mapping) and item.get("source_id")
+        }
+        if source_ids and not source_ids.issubset(demo_ids):
+            return True
+    return False
+
+
 def demo_summary(config: ConsoleConfig) -> dict[str, Any]:
     from .service import ConsoleService
 
@@ -426,16 +500,30 @@ def build_demo_workspace(config: ConsoleConfig, *, rebuild: bool = False) -> dic
             "DEMO_REGISTRY_PATH_UNSAFE",
             "The demo workspace requires a private draft registry path, not the tracked source registry.",
         )
-    if config.is_demo_workspace and not rebuild:
+    marker_is_demo = config.is_demo_workspace
+    has_content = _state_has_any_content(config)
+    if rebuild:
+        if has_content and not marker_is_demo:
+            raise ConsoleConfigError(
+                "DEMO_STATE_NOT_EMPTY",
+                "Refusing to rebuild the synthetic demo workspace: the state directory contains private non-demo state. Use a separate state directory; demo reset never overwrites non-demo research state.",
+            )
+        if has_content and _state_has_non_demo_sources(config):
+            raise ConsoleConfigError(
+                "DEMO_STATE_NOT_EMPTY",
+                "Refusing to rebuild the synthetic demo workspace: the state directory contains non-demo sources even though a demo marker exists.",
+            )
+    elif marker_is_demo:
         if _state_has_jobs(config.state_dir):
             return demo_summary(config)
-    elif _state_has_jobs(config.state_dir) and not rebuild:
+    elif has_content:
         raise ConsoleConfigError(
             "DEMO_STATE_NOT_EMPTY",
-            "The selected console state directory already contains private non-demo queue state. Choose a separate state directory or pass --rebuild-demo explicitly.",
+            "The selected console state directory already contains private non-demo state. Choose a separate state directory or pass --rebuild-demo explicitly for a demo-marked workspace.",
         )
     if rebuild:
-        _cleanup_demo_state(config)
+        if has_content:
+            _cleanup_demo_state(config)
     else:
         for name in DEMO_STATE_ITEMS:
             target = Path(config.state_dir) / name

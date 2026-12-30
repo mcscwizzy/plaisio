@@ -880,7 +880,7 @@ def test_rights_independent_decisions_revocation_history_and_publication_blockin
     eligibility = service.backend().check_eligibility(observation_id, channel="community_beta")
     assert eligibility["eligible"] is False
     assert any("RIGHTS" in code or "PUBLICATION" in code for code in eligibility["reason_codes"])
-    output_dir = tmp_path / "blocked-output"
+    output_dir = config.state_dir / "blocked-output"
     with pytest.raises(ConsoleActionError) as blocked_generate:
         service.generate_publication_from_form(
             "pri5-workshop",
@@ -906,7 +906,7 @@ def test_rights_independent_decisions_revocation_history_and_publication_blockin
 def test_publication_preview_generation_determinism_verification_tamper_and_rollback(tmp_path):
     config, service, job_id, observation_id = prepare_publishable_workspace(tmp_path)
     app = create_app(config)
-    output_dir = tmp_path / "publication-output"
+    output_dir = config.state_dir / "publication-output"
     with TestClient(app, follow_redirects=True) as client:
         login(client, REVIEWER_TOKEN)
         preview = client.get("/publication?source_id=pri5-workshop")

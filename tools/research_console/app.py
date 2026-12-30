@@ -25,18 +25,24 @@ from framework.research.podcasts.publication import PublicationError
 from framework.research.podcasts.queue import QueueError
 from framework.research.podcasts.review import ReviewError
 from framework.research.podcasts.rights import RightsError
+from framework.research.podcasts.security import SecurityError as PodcastSecurityError
 
 from .adapters import AdapterConfigError
 from .backups import BackupError
 from .config import ConsoleConfig, ConsoleConfigError
+from .git_workflow import GitWorkflowError
 from .security import (
+    ConsoleRequestGuardMiddleware,
     ConsoleSecurityError,
+    MAX_REQUEST_BYTES,
     ROLE_LABELS,
     ROLE_PERMISSIONS,
     SESSION_COOKIE_NAME,
     SESSION_MAX_AGE_SECONDS,
+    allowed_host_names,
     build_session,
     identify_role,
+    reject_credential_fields,
     require_csrf,
     require_permission,
     require_same_origin,
@@ -59,6 +65,7 @@ NAV_ITEMS = [
     {"key": "quality", "label": "Research Quality", "href": "/quality"},
     {"key": "rights", "label": "Rights Management", "href": "/rights"},
     {"key": "publication", "label": "Publication", "href": "/publication"},
+    {"key": "git", "label": "Git Publication", "href": "/git"},
     {"key": "prompts", "label": "Prompt Manager", "href": "/prompts"},
     {"key": "settings", "label": "Settings", "href": "/settings"},
 ]
@@ -90,6 +97,13 @@ NOTICES = {
     "backup_verified": "Backup checksum verification ran.",
     "backup_restored": "Private state restored from the verified backup; a pre-restore backup was created.",
     "source_updated": "Private draft source configuration updated.",
+    "git_branch_created": "Dedicated publication branch and worktree created.",
+    "git_committed": "Publication commit created after explicit confirmation.",
+    "git_pushed": "Publication feature branch pushed to origin (protected branches never pushed).",
+    "git_pr_opened": "Draft pull request opened targeting preview.",
+    "backup_restore_dry_run": "Restore dry-run validated checksums and made no writes.",
+    "synthetic_smoke_prepared": "Isolated synthetic Freebuff smoke job prepared. Copy the prompt and run Freebuff manually.",
+    "synthetic_smoke_recorded": "Synthetic smoke-test status recorded as operator-attested metadata.",
 }
 
 MULTI_FORM_KEYS = {"observation_ids", "episode_ids"}
@@ -105,6 +119,8 @@ FRAMEWORK_ERRORS = (
     BackupError,
     ConsoleActionError,
     ConsoleConfigError,
+    GitWorkflowError,
+    PodcastSecurityError,
 )
 
 env = Environment(
@@ -194,6 +210,13 @@ def create_app(config: ConsoleConfig) -> FastAPI:
     )
     app.state.config = config
     app.state.service = ConsoleService(config)
+    app.state.allowed_hosts = sorted(allowed_host_names(config))
+    app.add_middleware(
+        ConsoleRequestGuardMiddleware,
+        allowed_hosts=set(app.state.allowed_hosts),
+        expected_port=config.port,
+        max_body_bytes=MAX_REQUEST_BYTES,
+    )
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="console-static")
 
     @app.middleware("http")
@@ -201,15 +224,22 @@ def create_app(config: ConsoleConfig) -> FastAPI:
         response = await call_next(request)
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "DENY")
-        response.headers.setdefault("Referrer-Policy", "same-origin")
-        response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        response.headers.setdefault(
+            "Permissions-Policy",
+            "camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()",
+        )
         response.headers.setdefault(
             "Content-Security-Policy",
             "default-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; "
-            "img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'",
+            "object-src 'none'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'",
         )
+        response.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+        response.headers.setdefault("Cross-Origin-Resource-Policy", "same-origin")
+        response.headers.setdefault("X-Permitted-Cross-Domain-Policies", "none")
         if request.url.path != "/static" and not request.url.path.startswith("/static/"):
-            response.headers.setdefault("Cache-Control", "no-store")
+            response.headers.setdefault("Cache-Control", "no-store, private, max-age=0")
+            response.headers.setdefault("Pragma", "no-cache")
         return response
 
     def get_session(request: Request) -> dict[str, Any] | None:
@@ -304,7 +334,9 @@ def create_app(config: ConsoleConfig) -> FastAPI:
         require_permission(session, permission)
         form = await request.form()
         require_csrf(session, str(form.get("csrf_token") or ""))
-        return session, _form_mapping(form)
+        mapping = _form_mapping(form)
+        reject_credential_fields(mapping)
+        return session, mapping
 
     def actor_for(session: dict[str, Any], form: Mapping[str, Any] | None = None, *, prefer_reviewer: bool = False) -> str:
         if prefer_reviewer and form:
@@ -355,6 +387,8 @@ def create_app(config: ConsoleConfig) -> FastAPI:
     @app.exception_handler(AdapterConfigError)
     @app.exception_handler(BackupError)
     @app.exception_handler(ConsoleConfigError)
+    @app.exception_handler(GitWorkflowError)
+    @app.exception_handler(PodcastSecurityError)
     async def handle_framework_error(request: Request, exc: Exception):
         return error_response(request, exc)
 
@@ -590,6 +624,19 @@ def create_app(config: ConsoleConfig) -> FastAPI:
             verify=request.query_params.get("verify") in {"1", "true", "yes"} or bool(output_dir),
         )
         return render(request, "publication.html", {"view": view}, session=session, active_page="publication")
+
+    @app.get("/git", response_class=HTMLResponse)
+    async def git_page(request: Request):
+        session = require_page_session(request)
+        if isinstance(session, RedirectResponse):
+            return session
+        view = app.state.service.git_view(
+            source_id=str(request.query_params.get("source_id") or ""),
+            channel=str(request.query_params.get("channel") or ""),
+            output_dir=str(request.query_params.get("output_dir") or ""),
+            verify_requested=request.query_params.get("verify") in {"1", "true", "yes"},
+        )
+        return render(request, "git.html", {"view": view}, session=session, active_page="git")
 
     @app.get("/prompts", response_class=HTMLResponse)
     async def prompts_page(request: Request):
@@ -829,6 +876,62 @@ def create_app(config: ConsoleConfig) -> FastAPI:
             status_code=303,
         )
 
+    def git_redirect_url(form: Mapping[str, Any], notice: str) -> str:
+        source_id = str(form.get("source_id") or "").strip()
+        channel = str(form.get("channel") or "").strip()
+        output_dir = str(form.get("output_dir") or "").strip()
+        target = f"/git?source_id={quote(source_id, safe='')}&channel={quote(channel, safe='')}&notice={notice}"
+        if output_dir:
+            target += f"&output_dir={quote(output_dir, safe='')}"
+        return target
+
+    @app.post("/git/branch")
+    async def git_branch(request: Request):
+        session, form = await guard_post(request, "git")
+        app.state.service.git_create_branch(form, actor=actor_for(session), role=str(session.get("role")))
+        return RedirectResponse(url=git_redirect_url(form, "git_branch_created"), status_code=303)
+
+    @app.post("/git/commit")
+    async def git_commit_route(request: Request):
+        session, form = await guard_post(request, "git")
+        app.state.service.git_commit(form, actor=actor_for(session), role=str(session.get("role")))
+        return RedirectResponse(url=git_redirect_url(form, "git_committed"), status_code=303)
+
+    @app.post("/git/push")
+    async def git_push_route(request: Request):
+        session, form = await guard_post(request, "git")
+        app.state.service.git_push(form, actor=actor_for(session), role=str(session.get("role")))
+        return RedirectResponse(url=git_redirect_url(form, "git_pushed"), status_code=303)
+
+    @app.post("/git/pr")
+    async def git_pr_route(request: Request):
+        session, form = await guard_post(request, "git")
+        app.state.service.git_open_pr(form, actor=actor_for(session), role=str(session.get("role")))
+        return RedirectResponse(url=git_redirect_url(form, "git_pr_opened"), status_code=303)
+
+    @app.post("/worker/smoke/prepare")
+    async def worker_smoke_prepare(request: Request):
+        session, form = await guard_post(request, "worker")
+        result = app.state.service.prepare_synthetic_smoke_from_form(
+            form,
+            actor=actor_for(session),
+            role=str(session.get("role")),
+        )
+        return RedirectResponse(
+            url=f"/worker?job_id={quote(str(result.get('job_id') or ''), safe='')}&notice=synthetic_smoke_prepared",
+            status_code=303,
+        )
+
+    @app.post("/worker/smoke/outcome")
+    async def worker_smoke_outcome(request: Request):
+        session, form = await guard_post(request, "worker")
+        app.state.service.record_smoke_outcome_from_form(
+            form,
+            actor=actor_for(session),
+            role=str(session.get("role")),
+        )
+        return RedirectResponse(url="/worker?notice=synthetic_smoke_recorded", status_code=303)
+
     @app.post("/prompts/{template_id}/versions")
     async def prompt_version(request: Request, template_id: str):
         session, form = await guard_post(request, "worker")
@@ -923,6 +1026,11 @@ def create_app(config: ConsoleConfig) -> FastAPI:
             actor=actor_for(session),
             role=str(session.get("role")),
         )
+        if result.get("dry_run"):
+            return RedirectResponse(
+                url=f"/settings?notice=backup_restore_dry_run&backup_id={quote(backup_id, safe='')}",
+                status_code=303,
+            )
         return RedirectResponse(
             url=(
                 f"/settings?notice=backup_restored&backup_id={quote(backup_id, safe='')}"
@@ -940,6 +1048,11 @@ def create_app(config: ConsoleConfig) -> FastAPI:
             actor=actor_for(session),
             role=str(session.get("role")),
         )
+        if result.get("dry_run"):
+            return RedirectResponse(
+                url=f"/settings?notice=backup_restore_dry_run&backup_id={quote(backup_id, safe='')}",
+                status_code=303,
+            )
         return RedirectResponse(
             url=(
                 f"/settings?notice=backup_restored&backup_id={quote(backup_id, safe='')}"

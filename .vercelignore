@@ -1,5 +1,6 @@
 # Runtime databases and private study state are local inputs only.
 .bhf-data/**
+.bhf-data/podcast-research/**
 .bhf-benchmark-evidence/**
 
 # Local state and build caches are not part of the Git deployment source.
@@ -34,6 +35,7 @@ docs/**
 mobile/**
 scripts/**
 tools/**
+tools/research_console/**
 requirements-gui.txt
 Dockerfile
 docker-compose*.yml
