@@ -89,6 +89,11 @@ PLAISIO, BHF, and CKL.
   and the [public beta release report](narrative-explorer/naked-bible-transcript-audit/public-beta/public-beta-release-report.md)
   and [community beta coverage report](narrative-explorer/naked-bible-transcript-audit/community-beta/community-beta-coverage-report.md)
   and [Phase 6C release acceptance](narrative-explorer/naked-bible-transcript-audit/community-beta/community-beta-release-acceptance.md).
+- Podcast research ingestion PRI1: [architecture](podcast-ingestion-architecture.md),
+  [data contract](podcast-ingestion-data-contract.md),
+  [ten-phase roadmap](podcast-ingestion-roadmap.md), and
+  [PRI1 report](podcast-ingestion-pri1-report.md). It includes the private,
+  local-only PLAISIO Research Console design; no PRI2 work is started.
 - [Phase 6F research discovery and readability report](archive/implementation-reports/navigation/phase6f-research-discovery-refinement.md)
   — passage-aware Explore research, simpler disclosures, mobile/PWA readability,
   and acceptance evidence.
