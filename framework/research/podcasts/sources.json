@@ -1,0 +1,126 @@
+{
+  "schema_version": "1.0",
+  "registry_revision": 1,
+  "sources": [
+    {
+      "schema_version": "1.0",
+      "source_id": "naked-bible-podcast",
+      "collection_id": "naked-bible-podcast",
+      "podcast": {
+        "name": "The Naked Bible Podcast",
+        "publisher": null,
+        "hosts": [
+          {
+            "person_id": "naked-bible-podcast:person:michael-s-heiser",
+            "name": "Dr. Michael S. Heiser",
+            "role": "host"
+          }
+        ],
+        "guests": [],
+        "official_website": "https://nakedbiblepodcast.com/",
+        "rss_feed_url": null,
+        "language": "en",
+        "series": [
+          {
+            "series_id": "naked-bible-podcast:main-series",
+            "title": "Naked Bible Podcast",
+            "hosts": [
+              "naked-bible-podcast:person:michael-s-heiser"
+            ]
+          }
+        ]
+      },
+      "episode_id_policy": {
+        "scheme": "legacy-prefix-hash",
+        "prefix": "nbp-",
+        "pattern": "^nbp-[0-9a-f]{12}$",
+        "identity_primary": "legacy_episode_id",
+        "identity_fallbacks": [
+          "canonical_episode_url",
+          "title_legacy"
+        ]
+      },
+      "official_hosts": [
+        "nakedbiblepodcast.com",
+        "www.nakedbiblepodcast.com",
+        "dts.podtrac.com"
+      ],
+      "episode_catalogue_path": "framework/research/naked_bible/archive.json",
+      "seasons": [],
+      "transcript": {
+        "availability_policy": "official_link_only_until_rights_decided",
+        "locator_types": [
+          "page",
+          "timestamp"
+        ],
+        "acquisition_method": "official_public_url",
+        "max_quotation_words": 0,
+        "quotation_requires_permission": true
+      },
+      "attribution": {
+        "display_name": "The Naked Bible Podcast",
+        "required_text": "Cite The Naked Bible Podcast, the episode title, the speaker, and the official episode link.",
+        "source_link_required": true
+      },
+      "rights": {
+        "acquisition": {
+          "status": "unknown",
+          "scope": "Obtain the official transcript for local research processing.",
+          "evidence_ref": null,
+          "decided_at": null,
+          "decided_by": null,
+          "notes": "Legacy Naked Bible rights status is transcript_reuse_not_verified. No permission is claimed."
+        },
+        "processing": {
+          "status": "unknown",
+          "scope": "Process the transcript for research extraction, including AI-assisted processing.",
+          "evidence_ref": null,
+          "decided_at": null,
+          "decided_by": null,
+          "notes": "Legacy Naked Bible rights status is transcript_reuse_not_verified. No permission is claimed."
+        },
+        "quotation": {
+          "status": "unknown",
+          "scope": "Publish any verbatim excerpt. Default limit is zero words.",
+          "evidence_ref": null,
+          "decided_at": null,
+          "decided_by": null,
+          "notes": "Legacy Naked Bible rights status is transcript_reuse_not_verified. No permission is claimed."
+        },
+        "publication": {
+          "status": "unknown",
+          "scope": "Publish derived research observations, including offline/PWA availability.",
+          "evidence_ref": null,
+          "decided_at": null,
+          "decided_by": null,
+          "notes": "Legacy Naked Bible rights status is transcript_reuse_not_verified. No permission is claimed."
+        }
+      },
+      "provenance": {
+        "origin": "official_archive",
+        "discovered_via": "legacy Naked Bible archive compatibility adapter",
+        "discovered_at": "2026-12-29",
+        "notes": "Read-only compatibility mapping. The legacy archive remains the master record."
+      },
+      "fingerprints": {
+        "podcast_metadata_sha256": "748b3b404d95e9f81374fa56f909bd594c7dc6f99dd609db2e46f44b84f15d8c",
+        "episode_catalogue_sha256": "0c03ca33bcf6babbf3155073851d7ec968b4d972bd05423917c5777f54a6fa74",
+        "last_reviewed_at": "2026-12-29"
+      },
+      "adapter": {
+        "id": "naked-bible-compatibility",
+        "version": "1.0"
+      },
+      "publication": {
+        "allowed_channels": [
+          "draft_only",
+          "public_beta",
+          "community_beta"
+        ],
+        "disclosure": "Public beta research: AI-assisted observation drafted from the episode and not formally reviewed scholarship. Transcript reuse permission is not verified. Interpretive qualifications, competing interpretations, and official source links are retained.",
+        "public_artifact_path": "bhf_web/data/naked_bible_public.json"
+      },
+      "revision": 1
+    }
+  ]
+}

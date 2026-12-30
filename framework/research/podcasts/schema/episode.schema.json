@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PLAISIO universal podcast episode",
+  "description": "Version 1.0 universal episode record. Stable episode IDs are preserved when metadata or URLs change; source_guid is the primary new-source identity input.",
+  "type": "object",
+  "required": [
+    "schema_version", "episode_id", "series_id", "title", "publication_date",
+    "episode_url", "media_url", "transcript", "source_accessibility",
+    "metadata_verification_status", "verification_sources", "verified_at", "revision"
+  ],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "episode_id": {"type": "string", "minLength": 1},
+    "series_id": {"type": "string", "minLength": 1},
+    "season_number": {"type": ["integer", "null"], "minimum": 0},
+    "episode_number": {"type": ["integer", "null"], "minimum": 0},
+    "title": {"type": "string", "minLength": 1},
+    "publication_date": {"type": ["string", "null"], "pattern": "^\\d{4}-\\d{2}-\\d{2}$"},
+    "episode_url": {"type": "string", "pattern": "^https://"},
+    "media_url": {"type": ["string", "null"], "pattern": "^https://"},
+    "duration_seconds": {"type": ["integer", "null"], "minimum": 1},
+    "duration_text": {"type": ["string", "null"]},
+    "speakers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["person_id", "role"],
+        "properties": {
+          "person_id": {"type": "string"},
+          "role": {"enum": ["host", "guest", "teacher", "narrator", "unknown"]}
+        },
+        "additionalProperties": false
+      }
+    },
+    "contributors": {"type": "array", "items": {"type": "string"}},
+    "source_guid": {"type": ["string", "null"]},
+    "identity_aliases": {"type": "array", "items": {"type": "string"}},
+    "identity_basis": {"enum": ["source_guid", "canonical_episode_url", "title_fallback", "legacy_id", "manual"]},
+    "transcript": {
+      "type": "object",
+      "required": ["availability", "official_url", "locator_types", "authorized_source_reference"],
+      "properties": {
+        "availability": {"enum": ["not_linked", "linked_unchecked", "accessible", "failed", "restricted"]},
+        "official_url": {"type": ["string", "null"], "pattern": "^https://"},
+        "locator_types": {
+          "type": "array",
+          "items": {"enum": ["page", "timestamp", "chunk", "paragraph"]}
+        },
+        "authorized_source_reference": {"type": ["string", "null"]},
+        "page_count": {"type": ["integer", "null"], "minimum": 1}
+      },
+      "additionalProperties": false
+    },
+    "source_accessibility": {"enum": ["unchecked", "accessible", "failed", "restricted"]},
+    "metadata_verification_status": {"enum": ["unverified", "partially_verified", "verified"]},
+    "verification_sources": {"type": "array", "items": {"type": "string", "pattern": "^https://"}},
+    "verified_at": {"type": ["string", "null"], "pattern": "^\\d{4}-\\d{2}-\\d{2}$"},
+    "source_record_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "revision": {"type": "integer", "minimum": 1},
+    "legacy_fields": {"type": "object"}
+  },
+  "additionalProperties": false
+}

@@ -1,0 +1,10 @@
+{
+  "schema_version": "1.0",
+  "artifacts": {
+    "bhf_web/data/naked_bible_public.json": "8047e893932eb6d89beb263b42a99563e033cf77cf4102b3aa5cd8b7174a0a95",
+    "bhf_web/data/naked_bible_public_beta.json": "b4b3e627e88480307fb81af1ee74c4de7512c1f92155852c3b71bd902958fa7e",
+    "bhf_web/data/naked_bible_community_beta.json": "b4b3e627e88480307fb81af1ee74c4de7512c1f92155852c3b71bd902958fa7e",
+    "framework/research/naked_bible/archive.json": "aec2039b5c92202827d9386ba344ecd131097030b35e78ac4771177084c4656e",
+    "docs/narrative-explorer/naked-bible-transcript-audit/public-beta/public-beta-audit.json": "6a01d13c3b09989e5b658550eacc12f02696c148d4717128233dd1dea2ca82e0"
+  }
+}

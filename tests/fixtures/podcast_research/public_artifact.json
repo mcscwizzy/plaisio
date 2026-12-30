@@ -1,0 +1,79 @@
+{
+  "schema_version": "1.0",
+  "source": {
+    "source_id": "example-teaching",
+    "name": "The Example Teaching Archive (synthetic)",
+    "attribution": "Synthetic example attribution: cite The Example Teaching Archive, the episode title, speaker, and official episode link.",
+    "rights_statement": "Synthetic example: publication permission recorded for tests only. Not a real rights claim."
+  },
+  "dataset": {
+    "registry_revision": 1,
+    "source_artifact_version": "example-teaching-2026-02-02",
+    "builder_version": "1.0"
+  },
+  "observations": [
+    {
+      "observation_id": "example-teaching:obs:0001",
+      "episode_id": "example-teaching:ep-0001",
+      "episode_title": "Synthetic Teaching Episode",
+      "speaker": {
+        "display_name": "Teacher One (synthetic)",
+        "role": "teacher"
+      },
+      "observation": "Synthetic example: the teacher compares a psalm passage with a later citation and keeps interpretation distinct from settled history.",
+      "speaker_argument_summary": "Synthetic example: the teacher argues that the later citation interprets the psalm's divine council scene.",
+      "evidence_boundary_note": "Synthetic example: this statement reports the teacher's argument. No independent verification is claimed.",
+      "primary_scripture_references": [
+        "Psalms 82"
+      ],
+      "related_scripture_references": [
+        "John 10:34"
+      ],
+      "scripture_relationships": [
+        {
+          "reference": "Psalms 82",
+          "role": "primary",
+          "relationship_type": "primary_passage",
+          "relationship_basis": "explicit"
+        },
+        {
+          "reference": "John 10:34",
+          "role": "related",
+          "relationship_type": "explicit_cross_reference",
+          "relationship_basis": "explicit"
+        }
+      ],
+      "research_subjects": [
+        "biblical_narrative",
+        "themes_biblical_connections"
+      ],
+      "evidence_classifications": [
+        "secondary_source_interpretation"
+      ],
+      "interpretive_qualifications": [
+        "Synthetic example: the comparison is an interpretive reading."
+      ],
+      "competing_interpretations": [
+        "Synthetic alternative reading used only for schema illustration."
+      ],
+      "original_language_observations": [],
+      "official_source_url": "https://teaching.example.invalid/episodes/0001",
+      "source_locators": [
+        {
+          "type": "page",
+          "start_page": 3,
+          "end_page": 4
+        }
+      ],
+      "ai_assisted": true,
+      "ai_disclosure": "AI-assisted draft research derived from the synthetic episode. Not formally reviewed scholarship.",
+      "publication_status": "community_beta",
+      "review_label": "Community beta · AI-assisted · not formally reviewed scholarship",
+      "rights_statement": "Synthetic example: publication permission recorded for tests only. Not a real rights claim.",
+      "provenance": {
+        "source_registry_revision": 1,
+        "proposal_sha256": "7777777777777777777777777777777777777777777777777777777777777777"
+      }
+    }
+  ]
+}

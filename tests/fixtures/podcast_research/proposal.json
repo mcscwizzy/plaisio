@@ -1,0 +1,135 @@
+{
+  "schema_version": "1.0",
+  "proposal_id": "example-podcast:prop:job-0007:example-podcast:ep-0001:25730673",
+  "job_id": "job-0007",
+  "source_id": "example-podcast",
+  "episode_id": "example-podcast:ep-0001",
+  "prompt_sha256": "0ed206ed4aa4c9e89579f155f33e77ae0a3341ba1a128b362a977d54e7719a4b",
+  "input_fingerprint": "1589a2c87124e0305078f12509979709e47bd6909ecd182e08e3fb20a7a74299",
+  "session": {
+    "worker_adapter": "freebuff-interactive",
+    "session_id": "synthetic-conversation-0001",
+    "model_label": "unspecified",
+    "budget_minutes": 45,
+    "started_at": "2026-01-21T10:00:00Z",
+    "ended_at": "2026-01-21T10:37:00Z"
+  },
+  "proposed_at": "2026-01-21T10:36:12Z",
+  "episode_coverage_notes": "Synthetic example. Inspected the synthetic normalized text from timestamp 00:10:00 to 00:20:00.",
+  "observations": [
+    {
+      "schema_version": "1.0",
+      "observation_id": "example-podcast:obs:0001",
+      "source_id": "example-podcast",
+      "episode_id": "example-podcast:ep-0001",
+      "speaker": {
+        "person_id": "example-podcast:person:host-one",
+        "display_name": "Host One (synthetic)",
+        "role": "host",
+        "attribution_status": "registry_match"
+      },
+      "observation": "Synthetic example: the speaker presents a literary reading of the passage and distinguishes it from a historical reconstruction.",
+      "speaker_argument": {
+        "summary": "Synthetic example: the speaker argues that the passage's narrative structure supports a literary comparison.",
+        "source_locators": [
+          {
+            "locator_id": "example-podcast:ep-0001:loc:0",
+            "type": "timestamp",
+            "start": "00:12:30",
+            "end": "00:13:10",
+            "official_source_url": "https://example-podcast.example.invalid/episodes/0001",
+            "transcript_sha256": "4dc793e4eef4b57a255219d29a0ffd61b82510464c1da84160c8b43e62e21780",
+            "basis_note": "Synthetic timestamp range in the style of the normalized transcript."
+          }
+        ]
+      },
+      "primary_scripture_references": [
+        "Exodus 3"
+      ],
+      "related_scripture_references": [
+        "Acts 7:30-36",
+        "Isaiah 6"
+      ],
+      "scripture_relationships": [
+        {
+          "reference": "Exodus 3",
+          "role": "primary",
+          "relationship_type": "primary_passage",
+          "relationship_basis": "explicit",
+          "basis_note": "Synthetic example: the passage is named in the synthetic dialogue.",
+          "source_locator_id": "example-podcast:ep-0001:loc:0"
+        },
+        {
+          "reference": "Acts 7:30-36",
+          "role": "related",
+          "relationship_type": "explicit_cross_reference",
+          "relationship_basis": "explicit",
+          "basis_note": "Synthetic example: the speaker explicitly links this text to the primary passage.",
+          "source_locator_id": "example-podcast:ep-0001:loc:0"
+        },
+        {
+          "reference": "Isaiah 6",
+          "role": "related",
+          "relationship_type": "interpretive_association",
+          "relationship_basis": "inferred",
+          "basis_note": "Synthetic example: the speaker draws a thematic comparison without citing Isaiah 6.",
+          "source_locator_id": "example-podcast:ep-0001:loc:0"
+        }
+      ],
+      "research_subjects": [
+        "biblical_narrative",
+        "themes_biblical_connections"
+      ],
+      "evidence_classifications": [
+        "secondary_source_interpretation",
+        "literary_observation"
+      ],
+      "research_domain": "Synthetic example: biblical narrative and literary reading",
+      "historical_cultural_context": "Synthetic placeholder: no independent historical claim is made in this example.",
+      "original_language_observations": [
+        {
+          "language": "hebrew",
+          "term": "synthetic-term",
+          "observation": "Synthetic placeholder for an original-language observation.",
+          "qualification": "Synthetic example only; not a real lexical claim."
+        }
+      ],
+      "interpretive_qualifications": [
+        "Synthetic example: the literary reading does not settle the historical question."
+      ],
+      "competing_interpretations": [
+        {
+          "position": "Synthetic alternative reading used only for schema illustration.",
+          "advocate_or_tradition": null,
+          "speaker_assessment": "The synthetic speaker mentions but does not adopt this reading.",
+          "basis_locator_id": "example-podcast:ep-0001:loc:0"
+        }
+      ],
+      "verified_evidence": [],
+      "evidence_boundary_note": "Synthetic example: all statements above describe the speaker's argument. No independent verification is claimed.",
+      "ai_assisted": true,
+      "ai_disclosure": "AI-assisted draft research derived from the synthetic episode. Not formally reviewed scholarship.",
+      "source_grounding_status": "unverified",
+      "duplicate_status": "unique",
+      "review_status": "draft",
+      "editorial_disposition": "pending",
+      "publication_eligibility": "ineligible",
+      "publication_status": "draft",
+      "rights": {
+        "acquisition": "unknown",
+        "processing": "unknown",
+        "quotation": "not_applicable",
+        "publication": "unknown"
+      },
+      "provenance": {
+        "source_registry_revision": 1,
+        "source_record_sha256": "baeeee530537ec7f3d2ac5fcd32b5bc950a158ac9c2ebe3d25add6be196c138c",
+        "transcript_sha256": "4dc793e4eef4b57a255219d29a0ffd61b82510464c1da84160c8b43e62e21780",
+        "normalization_engine_version": "1.0",
+        "proposal_sha256": "32e2e59d09f9b74feccc8ee5247049662e0aa9c0b5cca0abe44c4ccfcf689811"
+      },
+      "revision": 1
+    }
+  ],
+  "non_research_reason": null
+}

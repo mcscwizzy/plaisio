@@ -1,0 +1,43 @@
+{
+  "schema_version": "1.0",
+  "episodes": [
+    {
+      "schema_version": "1.0",
+      "episode_id": "example-interviews:ep-0001",
+      "series_id": "example-interviews:main-series",
+      "season_number": 1,
+      "episode_number": 1,
+      "title": "Synthetic Interview Episode",
+      "publication_date": "2026-01-15",
+      "episode_url": "https://interviews.example.invalid/episodes/0001",
+      "media_url": "https://interviews.example.invalid/media/0001.mp3",
+      "duration_seconds": 1800,
+      "duration_text": "30:00",
+      "speakers": [
+        {
+          "person_id": "example-interviews:person:interviewer-one",
+          "role": "host"
+        }
+      ],
+      "contributors": [],
+      "source_guid": "synthetic-guid-interview-0001",
+      "source_accessibility": "accessible",
+      "metadata_verification_status": "verified",
+      "verification_sources": [
+        "https://interviews.example.invalid/episodes/0001"
+      ],
+      "verified_at": "2026-01-20",
+      "transcript": {
+        "availability": "linked_unchecked",
+        "official_url": "https://interviews.example.invalid/transcripts/0001.pdf",
+        "locator_types": [
+          "timestamp",
+          "paragraph"
+        ],
+        "authorized_source_reference": "Synthetic official public episode transcript."
+      },
+      "revision": 1,
+      "source_record_sha256": "56baaa8d5e6c967b1aa831f4c7d644bea72c698ba198d4c289a6c57b4e8ac323"
+    }
+  ]
+}

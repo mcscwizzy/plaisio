@@ -89,11 +89,16 @@ PLAISIO, BHF, and CKL.
   and the [public beta release report](narrative-explorer/naked-bible-transcript-audit/public-beta/public-beta-release-report.md)
   and [community beta coverage report](narrative-explorer/naked-bible-transcript-audit/community-beta/community-beta-coverage-report.md)
   and [Phase 6C release acceptance](narrative-explorer/naked-bible-transcript-audit/community-beta/community-beta-release-acceptance.md).
-- Podcast research ingestion PRI1: [architecture](podcast-ingestion-architecture.md),
+- Podcast research ingestion: [architecture](podcast-ingestion-architecture.md),
   [data contract](podcast-ingestion-data-contract.md),
-  [ten-phase roadmap](podcast-ingestion-roadmap.md), and
-  [PRI1 report](podcast-ingestion-pri1-report.md). It includes the private,
-  local-only PLAISIO Research Console design; no PRI2 work is started.
+  [registry and validation](podcast-ingestion-registry-and-validation.md),
+  [ten-phase roadmap](podcast-ingestion-roadmap.md),
+  [PRI1 report](podcast-ingestion-pri1-report.md), and
+  [PRI2 report](podcast-ingestion-pri2-report.md). PRI2 implements the universal
+  source registry, versioned schemas, deterministic validators, and read-only
+  Naked Bible compatibility adapter. No transcripts are acquired, no real
+  research is ingested, and no public artifacts changed. It also includes the
+  private, local-only PLAISIO Research Console design for later phases.
 - [Phase 6F research discovery and readability report](archive/implementation-reports/navigation/phase6f-research-discovery-refinement.md)
   — passage-aware Explore research, simpler disclosures, mobile/PWA readability,
   and acceptance evidence.

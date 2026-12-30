@@ -4,7 +4,10 @@ Status: PRI1 architecture design. This document describes a target design and
 does not describe implemented runtime behavior. No podcast transcripts, audio,
 observations, or source records were acquired for this phase. The delivery
 roadmap has ten phases (PRI1-PRI10) and includes the PLAISIO Research Console as
-a formal private, local-only deliverable.
+a formal private, local-only deliverable. PRI2 resolves the registry/schema
+paths as `framework/research/podcasts/`, the CLI entry point as
+`tools/podcast_research.py`, and the synthetic fixtures as
+`tests/fixtures/podcast_research/`; see the [PRI2 report](podcast-ingestion-pri2-report.md).
 
 ## Purpose and constraints
 

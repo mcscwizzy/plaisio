@@ -1,0 +1,42 @@
+{
+  "schema_version": "1.0",
+  "locators": [
+    {
+      "locator_id": "example-podcast:ep-0001:loc:0",
+      "type": "page",
+      "start_page": 3,
+      "end_page": 4,
+      "official_source_url": "https://example-podcast.example.invalid/episodes/0001",
+      "transcript_sha256": "4dc793e4eef4b57a255219d29a0ffd61b82510464c1da84160c8b43e62e21780",
+      "basis_note": "Synthetic page range in the normalized fixture transcript."
+    },
+    {
+      "locator_id": "example-podcast:ep-0001:loc:1",
+      "type": "timestamp",
+      "start": "00:12:10",
+      "end": "00:12:30",
+      "official_source_url": "https://example-podcast.example.invalid/episodes/0001",
+      "transcript_sha256": "4dc793e4eef4b57a255219d29a0ffd61b82510464c1da84160c8b43e62e21780",
+      "basis_note": "Synthetic timestamp range in the style of the normalized transcript."
+    },
+    {
+      "locator_id": "example-podcast:ep-0001:loc:2",
+      "type": "chunk",
+      "chunk_index": 4,
+      "char_start": 100,
+      "char_end": 250,
+      "official_source_url": "https://example-podcast.example.invalid/episodes/0001",
+      "transcript_sha256": "4dc793e4eef4b57a255219d29a0ffd61b82510464c1da84160c8b43e62e21780",
+      "basis_note": "Synthetic normalized chunk locator."
+    },
+    {
+      "locator_id": "example-podcast:ep-0001:loc:3",
+      "type": "paragraph",
+      "paragraph_start": 2,
+      "paragraph_end": 3,
+      "official_source_url": "https://example-podcast.example.invalid/episodes/0001",
+      "transcript_sha256": "4dc793e4eef4b57a255219d29a0ffd61b82510464c1da84160c8b43e62e21780",
+      "basis_note": "Synthetic paragraph locator."
+    }
+  ]
+}

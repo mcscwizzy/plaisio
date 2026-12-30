@@ -43,8 +43,9 @@ regression coverage. Every phase keeps these invariants:
 
 ## PRI1 - Audit and architecture
 
-Status: complete when the four PRI1 documents are reviewed and merged as a draft
-PR to `preview`.
+Status: complete when the four PRI1 documents are reviewed and accepted through
+the draft PR to `preview`. The PR remains draft until owners approve merge; a
+draft PR is never merged as part of phase completion.
 
 Deliverables:
 
@@ -74,6 +75,10 @@ Exit criteria:
       changed, no CI changed, no console implemented, no merge or promotion.
 
 ## PRI2 - Universal source registry, schemas, and Naked Bible compatibility adapter
+
+Status: implemented for review on the existing draft PR to `preview`. The PR
+stays draft; no public artifact, production behavior, or CI gate changed.
+Acceptance still requires owner review.
 
 Entry condition: PRI1 architecture and data contract accepted. Rights status for
 new sources remains out of scope.
