@@ -869,8 +869,12 @@ channel and pass publication gates first.
 | Transcripts, audio, credentials | Never committed or deployed | No | No |
 | Synthetic test fixtures | `tests/fixtures/podcast_research/` | Yes, small, labeled synthetic | No (tests ignored) |
 
-The contract requires the queue database to live outside the deployed bundle.
-Reader routes must not import the queue module.
+PRI3 fixes the local state layout under `$BHF_PODCAST_STATE_DIR` or
+`.bhf-data/podcast-research/` as `checkpoints/`, `cache/`, `normalized/`,
+`run-state/`, and `quarantine/`; see
+[registry and validation](podcast-ingestion-registry-and-validation.md). The
+contract requires the queue database and all stage state to live outside the
+deployed bundle. Reader routes must not import the queue module.
 
 ## Relationship to existing BHF hermeneutical method
 

@@ -93,12 +93,16 @@ PLAISIO, BHF, and CKL.
   [data contract](podcast-ingestion-data-contract.md),
   [registry and validation](podcast-ingestion-registry-and-validation.md),
   [ten-phase roadmap](podcast-ingestion-roadmap.md),
-  [PRI1 report](podcast-ingestion-pri1-report.md), and
-  [PRI2 report](podcast-ingestion-pri2-report.md). PRI2 implements the universal
+  [PRI1 report](podcast-ingestion-pri1-report.md),
+  [PRI2 report](podcast-ingestion-pri2-report.md), and
+  [PRI3 report](podcast-ingestion-pri3-report.md). PRI2 implements the universal
   source registry, versioned schemas, deterministic validators, and read-only
-  Naked Bible compatibility adapter. No transcripts are acquired, no real
-  research is ingested, and no public artifacts changed. It also includes the
-  private, local-only PLAISIO Research Console design for later phases.
+  Naked Bible compatibility adapter. PRI3 implements resumable discovery,
+  metadata verification, authorized source acquisition, and deterministic
+  transcript normalization with mocked synthetic fixtures only. No real
+  transcripts are acquired, no real research is ingested, and no public
+  artifacts changed. It also includes the private, local-only PLAISIO Research
+  Console design for later phases.
 - [Phase 6F research discovery and readability report](archive/implementation-reports/navigation/phase6f-research-discovery-refinement.md)
   — passage-aware Explore research, simpler disclosures, mobile/PWA readability,
   and acceptance evidence.

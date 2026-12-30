@@ -1,10 +1,10 @@
 # PLAISIO podcast ingestion registry and validation
 
-Status: PRI2 implementation documentation. This document explains registry
-authoring, schema versions, stable identifiers, canonical fingerprints,
-structural validation versus source grounding, validation commands, and
-structured validator error codes. No transcripts or real podcast research are
-included.
+Status: PRI2 and PRI3 implementation documentation. This document explains
+registry authoring, schema versions, stable identifiers, canonical
+fingerprints, structural validation versus source grounding, PRI3 stage
+commands and local state, validation commands, and structured validator error
+codes. No transcripts or real podcast research are included.
 
 ## Files and ownership
 
@@ -367,17 +367,135 @@ Public artifacts:
 The authoritative constants are in
 `framework/research/podcasts/errors.py`.
 
+## PRI3 stage commands and local state
+
+PRI3 adds independently executable stages 1-4 in
+`framework/research/podcasts/pipeline.py`. The generic adapter is documented in
+`adapters.py` and the Naked Bible adapter remains read-only.
+
+Commands:
+
+```sh
+python tools/podcast_research.py discover --source <id> --limit 20 --dry-run
+python tools/podcast_research.py verify-metadata --source <id> --limit 20
+python tools/podcast_research.py acquire --source <id> --limit 5
+python tools/podcast_research.py normalize --source <id> --limit 5
+python tools/podcast_research.py status --source <id> --json
+python tools/podcast_research.py cache status --source <id> --json
+python tools/podcast_research.py retry --stage acquisition --source <id> --reset-pause
+python tools/podcast_research.py recover --dry-run
+```
+
+All stage commands accept `--source`, `--registry`, `--base-dir`,
+`--state-dir`, `--dry-run`, `--json`, `--limit`, `--offset`, `--batch-size`,
+`--max-retries`, `--force`, `--reset-pause`, `--episode`, and `--checkpoint`.
+PRI3 commands also accept `--transport-fixture` for test-only mocked responses.
+Aliases exist for `discovery`, `verify`/`verification`, `acquisition`, and
+`normalization`. Exit code `0` means success or dry-run, `2` means paused or
+blocked by authorization, and `1` means an error.
+
+`--dry-run` performs zero persistent writes and zero network requests. It plans
+actions from the registry and existing local state only. Checkpoints are always
+written on non-dry-run stage completion, so `--checkpoint` is accepted for
+explicit operator intent.
+
+### Isolated state root layout
+
+Default state root: `.bhf-data/podcast-research`, overridden by
+`BHF_PODCAST_STATE_DIR` or `--state-dir`. A state root inside the repository is
+allowed only under ignored `.bhf-data` or `.bhf-benchmark-evidence`. Operator
+private paths outside the repository are allowed. Tracked paths, symlinks,
+absolute path parts, and `..` traversal are rejected.
+
+| Local path | Contents |
+|---|---|
+| `checkpoints/<source_id>/<stage>/<episode-hash>/rNNNN.json` | Atomic per-episode checkpoint and attempt history. Stages: `discovery`, `verification`, `acquisition`, `normalization`. |
+| `cache/<source_id>/blobs/<sha256>.bin` | Authorized raw source bytes from acquisition. |
+| `cache/<source_id>/manifest.json` | Origin URL, final/requested URL, redirects, retrieval time, HTTP status, content type, byte size, checksum, relative cache path, and independent rights decision reference. |
+| `normalized/<source_id>/<episode-hash>/<document-sha256>.json` | Deterministic normalized transcript document. |
+| `run-state/<source_id>.json` | Machine-readable paused, blocked, or error state with resume requirement. |
+| `quarantine/temps/...partial` | Leftover temporary files found during recovery; never accepted as checkpoints. |
+
+A checkpoint records schema version, stage, source ID, stable episode ID,
+source registry revision, checkpoint revision, input fingerprint, parser or
+engine version, result hash for complete checkpoints, status, timestamps,
+error/blocking details, attempts, stage details, and the stage output for
+complete work. Same input fingerprint reuses one revision and one checkpoint
+file; retry appends attempts. A changed input fingerprint creates the next
+number, retains all previous checkpoint files, and leaves previous normalized
+documents and cache blobs intact. Checkpoint writes use a same-directory
+temporary file and atomic replacement.
+
+Normalized documents carry `normalization_version`,
+`normalized_text_sha256`, `transcript_sha256` (raw source bytes), a subset
+`locator_types`, `page_count`, `paragraphs`, `chunks`, `segments`, `locators`,
+and quality flags. Paragraph and chunk anchors always exist. Page anchors and
+`page_count` exist only when form-feed page breaks are present. Timestamp
+anchors exist only when timestamp markers are present in the authorized
+source. Missing pages or timestamps stay absent and are never invented.
+Excerpts are not added by normalization.
+
+### Authorization and pause behavior
+
+- Acquisition checks only `rights.acquisition.status == "granted"` before any
+  network request. A missing decision makes zero requests and records the
+  machine-readable `ACQUISITION_NOT_AUTHORIZED` blocked reason.
+- Normalization checks `rights.processing` independently and also requires a
+  current authorized acquisition checkpoint. Quotation and publication
+  decisions do not authorize or block ingestion stages.
+- Transient network/5xx failures retry up to `--max-retries` (default 2,
+  total 3 attempts). Permanent HTTP failures, unsafe URLs, unsafe XML,
+  unsupported content, oversized responses, and parse failures are not
+  retried.
+- HTTP 401/403, HTTP 429, rate-limit exhaustion headers, and provider
+  usage-limit JSON bodies pause the source immediately with no retry. Further
+  stage calls return the paused state and make zero requests. `retry` without
+  `--reset-pause` keeps the pause; `--reset-pause` clears it after the operator
+  addresses the cause.
+
+### PRI3 error codes
+
+Added in `errors.py` alongside the PRI2 codes:
+
+- URL and security: `URL_INVALID`, `URL_NOT_HTTPS`, `URL_HOST_NOT_ALLOWED`,
+  `URL_PRIVATE_NETWORK`, `URL_CREDENTIALS_NOT_ALLOWED`, `URL_PORT_NOT_ALLOWED`,
+  `URL_PATH_UNSAFE`, `XML_UNSAFE`, `STATE_PATH_UNSAFE`, `PATH_UNSAFE`,
+  `FIXTURE_PATH_UNSAFE`.
+- Adapter and fetch: `ADAPTER_UNSUPPORTED`, `FETCHER_REQUIRED`,
+  `FETCH_TRANSIENT_ERROR`, `FETCH_HTTP_ERROR`, `FETCH_AUTH_ERROR`,
+  `FETCH_USAGE_LIMIT`, `FETCH_REDIRECT_BLOCKED`, `FETCH_RESPONSE_TOO_LARGE`,
+  `FETCH_UNSUPPORTED_CONTENT`, `FETCH_PARSE_ERROR`,
+  `FETCH_INVALID_TRANSPORT_RESPONSE`, `DISCOVERY_TITLE_MISSING`,
+  `DISCOVERY_LINK_MISSING`, `EPISODE_VALIDATION_FAILED`.
+- Authorization and cache: `ACQUISITION_NOT_AUTHORIZED`,
+  `PROCESSING_NOT_AUTHORIZED`, `ACQUISITION_REQUIRED`,
+  `NO_OFFICIAL_TRANSCRIPT_REFERENCE`, `CACHE_ENTRY_MISSING`,
+  `CACHE_BLOB_MISSING`, `CACHE_INTEGRITY_ERROR`.
+- Transcript: `TRANSCRIPT_EMPTY`, `TRANSCRIPT_MALFORMED`,
+  `TRANSCRIPT_UNSUPPORTED`, `STAGE_INTERNAL_ERROR`.
+
 ## Limitations
 
-- PRI2 performs structural validation only. It does not fetch metadata, check
-  official pages, acquire transcripts, normalize transcript text, call AI
-  services, verify source grounding, or generate public artifacts.
+- PRI2 performs structural validation only. PRI3 adds mocked-test discovery,
+  metadata verification, authorized acquisition, and deterministic
+  normalization. Neither phase calls AI services, verifies source grounding,
+  generates public artifacts, or ingests real research.
+- PRI3 normalizes UTF-8 text extracted from PDF/form-feed pages, plain text,
+  HTML, and timed text markers. It does not parse raw PDF binary streams. A
+  same-URL transcript content change at acquisition requires metadata/URL
+  change or an explicit `--force` refresh; unchanged metadata and URL skip
+  acquisition without a network request. Changed bytes then create a new
+  revision.
 - Naked Bible legacy observations lack recorded transcript checksums and
   proposal hashes; the compatibility mapping records `null` for those values
   instead of fabricating hashes. Legacy page locators are parsed from existing
   machine-readable `source_locator` text.
-- The synthetic fixture public artifact is for tests only. It does not
-  authorize a beta channel or claim real rights permission.
+- The synthetic fixture public artifact and synthetic authorization decisions
+  are for tests only. They do not authorize a beta channel or claim real rights
+  permission.
 - The existing Naked Bible deterministic public-beta rebuild still requires
   the private local transcript cache and is skipped with its existing reason
   when that cache is absent.
+- Benchmark evidence, if later collected, belongs under the existing ignored
+  `.bhf-benchmark-evidence/` root, outside the release path-sanitization scan
+  scope. Private stage state uses the ignored state root and is never deployed.

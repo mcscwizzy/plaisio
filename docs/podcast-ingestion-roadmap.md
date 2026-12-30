@@ -1,6 +1,7 @@
 # PLAISIO podcast research ingestion roadmap
 
-Status: PRI1 proposal. No later phase is started by this document.
+Status: PRI1 roadmap with implementation status for PRI2 and PRI3. Later
+phases remain unstarted.
 
 The roadmap has ten phases (PRI1-PRI10). A phase cannot be skipped. Worker
 orchestration (PRI4) comes before research extraction (PRI5). The private,
@@ -130,6 +131,10 @@ Acceptance criteria:
    deterministic transcript rebuild is reported with its existing skip reason.
 
 ## PRI3 - Resumable discovery, metadata, authorized acquisition, and normalization
+
+Status: implemented for review on the existing draft PR to `preview`. The PR
+stays draft. No public artifact, production behavior, CKL data, or CI gate
+changed. Acceptance still requires owner review.
 
 Entry condition: PRI2 registry and validator accepted. Authorization rules are
 documented. No source processing occurs without a recorded decision.
