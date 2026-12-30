@@ -1,7 +1,7 @@
 # PLAISIO podcast research ingestion roadmap
 
-Status: PRI1 roadmap with implementation status for PRI2 and PRI3. Later
-phases remain unstarted.
+Status: PRI1 roadmap with implementation status for PRI2, PRI3, and PRI4.
+PRI5-PRI10 remain unstarted.
 
 The roadmap has ten phases (PRI1-PRI10). A phase cannot be skipped. Worker
 orchestration (PRI4) comes before research extraction (PRI5). The private,
@@ -184,6 +184,10 @@ Acceptance criteria:
 Entry condition: PRI3 stage checkpoints and source normalization accepted.
 Freebuff CLI capability declarations are documented and the operator workflow is
 approved.
+
+Status: implemented for review on the existing draft PR to `preview` from
+worktree `plaisio-podcast-ingestion`, branch `feature/podcast-research-ingestion`
+(draft PR #143). See the [PRI4 report](podcast-ingestion-pri4-report.md).
 
 This phase builds orchestration only. It does not add the AI research
 extraction stage; that is PRI5.
@@ -552,6 +556,19 @@ Entry condition: PRI2-PRI9 accepted. The Research Console and pipeline are
 available. Each source has a recorded rights review covering acquisition,
 processing, quotation, and publication. No source is onboarded by bypassing a
 missing decision.
+
+Pilot-readiness carry-forward requirements from PRI3:
+
+- Raw PDF binary extraction is not implemented. PRI3 normalizes UTF-8 text
+  extracted from PDF/form-feed pages, plain text, HTML, and timed markers.
+  Before a pilot depends on source PDFs, either add deterministic PDF text
+  extraction with the existing locator contract or require an operator-provided
+  pre-extracted text artifact and record that procedure.
+- Same-URL transcript content refresh is not detected automatically. Unchanged
+  metadata and URL skip acquisition with zero network requests; changed bytes at
+  the same URL require changed metadata/URL or an explicit `--force` acquisition
+  refresh. Before a pilot, document and test the operator refresh procedure or
+  add a deterministic checksum revalidation path.
 
 Deliverables:
 

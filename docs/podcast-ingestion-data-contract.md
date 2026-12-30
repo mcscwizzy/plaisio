@@ -872,9 +872,14 @@ channel and pass publication gates first.
 PRI3 fixes the local state layout under `$BHF_PODCAST_STATE_DIR` or
 `.bhf-data/podcast-research/` as `checkpoints/`, `cache/`, `normalized/`,
 `run-state/`, and `quarantine/`; see
-[registry and validation](podcast-ingestion-registry-and-validation.md). The
-contract requires the queue database and all stage state to live outside the
-deployed bundle. Reader routes must not import the queue module.
+[registry and validation](podcast-ingestion-registry-and-validation.md). PRI4
+adds `queue.sqlite`, `prompts/<job-id>/`, `inbox/<job-id>/`,
+`checkpoints/queue/<job-id>/`, and proposal/temp quarantine locations under the
+same ignored state root. The tracked base prompt template exists only at
+`framework/research/podcasts/prompt_templates/research_extraction_v1.txt`; local
+template revisions and all proposal/queue state stay outside tracked repository
+files. The contract requires the queue database and all stage state to live
+outside the deployed bundle. Reader routes must not import the queue module.
 
 ## Relationship to existing BHF hermeneutical method
 

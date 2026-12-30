@@ -1,10 +1,11 @@
 # PLAISIO podcast ingestion registry and validation
 
-Status: PRI2 and PRI3 implementation documentation. This document explains
-registry authoring, schema versions, stable identifiers, canonical
+Status: PRI2, PRI3, and PRI4 implementation documentation. This document
+explains registry authoring, schema versions, stable identifiers, canonical
 fingerprints, structural validation versus source grounding, PRI3 stage
-commands and local state, validation commands, and structured validator error
-codes. No transcripts or real podcast research are included.
+commands and local state, PRI4 queue, worker, template, and proposal-inbox
+commands, validation commands, and structured validator error codes. No
+transcripts or real podcast research are included.
 
 ## Files and ownership
 
@@ -474,12 +475,102 @@ Added in `errors.py` alongside the PRI2 codes:
 - Transcript: `TRANSCRIPT_EMPTY`, `TRANSCRIPT_MALFORMED`,
   `TRANSCRIPT_UNSUPPORTED`, `STAGE_INTERNAL_ERROR`.
 
+## PRI4 queue, worker, template, and proposal-inbox commands
+
+PRI4 adds reusable orchestration business logic in
+`framework/research/podcasts/orchestration.py` (`PodcastQueueService`) shared by
+CLI commands and the future local Research Console. The SQLite queue lives at
+`<state-root>/queue.sqlite` (WAL mode, schema migrations, append-only event
+triggers). The tracked base prompt template is
+`framework/research/podcasts/prompt_templates/research_extraction_v1.txt`;
+local template revisions live in the queue database.
+
+Commands:
+
+```sh
+python tools/podcast_research.py queue init
+python tools/podcast_research.py queue enqueue --source <id> --episode <episode-id>
+python tools/podcast_research.py queue next-prompt --job <job-id>
+python tools/podcast_research.py queue ingest --job <job-id>
+python tools/podcast_research.py queue status --job <job-id> --json
+python tools/podcast_research.py queue pause --job <job-id> --reason-code FETCH_USAGE_LIMIT
+python tools/podcast_research.py queue resume --job <job-id>
+python tools/podcast_research.py queue retry --job <job-id>
+python tools/podcast_research.py queue cancel --job <job-id>
+python tools/podcast_research.py queue recover --dry-run
+python tools/podcast_research.py queue history --job <job-id> --episode <episode-id> --json
+python tools/podcast_research.py queue template list
+python tools/podcast_research.py queue template show --version 1
+python tools/podcast_research.py queue template create --file <template-file>
+python tools/podcast_research.py queue template activate --version 2 --confirm
+python tools/podcast_research.py queue template rollback --to-version 1 --confirm
+python tools/podcast_research.py queue template diff --from-version 1 --to-version 2
+python tools/podcast_research.py queue template history --json
+```
+
+All queue commands accept `--state-dir`, `--dry-run`, and `--json` where
+applicable. Exit code `0` means success or dry-run, `2` means blocked by
+missing processing authorization or a paused job, and `1` means an error.
+Template activation and rollback require explicit `--confirm`.
+
+### PRI4 local state layout additions
+
+| Local path | Contents |
+|---|---|
+| `queue.sqlite` | Isolated SQLite job queue, episodes, sessions, leases, checkpoints, proposals, templates, append-only events, and structured errors. |
+| `prompts/<job-id>/<session-id>.txt` | Self-contained prompt for a worker session. |
+| `prompts/<job-id>/<session-id>.assignment.json` | Exact prompt hash, per-episode input fingerprints, source metadata, and normalized-document locators. |
+| `inbox/<job-id>/` | Atomic JSON proposal files submitted by workers. |
+| `checkpoints/queue/<job-id>/<episode-hash>/rNNNN.json` | Accepted immutable proposal checkpoints. |
+| `quarantine/proposals/<job-id>/` | Rejected, conflicting, malformed, or superseded proposal files. |
+| `quarantine/temps/` | Leftover temporary worker or state files moved during recovery. |
+
+Queue states include `pending`, `running`, `paused`, `retry_wait`,
+`completed`, `failed`, `cancelled`, and `review_required`. Prompt generation
+requires a granted processing right; missing authorization writes no prompt and
+opens no session. The Freebuff adapter declares only documented interactive
+capabilities, never invents headless/structured-output/timeout flags, never
+simulates keyboard input, and never chains sessions automatically. The fake and
+generic file-inbox adapters share the same assignment/inbox contract.
+
+### PRI4 error code families
+
+Added in `errors.py` alongside PRI2 and PRI3 codes:
+
+- Queue and leases: `QUEUE_SCHEMA_UNSUPPORTED`,
+  `QUEUE_SCHEMA_MIGRATION_FAILED`, `QUEUE_JOB_UNKNOWN`, `QUEUE_JOB_TERMINAL`,
+  `QUEUE_JOB_PAUSED`, `QUEUE_JOB_NOT_ACTIVE`,
+  `QUEUE_INVALID_STATE_TRANSITION`, `QUEUE_EPISODE_UNKNOWN`,
+  `QUEUE_EPISODE_DUPLICATE`, `QUEUE_EPISODE_EMPTY`, `QUEUE_BATCH_INVALID`,
+  `QUEUE_JOB_INPUT_INVALID`, `QUEUE_DRY_RUN_WRITE`, `QUEUE_LEASE_NOT_HELD`,
+  `QUEUE_LEASE_ACTIVE`, `QUEUE_LEASE_EXPIRED`, `QUEUE_LEASE_RECOVERED`,
+  `NORMALIZED_TRANSCRIPT_REQUIRED`.
+- Workers, sessions, and limits: `WORKER_UNKNOWN_ADAPTER`,
+  `WORKER_ADAPTER_MISMATCH`, `WORKER_ADAPTER_UNSUPPORTED`,
+  `WORKER_SESSION_BUDGET_INVALID`, `WORKER_INTERNAL_CUTOFF_INVALID`,
+  `WORKER_INTERRUPTED`, `WORKER_WORKSPACE_TRACKED_CHANGES`,
+  `SESSION_AUTH_LIMIT`, `SESSION_USAGE_LIMIT`, `MAX_ATTEMPTS_EXCEEDED`.
+- Templates: `PROMPT_TEMPLATE_UNKNOWN`, `PROMPT_TEMPLATE_VERSION_UNKNOWN`,
+  `PROMPT_TEMPLATE_ACTIVE_MISSING`, `PROMPT_TEMPLATE_HASH_MISMATCH`,
+  `PROMPT_TEMPLATE_DUPLICATE_CONTENT`, `PROMPT_TEMPLATE_VARIABLE_UNKNOWN`,
+  `PROMPT_TEMPLATE_VARIABLE_MISSING`, `PROMPT_TEMPLATE_CONTENT_UNSAFE`,
+  `PROMPT_TEMPLATE_CONFIRMATION_REQUIRED`,
+  `PROMPT_TEMPLATE_ROLLBACK_UNAVAILABLE`.
+- Proposal inbox: `PROPOSAL_TOO_LARGE`, `PROPOSAL_MALFORMED`,
+  `PROPOSAL_DUPLICATE`, `PROPOSAL_CONFLICT`,
+  `PROPOSAL_ASSIGNMENT_SUPERSEDED`, `PROPOSAL_ASSIGNMENT_EXPIRED`,
+  `PROPOSAL_WORKER_ADAPTER_MISMATCH`, `PROPOSAL_SESSION_UNKNOWN`,
+  `PROPOSAL_JOB_NOT_ACTIVE`, `PROPOSAL_QUARANTINED`.
+
 ## Limitations
 
 - PRI2 performs structural validation only. PRI3 adds mocked-test discovery,
   metadata verification, authorized acquisition, and deterministic
-  normalization. Neither phase calls AI services, verifies source grounding,
-  generates public artifacts, or ingests real research.
+  normalization. PRI4 adds queue orchestration, prompt templates, adapters,
+  proposal inbox validation, and recovery only. None of these phases calls AI
+  services, performs real research extraction, implements the Research Console
+  UI, verifies source grounding, generates public artifacts, or ingests real
+  research.
 - PRI3 normalizes UTF-8 text extracted from PDF/form-feed pages, plain text,
   HTML, and timed text markers. It does not parse raw PDF binary streams. A
   same-URL transcript content change at acquisition requires metadata/URL

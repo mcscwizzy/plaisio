@@ -1,8 +1,9 @@
 # PLAISIO podcast research ingestion architecture
 
-Status: PRI1 architecture design with PRI2 and PRI3 implementation notes.
-Later phases remain target design. No podcast transcripts, audio, observations,
-or source records were acquired from real sources for these phases. The delivery
+Status: PRI1 architecture design with PRI2, PRI3, and PRI4 implementation
+notes. Later phases remain target design. No podcast transcripts, audio,
+observations, or source records were acquired from real sources for these
+phases. The delivery
 roadmap has ten phases (PRI1-PRI10) and includes the PLAISIO Research Console as
 a formal private, local-only deliverable. PRI2 resolves the registry/schema
 paths as `framework/research/podcasts/`, the CLI entry point as
@@ -12,6 +13,13 @@ PRI3 implements stages 1-4 in `framework/research/podcasts/pipeline.py` with
 `security.py`, `fetching.py`, `storage.py`, `adapters.py`, and `transcript.py`.
 Stage state lives under the isolated ignored state root (default
 `.bhf-data/podcast-research`). See the [PRI3 report](podcast-ingestion-pri3-report.md).
+PRI4 implements the persistent queue and worker orchestration in
+`framework/research/podcasts/queue.py`, `workers.py`, `prompts.py`, and
+`orchestration.py`, with a tracked base prompt template under
+`framework/research/podcasts/prompt_templates/research_extraction_v1.txt`.
+Queue state, prompts, proposals, and checkpoints remain in the ignored local
+state root; no production runtime imports these modules. See the
+[PRI4 report](podcast-ingestion-pri4-report.md).
 
 ## Purpose and constraints
 

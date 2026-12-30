@@ -1,0 +1,5 @@
+Synthetic workshop fixture transcript for episode number 4.
+
+This short plain text exists only for deterministic orchestration tests in episode 4. It contains no real podcast speech, no real person, and no real research claim.
+
+Closing synthetic paragraph for episode 4. All names, links, and events are placeholders.

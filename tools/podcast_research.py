@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Podcast research CLI for PRI2 validation and PRI3 resumable stages.
+"""Podcast research CLI for PRI2 validation, PRI3 stages, and PRI4 queue work.
 
 PRI2 commands are read-only validation commands. PRI3 adds resumable discovery,
 metadata verification, authorized source acquisition, transcript
-normalization, status, dry-run, retry, and local temp-file recovery. PRI3 stage
+normalization, status, dry-run, retry, and local temp-file recovery. PRI4 adds
+an isolated SQLite job queue, prompt templates, proposal inbox ingestion,
+worker sessions, leases, recovery, pause/resume/retry/cancel, and history. Queue
 commands write only to the isolated local state root; dry-run performs no
 persistent writes and no network requests.
 """
@@ -38,6 +40,14 @@ from framework.research.podcasts.pipeline import (
     run_normalization,
     run_verification,
 )
+from framework.research.podcasts.orchestration import PodcastQueueService
+from framework.research.podcasts.prompts import (
+    BASE_TEMPLATE_ID,
+    BASE_TEMPLATE_PATH,
+    PromptTemplateError,
+    validate_template_content,
+)
+from framework.research.podcasts.queue import QueueError
 from framework.research.podcasts.schema_versions import SCHEMA_VERSIONS
 from framework.research.podcasts.security import SecurityError
 from framework.research.podcasts.storage import StateStore, resolve_state_root
@@ -248,6 +258,20 @@ def _cmd_fixtures_validate(args: argparse.Namespace) -> int:
         checks.append({"check": "pri3_transport", "valid": transport_valid})
         if not transport_valid:
             errors.append({"check": "pri3_transport", "code": "FIXTURE_INVALID", "path": "responses", "message": "Invalid PRI3 transport fixture."})
+
+    pri4_registry_path = fixtures / "pri4" / "registry.json"
+    if pri4_registry_path.is_file():
+        pri4_registry = _load_json(pri4_registry_path)
+        pri4_errors = validate_registry(pri4_registry, base_dir=Path(args.base_dir))
+        errors.extend({"check": "pri4_registry", **error} for error in pri4_errors)
+        checks.append({
+            "check": "pri4_registry",
+            "valid": not pri4_errors,
+            "sources": len(pri4_registry.get("sources", [])),
+        })
+    template_errors = validate_template_content(BASE_TEMPLATE_PATH.read_text(encoding="utf-8"))
+    errors.extend({"check": "prompt_template", **error} for error in template_errors)
+    checks.append({"check": "prompt_template", "valid": not template_errors, "path": "framework/research/podcasts/prompt_templates/research_extraction_v1.txt"})
 
     payload = _result(not errors, errors, checks=checks)
     _print_json(payload)
@@ -578,6 +602,154 @@ def build_parser() -> argparse.ArgumentParser:
     recover.add_argument("--json", action="store_true")
     _add_ignored_state_arguments(recover)
     recover.set_defaults(handler=_cmd_recover)
+
+    queue = sub.add_parser("queue", help="local SQLite job queue and worker orchestration")
+    queue_sub = queue.add_subparsers(dest="queue_command", required=True)
+
+    q_init = queue_sub.add_parser("init", help="initialize the local queue database")
+    _add_queue_state_arguments(q_init)
+    q_init.add_argument("--dry-run", action="store_true")
+    q_init.set_defaults(handler=_cmd_queue_init)
+
+    q_enqueue = queue_sub.add_parser("enqueue", help="enqueue a bounded per-episode research job")
+    _add_queue_state_arguments(q_enqueue)
+    q_enqueue.add_argument("--source", required=True)
+    q_enqueue.add_argument("--episode", action="append", required=True)
+    q_enqueue.add_argument("--registry", default=str(DEFAULT_REGISTRY))
+    q_enqueue.add_argument("--stage", default="research-extraction")
+    q_enqueue.add_argument("--adapter", default="freebuff-interactive")
+    q_enqueue.add_argument("--template-id", default=BASE_TEMPLATE_ID)
+    q_enqueue.add_argument("--batch-size", type=int, default=5)
+    q_enqueue.add_argument("--budget-minutes", type=int, default=45)
+    q_enqueue.add_argument("--max-attempts", type=int, default=3)
+    q_enqueue.add_argument("--priority", type=int, default=0)
+    q_enqueue.add_argument("--dry-run", action="store_true")
+    q_enqueue.set_defaults(handler=_cmd_queue_enqueue)
+
+    q_next = queue_sub.add_parser("next-prompt", help="generate a self-contained prompt for unfinished episodes")
+    _add_queue_state_arguments(q_next)
+    q_next.add_argument("--job", required=True)
+    q_next.add_argument("--budget-minutes", type=int, default=None)
+    q_next.add_argument("--internal-cutoff-minutes", type=int, default=None)
+    q_next.add_argument("--adapter", default=None)
+    q_next.add_argument("--new-session", action="store_true")
+    q_next.add_argument("--lease-seconds", type=int, default=None)
+    q_next.add_argument("--dry-run", action="store_true")
+    q_next.set_defaults(handler=_cmd_queue_next_prompt)
+
+    q_ingest = queue_sub.add_parser("ingest", help="validate and accept atomic proposal files from an inbox")
+    _add_queue_state_arguments(q_ingest)
+    q_ingest.add_argument("--job", required=True)
+    q_ingest.add_argument("--inbox", default=None)
+    q_ingest.add_argument("--actor", default="operator")
+    q_ingest.add_argument("--dry-run", action="store_true")
+    q_ingest.set_defaults(handler=_cmd_queue_ingest)
+
+    q_status = queue_sub.add_parser("status", help="show queue status, jobs, leases, and progress")
+    _add_queue_state_arguments(q_status)
+    q_status.add_argument("--job", default=None)
+    q_status.add_argument("--source", default=None)
+    q_status.set_defaults(handler=_cmd_queue_status)
+
+    q_pause = queue_sub.add_parser("pause", help="pause a job or report an auth/usage limit")
+    _add_queue_state_arguments(q_pause)
+    q_pause.add_argument("--job", required=True)
+    q_pause.add_argument("--reason-code", default=None)
+    q_pause.add_argument("--message", default=None)
+    q_pause.add_argument("--actor", default="operator")
+    q_pause.add_argument("--dry-run", action="store_true")
+    q_pause.set_defaults(handler=_cmd_queue_pause)
+
+    q_resume = queue_sub.add_parser("resume", help="resume a paused job")
+    _add_queue_state_arguments(q_resume)
+    q_resume.add_argument("--job", required=True)
+    q_resume.add_argument("--actor", default="operator")
+    q_resume.add_argument("--dry-run", action="store_true")
+    q_resume.set_defaults(handler=_cmd_queue_resume)
+
+    q_retry = queue_sub.add_parser("retry", help="retry failed, retry-wait, or review-required episodes")
+    _add_queue_state_arguments(q_retry)
+    q_retry.add_argument("--job", required=True)
+    q_retry.add_argument("--episode", default=None)
+    q_retry.add_argument("--actor", default="operator")
+    q_retry.add_argument("--dry-run", action="store_true")
+    q_retry.set_defaults(handler=_cmd_queue_retry)
+
+    q_cancel = queue_sub.add_parser("cancel", help="cancel a non-terminal job")
+    _add_queue_state_arguments(q_cancel)
+    q_cancel.add_argument("--job", required=True)
+    q_cancel.add_argument("--reason", default=None)
+    q_cancel.add_argument("--actor", default="operator")
+    q_cancel.add_argument("--dry-run", action="store_true")
+    q_cancel.set_defaults(handler=_cmd_queue_cancel)
+
+    q_recover = queue_sub.add_parser("recover", help="recover expired leases, proposals, and temporary files")
+    _add_queue_state_arguments(q_recover)
+    q_recover.add_argument("--dry-run", action="store_true")
+    q_recover.set_defaults(handler=_cmd_queue_recover)
+
+    q_history = queue_sub.add_parser("history", help="show ordered job/episode history and structured errors")
+    _add_queue_state_arguments(q_history)
+    q_history.add_argument("--job", default=None)
+    q_history.add_argument("--episode", default=None)
+    q_history.add_argument("--source", default=None)
+    q_history.set_defaults(handler=_cmd_queue_history)
+
+    q_template = queue_sub.add_parser("template", help="manage versioned research prompt templates")
+    q_template_sub = q_template.add_subparsers(dest="queue_template_command", required=True)
+
+    t_list = q_template_sub.add_parser("list", help="list prompt template versions")
+    _add_queue_state_arguments(t_list)
+    t_list.add_argument("--template-id", default=None)
+    t_list.set_defaults(handler=_cmd_queue_template_list)
+
+    t_show = q_template_sub.add_parser("show", help="show one prompt template version or the active one")
+    _add_queue_state_arguments(t_show)
+    t_show.add_argument("--template-id", default=BASE_TEMPLATE_ID)
+    t_show.add_argument("--version", type=int, default=None)
+    t_show.set_defaults(handler=_cmd_queue_template_show)
+
+    t_create = q_template_sub.add_parser("create", help="create a new prompt template version")
+    _add_queue_state_arguments(t_create)
+    t_create.add_argument("--template-id", default=BASE_TEMPLATE_ID)
+    t_create.add_argument("--file", required=True)
+    t_create.add_argument("--actor", default="operator")
+    t_create.add_argument("--notes", default=None)
+    t_create.add_argument("--dry-run", action="store_true")
+    t_create.set_defaults(handler=_cmd_queue_template_create)
+
+    t_activate = q_template_sub.add_parser("activate", help="explicitly activate a prompt template version")
+    _add_queue_state_arguments(t_activate)
+    t_activate.add_argument("--template-id", default=BASE_TEMPLATE_ID)
+    t_activate.add_argument("--version", type=int, required=True)
+    t_activate.add_argument("--actor", default="operator")
+    t_activate.add_argument("--note", default=None)
+    t_activate.add_argument("--confirm", action="store_true")
+    t_activate.add_argument("--dry-run", action="store_true")
+    t_activate.set_defaults(handler=_cmd_queue_template_activate)
+
+    t_rollback = q_template_sub.add_parser("rollback", help="explicitly roll back to a prior prompt template version")
+    _add_queue_state_arguments(t_rollback)
+    t_rollback.add_argument("--template-id", default=BASE_TEMPLATE_ID)
+    t_rollback.add_argument("--to-version", type=int, default=None)
+    t_rollback.add_argument("--actor", default="operator")
+    t_rollback.add_argument("--note", default=None)
+    t_rollback.add_argument("--confirm", action="store_true")
+    t_rollback.add_argument("--dry-run", action="store_true")
+    t_rollback.set_defaults(handler=_cmd_queue_template_rollback)
+
+    t_diff = q_template_sub.add_parser("diff", help="show a unified diff between two prompt template versions")
+    _add_queue_state_arguments(t_diff)
+    t_diff.add_argument("--template-id", default=BASE_TEMPLATE_ID)
+    t_diff.add_argument("--from-version", type=int, required=True)
+    t_diff.add_argument("--to-version", type=int, required=True)
+    t_diff.set_defaults(handler=_cmd_queue_template_diff)
+
+    t_history = q_template_sub.add_parser("history", help="show prompt template revision and activation history")
+    _add_queue_state_arguments(t_history)
+    t_history.add_argument("--template-id", default=None)
+    t_history.set_defaults(handler=_cmd_queue_template_history)
+
     return parser
 
 
@@ -585,6 +757,237 @@ def _add_ignored_state_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--registry", default=None, help=argparse.SUPPRESS)
     parser.add_argument("--base-dir", default=None, help=argparse.SUPPRESS)
     parser.add_argument("--transport-fixture", default=None, help=argparse.SUPPRESS)
+
+
+# ---------------------------------------------------------------------------
+# PRI4 queue commands
+
+
+def _queue_service(args: argparse.Namespace, *, dry_run: bool) -> PodcastQueueService:
+    registry = getattr(args, "registry", None)
+    return PodcastQueueService(
+        getattr(args, "state_dir", None),
+        root=ROOT,
+        registry_path=Path(registry) if registry else None,
+        dry_run=dry_run,
+    )
+
+
+def _queue_error_exit(exc: BaseException) -> int:
+    if hasattr(exc, "as_dict"):
+        error = exc.as_dict()
+    else:
+        error = {"code": "QUEUE_COMMAND_ERROR", "message": str(exc)}
+    code = error.get("code") if isinstance(error, dict) else None
+    payload = {
+        "valid": False,
+        "status": "blocked" if code in {"PROCESSING_NOT_AUTHORIZED", "QUEUE_JOB_PAUSED"} else "error",
+        "error": error,
+        "errors": [error],
+    }
+    _print_json(payload)
+    return 2 if code in {"PROCESSING_NOT_AUTHORIZED", "QUEUE_JOB_PAUSED"} else 1
+
+
+def _run_queue_command(args: argparse.Namespace, fn: Any, *, dry_run: bool | None = None) -> int:
+    effective_dry = bool(getattr(args, "dry_run", False)) if dry_run is None else dry_run
+    try:
+        service = _queue_service(args, dry_run=effective_dry)
+        payload = fn(service)
+    except (QueueError, PromptTemplateError, SecurityError) as exc:
+        return _queue_error_exit(exc)
+    _print_json(payload)
+    return 0
+
+
+def _cmd_queue_init(args: argparse.Namespace) -> int:
+    def run(service: PodcastQueueService) -> dict[str, Any]:
+        if args.dry_run:
+            return {"dry_run": True, "status": "planned", "writes": 0}
+        return {
+            "schema_version": "1.0",
+            "status": "initialized",
+            "schema": service.queue.schema_status(),
+            "active_template": service.status()["active_template"],
+        }
+    return _run_queue_command(args, run, dry_run=bool(args.dry_run))
+
+
+def _cmd_queue_enqueue(args: argparse.Namespace) -> int:
+    def run(service: PodcastQueueService) -> dict[str, Any]:
+        return service.enqueue_job(
+            source_id=args.source,
+            episode_ids=list(args.episode or []),
+            registry_path=Path(args.registry) if args.registry else None,
+            stage=args.stage,
+            adapter=args.adapter,
+            template_id=args.template_id,
+            batch_size=args.batch_size,
+            session_budget_minutes=args.budget_minutes,
+            max_attempts=args.max_attempts,
+            priority=args.priority,
+            dry_run=bool(args.dry_run),
+        )
+    return _run_queue_command(args, run, dry_run=bool(args.dry_run))
+
+
+def _cmd_queue_next_prompt(args: argparse.Namespace) -> int:
+    def run(service: PodcastQueueService) -> dict[str, Any]:
+        return service.next_prompt(
+            args.job,
+            budget_minutes=args.budget_minutes,
+            internal_cutoff_minutes=args.internal_cutoff_minutes,
+            adapter=args.adapter,
+            new_session=bool(args.new_session),
+            lease_seconds=args.lease_seconds,
+            dry_run=bool(args.dry_run),
+        )
+    return _run_queue_command(args, run, dry_run=bool(args.dry_run))
+
+
+def _cmd_queue_ingest(args: argparse.Namespace) -> int:
+    def run(service: PodcastQueueService) -> dict[str, Any]:
+        return service.ingest_proposals(
+            args.job,
+            inbox_dir=Path(args.inbox) if args.inbox else None,
+            actor=args.actor,
+            dry_run=bool(args.dry_run),
+        )
+    return _run_queue_command(args, run, dry_run=bool(args.dry_run))
+
+
+def _cmd_queue_status(args: argparse.Namespace) -> int:
+    def run(service: PodcastQueueService) -> dict[str, Any]:
+        return service.status(job_id=args.job, source_id=args.source)
+    return _run_queue_command(args, run, dry_run=True)
+
+
+def _cmd_queue_pause(args: argparse.Namespace) -> int:
+    def run(service: PodcastQueueService) -> dict[str, Any]:
+        return service.pause_job(
+            args.job,
+            reason_code=args.reason_code,
+            message=args.message,
+            actor=args.actor,
+            dry_run=bool(args.dry_run),
+        )
+    return _run_queue_command(args, run, dry_run=bool(args.dry_run))
+
+
+def _cmd_queue_resume(args: argparse.Namespace) -> int:
+    def run(service: PodcastQueueService) -> dict[str, Any]:
+        return service.resume_job(args.job, actor=args.actor, dry_run=bool(args.dry_run))
+    return _run_queue_command(args, run, dry_run=bool(args.dry_run))
+
+
+def _cmd_queue_retry(args: argparse.Namespace) -> int:
+    def run(service: PodcastQueueService) -> dict[str, Any]:
+        return service.retry_job(
+            args.job,
+            episode_id=args.episode,
+            actor=args.actor,
+            dry_run=bool(args.dry_run),
+        )
+    return _run_queue_command(args, run, dry_run=bool(args.dry_run))
+
+
+def _cmd_queue_cancel(args: argparse.Namespace) -> int:
+    def run(service: PodcastQueueService) -> dict[str, Any]:
+        return service.cancel_job(
+            args.job,
+            reason=args.reason,
+            actor=args.actor,
+            dry_run=bool(args.dry_run),
+        )
+    return _run_queue_command(args, run, dry_run=bool(args.dry_run))
+
+
+def _cmd_queue_recover(args: argparse.Namespace) -> int:
+    def run(service: PodcastQueueService) -> dict[str, Any]:
+        return service.recover(dry_run=bool(args.dry_run))
+    return _run_queue_command(args, run, dry_run=bool(args.dry_run))
+
+
+def _cmd_queue_history(args: argparse.Namespace) -> int:
+    def run(service: PodcastQueueService) -> dict[str, Any]:
+        return service.history(job_id=args.job, episode_id=args.episode, source_id=args.source)
+    return _run_queue_command(args, run, dry_run=True)
+
+
+def _cmd_queue_template_list(args: argparse.Namespace) -> int:
+    return _run_queue_command(args, lambda service: service.list_templates(args.template_id), dry_run=True)
+
+
+def _cmd_queue_template_show(args: argparse.Namespace) -> int:
+    return _run_queue_command(
+        args,
+        lambda service: service.show_template(args.template_id, version=args.version),
+        dry_run=True,
+    )
+
+
+def _cmd_queue_template_create(args: argparse.Namespace) -> int:
+    def run(service: PodcastQueueService) -> dict[str, Any]:
+        try:
+            content = Path(args.file).read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as exc:
+            raise QueueError("PROMPT_TEMPLATE_CONTENT_UNSAFE", "Could not read template file.", error=type(exc).__name__) from exc
+        return service.create_template_version(
+            args.template_id,
+            content,
+            created_by=args.actor,
+            notes=args.notes,
+            dry_run=bool(args.dry_run),
+        )
+    return _run_queue_command(args, run, dry_run=bool(args.dry_run))
+
+
+def _cmd_queue_template_activate(args: argparse.Namespace) -> int:
+    def run(service: PodcastQueueService) -> dict[str, Any]:
+        return service.activate_template(
+            args.template_id,
+            args.version,
+            actor=args.actor,
+            note=args.note,
+            confirm=bool(args.confirm),
+            dry_run=bool(args.dry_run),
+        )
+    return _run_queue_command(args, run, dry_run=bool(args.dry_run))
+
+
+def _cmd_queue_template_rollback(args: argparse.Namespace) -> int:
+    def run(service: PodcastQueueService) -> dict[str, Any]:
+        return service.rollback_template(
+            args.template_id,
+            to_version=args.to_version,
+            actor=args.actor,
+            note=args.note,
+            confirm=bool(args.confirm),
+            dry_run=bool(args.dry_run),
+        )
+    return _run_queue_command(args, run, dry_run=bool(args.dry_run))
+
+
+def _cmd_queue_template_diff(args: argparse.Namespace) -> int:
+    return _run_queue_command(
+        args,
+        lambda service: service.diff_template_versions(
+            args.template_id,
+            args.from_version,
+            args.to_version,
+        ),
+        dry_run=True,
+    )
+
+
+def _cmd_queue_template_history(args: argparse.Namespace) -> int:
+    return _run_queue_command(args, lambda service: service.template_history(args.template_id), dry_run=True)
+
+
+def _add_queue_state_arguments(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--state-dir", default=None)
+    parser.add_argument("--json", action="store_true")
+    parser.add_argument("--base-dir", default=None, help=argparse.SUPPRESS)
 
 
 def main(argv: list[str] | None = None) -> int:
