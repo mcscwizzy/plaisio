@@ -1,0 +1,292 @@
+{% extends "base.html" %}
+{% block title %}Job Queue{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <p class="eyebrow">Private queue control</p>
+  <h1>Job Queue</h1>
+  <p class="lede">Enqueue and inspect synthetic research jobs, pause/resume, retry failed episodes, recover expired worker leases, and cancel jobs with explicit confirmation. Every action uses the PRI4 orchestration service and is audited.</p>
+</div>
+
+<section class="card" aria-labelledby="queue-jobs-heading">
+  <div class="section-heading">
+    <h2 id="queue-jobs-heading">Jobs ({{ view.job_count }})</h2>
+    <form method="get" action="/queue" class="filters" aria-label="Filter jobs by status">
+      <div class="field">
+        <label for="queue-status">Status filter</label>
+        <select id="queue-status" name="status">
+          <option value="">All statuses</option>
+          {% for status in view.statuses %}
+            <option value="{{ status }}" {% if view.status_filter == status %}selected{% endif %}>{{ status.replace('_', ' ') }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field"><button type="submit" class="secondary compact">Filter</button></div>
+    </form>
+  </div>
+  {% if can('worker') and view.expired_job_count %}
+    <div class="notice warning">
+      <p><strong>{{ view.expired_job_count }} job(s) have expired worker leases:</strong> {{ view.expired_job_ids|join(', ') }}</p>
+      <form method="post" action="/queue/recover" class="inline-form" data-loading-form>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button type="submit" class="secondary">Recover expired leases</button>
+      </form>
+    </div>
+  {% elif view.expired_job_count %}
+    <div class="notice warning">{{ view.expired_job_count }} job(s) have expired worker leases. Sign in as operator to recover them.</div>
+  {% endif %}
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th scope="col">Job</th><th scope="col">Source</th><th scope="col">Status</th><th scope="col">Adapter</th><th scope="col">Episodes</th><th scope="col">Active session</th><th scope="col">Errors</th><th scope="col">Updated</th></tr></thead>
+      <tbody>
+        {% for job in view.jobs %}
+          <tr>
+            <td><a href="/queue?job_id={{ job.job_id|urlencode }}">{{ job.job_id }}</a></td>
+            <td><code>{{ job.source_id }}</code></td>
+            <td><span class="badge {{ job.status }}">{{ job.status.replace('_', ' ') }}</span></td>
+            <td>{{ job.worker_adapter }}</td>
+            <td>{{ job.completed_count }}/{{ job.episode_count }} completed</td>
+            <td>{% if job.active_session_id %}<code>{{ job.active_session_id }}</code>{% else %}—{% endif %}</td>
+            <td>{{ job.error_count }}</td>
+            <td class="nowrap">{{ job.updated_at }}</td>
+          </tr>
+        {% else %}
+          <tr><td colspan="8" class="muted">No jobs match this filter.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+{% if view.selected %}
+  {% set job = view.selected.job %}
+  <section class="card" aria-labelledby="job-detail-heading" data-testid="job-detail">
+    <div class="section-heading">
+      <div>
+        <p class="eyebrow">Job inspection</p>
+        <h2 id="job-detail-heading">{{ job.job_id }} <span class="badge {{ job.status }}">{{ job.status.replace('_', ' ') }}</span></h2>
+      </div>
+      <a class="button secondary compact" href="/worker?job_id={{ job.job_id|urlencode }}">Open Worker Manager</a>
+    </div>
+    <div class="summary-grid">
+      <p><strong>Source</strong><code>{{ job.source_id }}</code></p>
+      <p><strong>Stage</strong>{{ job.stage }}</p>
+      <p><strong>Worker adapter</strong>{{ job.worker_adapter }}</p>
+      <p><strong>Template</strong>{{ job.template_id }} v{{ job.template_version }}<br><code>{{ job.template_sha256|short_sha }}</code></p>
+      <p><strong>Batch size</strong>{{ job.batch_size }}</p>
+      <p><strong>Session budget</strong>{{ job.session_budget_minutes }} minutes</p>
+      <p><strong>Max attempts</strong>{{ job.max_attempts }}</p>
+      <p><strong>Priority</strong>{{ job.priority }}</p>
+      <p><strong>Registry revision</strong>{{ job.registry_revision }}</p>
+      <p><strong>Lease owner</strong>{{ job.lease_owner or '—' }}</p>
+      <p><strong>Lease expires</strong>{{ job.lease_expires_at or '—' }}</p>
+      <p><strong>Created / updated</strong>{{ job.created_at }} / {{ job.updated_at }}</p>
+      {% if job.pause_reason_code %}<p><strong>Pause reason</strong><code>{{ job.pause_reason_code }}</code> {{ job.pause_message or '' }}</p>{% endif %}
+      {% if job.failure_code %}<p><strong>Failure code</strong><code>{{ job.failure_code }}</code></p>{% endif %}
+    </div>
+
+    {% if can('worker') %}
+      <h3>Queue controls</h3>
+      <div class="grid-2">
+        <div class="card card-note">
+          <h3>Pause, resume, retry</h3>
+          {% if view.selected.allowed_actions.pause %}
+            <form method="post" action="/queue/{{ job.job_id|urlencode }}/pause" class="stack-form" data-loading-form>
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <label for="pause-code">Pause reason code</label>
+              <input id="pause-code" name="reason_code" value="MANUAL_PAUSE">
+              <label for="pause-message">Pause message</label>
+              <input id="pause-message" name="message" placeholder="Optional operator note">
+              <button type="submit" class="secondary">Pause job</button>
+            </form>
+          {% endif %}
+          {% if view.selected.allowed_actions.resume %}
+            <form method="post" action="/queue/{{ job.job_id|urlencode }}/resume" class="stack-form" data-loading-form>
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <button type="submit">Resume job to pending</button>
+            </form>
+          {% endif %}
+          {% if view.selected.allowed_actions.retry %}
+            <form method="post" action="/queue/{{ job.job_id|urlencode }}/retry" class="stack-form" data-loading-form>
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <p class="hint">Retry returns failed, retry-wait, or review-required episodes to pending. Completed episodes are preserved.</p>
+              <button type="submit">Retry eligible episodes</button>
+            </form>
+          {% endif %}
+          {% if not view.selected.allowed_actions.pause and not view.selected.allowed_actions.resume and not view.selected.allowed_actions.retry %}
+            <p class="muted">No pause, resume, or retry action is available in this job state.</p>
+          {% endif %}
+        </div>
+        <div class="card card-note">
+          <h3>Destructive cancellation</h3>
+          {% if view.selected.allowed_actions.cancel %}
+            <form method="post" action="/queue/{{ job.job_id|urlencode }}/cancel" class="stack-form" data-loading-form>
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <label for="cancel-reason">Cancellation reason</label>
+              <textarea id="cancel-reason" name="reason" rows="2" placeholder="Why is this job being cancelled?"></textarea>
+              <label class="checkbox-label"><input type="checkbox" name="confirm" value="yes" data-confirm-checkbox> I confirm that cancelling this job stops unfinished work and closes active sessions.</label>
+              <button type="submit" class="danger" data-confirm-submit disabled>Cancel job</button>
+            </form>
+          {% else %}
+            <p class="muted">This job is terminal and cannot be cancelled.</p>
+          {% endif %}
+        </div>
+      </div>
+    {% else %}
+      <div class="notice warning">Read-only session: sign in with the operator token to control this job.</div>
+    {% endif %}
+
+    <h3>Job episodes</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th scope="col">Episode</th><th scope="col">Status</th><th scope="col">Attempts</th><th scope="col">Assigned session</th><th scope="col">Last error</th><th scope="col">Coverage</th></tr></thead>
+        <tbody>
+          {% for row in view.selected.episodes %}
+            <tr>
+              <td><code>{{ row.episode_id }}</code></td>
+              <td><span class="badge {{ row.status }}">{{ row.status.replace('_', ' ') }}</span></td>
+              <td>{{ row.attempt_count }}/{{ row.max_attempts }}</td>
+              <td>{% if row.assigned_session_id %}<code>{{ row.assigned_session_id }}</code>{% else %}—{% endif %}</td>
+              <td>{% if row.last_error_code %}<code>{{ row.last_error_code }}</code> {{ row.last_error_message or '' }}{% else %}—{% endif %}</td>
+              <td>{{ row.accepted_checkpoint_id or '—' }} · rev {{ row.revision or '—' }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <h3>Sessions</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th scope="col">Session</th><th scope="col">Adapter</th><th scope="col">Status</th><th scope="col">Started</th><th scope="col">Deadline</th><th scope="col">Lease expires</th><th scope="col">Stop reason</th><th scope="col">Assigned episodes</th></tr></thead>
+        <tbody>
+          {% for session in view.selected.sessions %}
+            <tr>
+              <td><code>{{ session.session_id }}</code><br><span class="hint">{{ session.prompt_relpath }}</span></td>
+              <td>{{ session.adapter }}</td>
+              <td><span class="badge {{ session.status }}">{{ session.status }}</span></td>
+              <td>{{ session.started_at }}</td>
+              <td>{{ session.deadline_at }}</td>
+              <td>{{ session.lease_expires_at }}</td>
+              <td>{{ session.stop_reason or '—' }}</td>
+              <td>{{ session.assigned_episode_ids|join(', ') }}</td>
+            </tr>
+          {% else %}
+            <tr><td colspan="8" class="muted">No worker sessions have started for this job.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <h3>Proposal inbox status</h3>
+    <p class="badge-row">
+      {% for status, count in view.selected.proposal_counts.items() %}<span class="badge neutral">{{ status }}: {{ count }}</span>{% else %}<span class="muted">No proposals ingested yet.</span>{% endfor %}
+    </p>
+
+    <h3>Errors</h3>
+    {% if view.selected.errors %}
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">Timestamp</th><th scope="col">Episode</th><th scope="col">Code</th><th scope="col">Retryable</th><th scope="col">Message</th></tr></thead>
+          <tbody>
+            {% for error in view.selected.errors %}
+              <tr>
+                <td>{{ error.timestamp }}</td>
+                <td><code>{{ error.episode_id or '—' }}</code></td>
+                <td><code>{{ error.error_code }}</code></td>
+                <td>{{ 'yes' if error.retryable else 'no' }}</td>
+                <td>{{ error.message }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="muted">No structured errors recorded for this job.</p>
+    {% endif %}
+
+    <h3>Recent events</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th scope="col">Timestamp</th><th scope="col">Event</th><th scope="col">Episode</th><th scope="col">Actor</th><th scope="col">Transition</th></tr></thead>
+        <tbody>
+          {% for event in view.selected.events|reverse %}
+            <tr>
+              <td class="nowrap">{{ event.timestamp }}</td>
+              <td><code>{{ event.event_type }}</code></td>
+              <td><code>{{ event.episode_id or '—' }}</code></td>
+              <td>{{ event.actor }}</td>
+              <td>{{ (event.from_state or '—') }} → {{ event.to_state or '—' }}</td>
+            </tr>
+          {% else %}
+            <tr><td colspan="5" class="muted">No queue events for this job.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+{% endif %}
+
+{% if can('worker') %}
+  <section class="card" aria-labelledby="queue-enqueue-heading">
+    <h2 id="queue-enqueue-heading">Enqueue a new research batch</h2>
+    <form method="post" action="/queue/enqueue" class="stack-form" data-loading-form>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <div class="form-grid">
+        <div class="field">
+          <label for="queue-source">Source</label>
+          <select id="queue-source" name="source_id" required>
+            {% for source in view.sources %}
+              <option value="{{ source.source_id }}">{{ source.name }} ({{ source.episodes|length }} episodes)</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="field">
+          <label for="queue-adapter">Worker adapter</label>
+          <select id="queue-adapter" name="adapter">
+            {% for adapter in view.supported_adapters %}
+              <option value="{{ adapter.adapter_id }}" {% if adapter.adapter_id == view.settings.default_adapter %}selected{% endif %}>{{ adapter.label }} ({{ adapter.adapter_id }})</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="field">
+          <label for="queue-template">Prompt template</label>
+          <select id="queue-template" name="template_id">
+            {% for tpl in view.templates %}
+              <option value="{{ tpl.template_id }}" {% if tpl.template_id == view.settings.default_template_id %}selected{% endif %}>{{ tpl.template_id }} · active v{{ tpl.active_version }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="field">
+          <label for="queue-batch">Batch size</label>
+          <input id="queue-batch" name="batch_size" type="number" min="1" max="50" value="{{ view.settings.batch_size }}">
+        </div>
+        <div class="field">
+          <label for="queue-budget">Session budget (minutes)</label>
+          <select id="queue-budget" name="budget_minutes">
+            {% for minutes in range(45, 51) %}
+              <option value="{{ minutes }}" {% if minutes == view.settings.session_budget_minutes %}selected{% endif %}>{{ minutes }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="field">
+          <label for="queue-attempts">Max attempts</label>
+          <input id="queue-attempts" name="max_attempts" type="number" min="1" max="10" value="{{ view.settings.max_attempts }}">
+        </div>
+      </div>
+      <fieldset class="selection-list">
+        <legend>Select normalized episodes (first 100 configured)</legend>
+        {% for source in view.sources %}
+          {% for ep in source.episodes[:100] %}
+            <label>
+              <input type="checkbox" name="episode_ids" value="{{ ep.episode_id }}">
+              <span><strong>{{ ep.title }}</strong> · <code>{{ ep.episode_id }}</code> · {{ source.source_id }}</span>
+            </label>
+          {% endfor %}
+        {% endfor %}
+      </fieldset>
+      <p class="hint">The queue service validates normalization checkpoints, duplicate episode IDs, source/episode membership, and supported adapters. Select episodes from the selected source only.</p>
+      <div class="action-row"><button type="submit">Start research batch</button></div>
+    </form>
+  </section>
+{% endif %}
+{% endblock %}

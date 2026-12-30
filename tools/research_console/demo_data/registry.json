@@ -1,0 +1,616 @@
+{
+  "schema_version": "1.0",
+  "registry_revision": 1,
+  "sources": [
+    {
+      "schema_version": "1.0",
+      "source_id": "pri5-workshop",
+      "collection_id": "pri5-workshop",
+      "podcast": {
+        "name": "PRI5 Synthetic Workshop Podcast",
+        "publisher": "Example Media (synthetic)",
+        "hosts": [
+          {
+            "person_id": "pri5-workshop:person:host-one",
+            "name": "Teacher One (synthetic)",
+            "role": "host"
+          }
+        ],
+        "guests": [],
+        "official_website": "https://workshop.example.invalid/",
+        "rss_feed_url": null,
+        "language": "en",
+        "series": [
+          {
+            "series_id": "pri5-workshop:main-series",
+            "title": "Main Series (synthetic)",
+            "hosts": [
+              "pri5-workshop:person:host-one"
+            ]
+          }
+        ]
+      },
+      "episode_id_policy": {
+        "scheme": "source-prefixed-hash",
+        "prefix": "pri5-workshop:ep-",
+        "identity_primary": "source_guid",
+        "identity_fallbacks": [
+          "canonical_episode_url",
+          "title_legacy"
+        ]
+      },
+      "official_hosts": [
+        "workshop.example.invalid"
+      ],
+      "episode_catalogue_path": null,
+      "episodes": [
+        {
+          "schema_version": "1.0",
+          "episode_id": "pri5-workshop:ep-explicit",
+          "series_id": "pri5-workshop:main-series",
+          "season_number": 1,
+          "episode_number": 1,
+          "title": "Synthetic Explicit Scripture and Context Episode",
+          "publication_date": "2026-03-01",
+          "episode_url": "https://workshop.example.invalid/episodes/explicit",
+          "media_url": "https://workshop.example.invalid/media/explicit.mp3",
+          "duration_seconds": 3600,
+          "duration_text": "60:00",
+          "speakers": [
+            {
+              "person_id": "pri5-workshop:person:host-one",
+              "role": "host"
+            }
+          ],
+          "contributors": [],
+          "source_guid": "pri5-synthetic-guid-pri5-workshop-explicit",
+          "source_accessibility": "accessible",
+          "metadata_verification_status": "verified",
+          "verification_sources": [
+            "https://workshop.example.invalid/episodes/explicit"
+          ],
+          "verified_at": "2026-02-01",
+          "transcript": {
+            "availability": "accessible",
+            "official_url": "https://workshop.example.invalid/transcripts/explicit.txt",
+            "locator_types": [
+              "page",
+              "timestamp",
+              "chunk",
+              "paragraph"
+            ],
+            "authorized_source_reference": "Synthetic official fixture transcript for PRI5 tests only."
+          },
+          "revision": 1,
+          "source_record_sha256": "e7519e22aff1a2560da2e36b0598bf55d2bd11e4d62f72a2a109127074231b4f"
+        },
+        {
+          "schema_version": "1.0",
+          "episode_id": "pri5-workshop:ep-inferred",
+          "series_id": "pri5-workshop:main-series",
+          "season_number": 1,
+          "episode_number": 2,
+          "title": "Synthetic Inferred Association Episode",
+          "publication_date": "2026-03-01",
+          "episode_url": "https://workshop.example.invalid/episodes/inferred",
+          "media_url": "https://workshop.example.invalid/media/inferred.mp3",
+          "duration_seconds": 3600,
+          "duration_text": "60:00",
+          "speakers": [
+            {
+              "person_id": "pri5-workshop:person:host-one",
+              "role": "host"
+            }
+          ],
+          "contributors": [],
+          "source_guid": "pri5-synthetic-guid-pri5-workshop-inferred",
+          "source_accessibility": "accessible",
+          "metadata_verification_status": "verified",
+          "verification_sources": [
+            "https://workshop.example.invalid/episodes/inferred"
+          ],
+          "verified_at": "2026-02-01",
+          "transcript": {
+            "availability": "accessible",
+            "official_url": "https://workshop.example.invalid/transcripts/inferred.txt",
+            "locator_types": [
+              "page",
+              "timestamp",
+              "chunk",
+              "paragraph"
+            ],
+            "authorized_source_reference": "Synthetic official fixture transcript for PRI5 tests only."
+          },
+          "revision": 1,
+          "source_record_sha256": "a6f0f377121a50979c9ca9e226aa6bd5b5ae1bb7fe1c17fad2cb76ee6d02d359"
+        },
+        {
+          "schema_version": "1.0",
+          "episode_id": "pri5-workshop:ep-long",
+          "series_id": "pri5-workshop:main-series",
+          "season_number": 1,
+          "episode_number": 3,
+          "title": "Synthetic Long Episode for Chunking",
+          "publication_date": "2026-03-01",
+          "episode_url": "https://workshop.example.invalid/episodes/long",
+          "media_url": "https://workshop.example.invalid/media/long.mp3",
+          "duration_seconds": 3600,
+          "duration_text": "60:00",
+          "speakers": [
+            {
+              "person_id": "pri5-workshop:person:host-one",
+              "role": "host"
+            }
+          ],
+          "contributors": [],
+          "source_guid": "pri5-synthetic-guid-pri5-workshop-long",
+          "source_accessibility": "accessible",
+          "metadata_verification_status": "verified",
+          "verification_sources": [
+            "https://workshop.example.invalid/episodes/long"
+          ],
+          "verified_at": "2026-02-01",
+          "transcript": {
+            "availability": "accessible",
+            "official_url": "https://workshop.example.invalid/transcripts/long.txt",
+            "locator_types": [
+              "page",
+              "timestamp",
+              "chunk",
+              "paragraph"
+            ],
+            "authorized_source_reference": "Synthetic official fixture transcript for PRI5 tests only."
+          },
+          "revision": 1,
+          "source_record_sha256": "ffbb6e7b082d6bb74d9115da5b2530b353999484a869b927ae3f6fa4765e887b"
+        },
+        {
+          "schema_version": "1.0",
+          "episode_id": "pri5-workshop:ep-ambiguous",
+          "series_id": "pri5-workshop:main-series",
+          "season_number": 1,
+          "episode_number": 4,
+          "title": "Synthetic Ambiguous Speaker Episode",
+          "publication_date": "2026-03-01",
+          "episode_url": "https://workshop.example.invalid/episodes/ambiguous",
+          "media_url": "https://workshop.example.invalid/media/ambiguous.mp3",
+          "duration_seconds": 3600,
+          "duration_text": "60:00",
+          "speakers": [
+            {
+              "person_id": "pri5-workshop:person:host-one",
+              "role": "host"
+            }
+          ],
+          "contributors": [],
+          "source_guid": "pri5-synthetic-guid-pri5-workshop-ambiguous",
+          "source_accessibility": "accessible",
+          "metadata_verification_status": "verified",
+          "verification_sources": [
+            "https://workshop.example.invalid/episodes/ambiguous"
+          ],
+          "verified_at": "2026-02-01",
+          "transcript": {
+            "availability": "accessible",
+            "official_url": "https://workshop.example.invalid/transcripts/ambiguous.txt",
+            "locator_types": [
+              "page",
+              "timestamp",
+              "chunk",
+              "paragraph"
+            ],
+            "authorized_source_reference": "Synthetic official fixture transcript for PRI5 tests only."
+          },
+          "revision": 1,
+          "source_record_sha256": "b0025e3f1a4af6475d0ce7ae8cd5a8ee438dc0160206d5071d18b20dacbbb1d5"
+        },
+        {
+          "schema_version": "1.0",
+          "episode_id": "pri5-workshop:ep-conflict",
+          "series_id": "pri5-workshop:main-series",
+          "season_number": 1,
+          "episode_number": 5,
+          "title": "Synthetic Competing Interpretation Episode",
+          "publication_date": "2026-03-01",
+          "episode_url": "https://workshop.example.invalid/episodes/conflict",
+          "media_url": "https://workshop.example.invalid/media/conflict.mp3",
+          "duration_seconds": 3600,
+          "duration_text": "60:00",
+          "speakers": [
+            {
+              "person_id": "pri5-workshop:person:host-one",
+              "role": "host"
+            }
+          ],
+          "contributors": [],
+          "source_guid": "pri5-synthetic-guid-pri5-workshop-conflict",
+          "source_accessibility": "accessible",
+          "metadata_verification_status": "verified",
+          "verification_sources": [
+            "https://workshop.example.invalid/episodes/conflict"
+          ],
+          "verified_at": "2026-02-01",
+          "transcript": {
+            "availability": "accessible",
+            "official_url": "https://workshop.example.invalid/transcripts/conflict.txt",
+            "locator_types": [
+              "page",
+              "timestamp",
+              "chunk",
+              "paragraph"
+            ],
+            "authorized_source_reference": "Synthetic official fixture transcript for PRI5 tests only."
+          },
+          "revision": 1,
+          "source_record_sha256": "4e7bfe7e78ea6adbb1610af19109dadf091f8fdac5edec432c9ea8b51973d084"
+        },
+        {
+          "schema_version": "1.0",
+          "episode_id": "pri5-workshop:ep-duplicate-a",
+          "series_id": "pri5-workshop:main-series",
+          "season_number": 1,
+          "episode_number": 6,
+          "title": "Synthetic Duplicate Episode A",
+          "publication_date": "2026-03-01",
+          "episode_url": "https://workshop.example.invalid/episodes/duplicate-a",
+          "media_url": "https://workshop.example.invalid/media/duplicate-a.mp3",
+          "duration_seconds": 3600,
+          "duration_text": "60:00",
+          "speakers": [
+            {
+              "person_id": "pri5-workshop:person:host-one",
+              "role": "host"
+            }
+          ],
+          "contributors": [],
+          "source_guid": "pri5-synthetic-guid-pri5-workshop-duplicate-a",
+          "source_accessibility": "accessible",
+          "metadata_verification_status": "verified",
+          "verification_sources": [
+            "https://workshop.example.invalid/episodes/duplicate-a"
+          ],
+          "verified_at": "2026-02-01",
+          "transcript": {
+            "availability": "accessible",
+            "official_url": "https://workshop.example.invalid/transcripts/duplicate-a.txt",
+            "locator_types": [
+              "page",
+              "timestamp",
+              "chunk",
+              "paragraph"
+            ],
+            "authorized_source_reference": "Synthetic official fixture transcript for PRI5 tests only."
+          },
+          "revision": 1,
+          "source_record_sha256": "613e3595783ccc9ec475c4cd8300eb82744714ab3032596f2bdbe120f26cc93f"
+        },
+        {
+          "schema_version": "1.0",
+          "episode_id": "pri5-workshop:ep-unanchored",
+          "series_id": "pri5-workshop:main-series",
+          "season_number": 1,
+          "episode_number": 7,
+          "title": "Synthetic Unanchored Note Episode",
+          "publication_date": "2026-03-01",
+          "episode_url": "https://workshop.example.invalid/episodes/unanchored",
+          "media_url": "https://workshop.example.invalid/media/unanchored.mp3",
+          "duration_seconds": 3600,
+          "duration_text": "60:00",
+          "speakers": [
+            {
+              "person_id": "pri5-workshop:person:host-one",
+              "role": "host"
+            }
+          ],
+          "contributors": [],
+          "source_guid": "pri5-synthetic-guid-pri5-workshop-unanchored",
+          "source_accessibility": "accessible",
+          "metadata_verification_status": "verified",
+          "verification_sources": [
+            "https://workshop.example.invalid/episodes/unanchored"
+          ],
+          "verified_at": "2026-02-01",
+          "transcript": {
+            "availability": "accessible",
+            "official_url": "https://workshop.example.invalid/transcripts/unanchored.txt",
+            "locator_types": [
+              "page",
+              "timestamp",
+              "chunk",
+              "paragraph"
+            ],
+            "authorized_source_reference": "Synthetic official fixture transcript for PRI5 tests only."
+          },
+          "revision": 1,
+          "source_record_sha256": "3931dc2e51f3ed997944e4a6c385af09c612c5f198ad76bf0d8f3dcb56ae1112"
+        },
+        {
+          "schema_version": "1.0",
+          "episode_id": "pri5-workshop:ep-page",
+          "series_id": "pri5-workshop:main-series",
+          "season_number": 1,
+          "episode_number": 8,
+          "title": "Synthetic Paged Transcript Episode",
+          "publication_date": "2026-03-01",
+          "episode_url": "https://workshop.example.invalid/episodes/page",
+          "media_url": "https://workshop.example.invalid/media/page.mp3",
+          "duration_seconds": 3600,
+          "duration_text": "60:00",
+          "speakers": [
+            {
+              "person_id": "pri5-workshop:person:host-one",
+              "role": "host"
+            }
+          ],
+          "contributors": [],
+          "source_guid": "pri5-synthetic-guid-pri5-workshop-page",
+          "source_accessibility": "accessible",
+          "metadata_verification_status": "verified",
+          "verification_sources": [
+            "https://workshop.example.invalid/episodes/page"
+          ],
+          "verified_at": "2026-02-01",
+          "transcript": {
+            "availability": "accessible",
+            "official_url": "https://workshop.example.invalid/transcripts/page.txt",
+            "locator_types": [
+              "page",
+              "timestamp",
+              "chunk",
+              "paragraph"
+            ],
+            "authorized_source_reference": "Synthetic official fixture transcript for PRI5 tests only."
+          },
+          "revision": 1,
+          "source_record_sha256": "a09c194aee6e6df9700ffd493d63ed338cfe6b4a9d02554c9ee587a9dbc45cb7"
+        }
+      ],
+      "seasons": [
+        {
+          "season_number": 1,
+          "title": "Synthetic Season One"
+        }
+      ],
+      "transcript": {
+        "availability_policy": "official_link_only_until_rights_decided",
+        "locator_types": [
+          "page",
+          "timestamp",
+          "chunk",
+          "paragraph"
+        ],
+        "acquisition_method": "official_public_url",
+        "max_quotation_words": 12,
+        "quotation_requires_permission": true
+      },
+      "attribution": {
+        "display_name": "PRI5 Synthetic Workshop Podcast Archive",
+        "required_text": "Synthetic example attribution: cite the podcast, episode title, speaker, and official episode link.",
+        "source_link_required": true
+      },
+      "rights": {
+        "acquisition": {
+          "status": "granted",
+          "scope": "Obtain the synthetic official transcript for local research processing.",
+          "evidence_ref": "synthetic-pri5-workshop-acquisition-001",
+          "decided_at": "2026-02-01",
+          "decided_by": "Synthetic Reviewer",
+          "notes": "Synthetic fixture permission for PRI4 tests only."
+        },
+        "processing": {
+          "status": "granted",
+          "scope": "Process the synthetic transcript for research extraction, including AI-assisted processing.",
+          "evidence_ref": "synthetic-pri5-workshop-processing-001",
+          "decided_at": "2026-02-01",
+          "decided_by": "Synthetic Reviewer",
+          "notes": "Synthetic fixture permission for PRI4 tests only."
+        },
+        "quotation": {
+          "status": "denied",
+          "scope": "Publish any verbatim excerpt. Default limit is zero words.",
+          "evidence_ref": "synthetic-pri5-workshop-quotation-001",
+          "decided_at": "2026-02-01",
+          "decided_by": "Synthetic Reviewer",
+          "notes": "Synthetic fixture denial for PRI4 tests only."
+        },
+        "publication": {
+          "status": "unknown",
+          "scope": "Publish derived synthetic observations.",
+          "evidence_ref": null,
+          "decided_at": null,
+          "decided_by": null,
+          "notes": "Synthetic placeholder. No publication permission is claimed."
+        }
+      },
+      "provenance": {
+        "origin": "synthetic_fixture",
+        "discovered_via": "PRI5 synthetic fixture",
+        "discovered_at": "2026-02-01",
+        "notes": "Synthetic fixture for PRI5 tests only."
+      },
+      "adapter": {
+        "id": "generic-rss-html",
+        "version": "1.0"
+      },
+      "publication": {
+        "allowed_channels": [
+          "draft_only",
+          "community_beta"
+        ],
+        "disclosure": "Synthetic PRI6 fixture disclosure: community beta research with human editorial review recorded. AI-assisted draft research is not formally reviewed scholarship. Transcript reuse permission is synthetic and not real.",
+        "public_artifact_path": null
+      },
+      "revision": 1,
+      "fingerprints": {
+        "podcast_metadata_sha256": "eb4ca7e8e1a9043a548c43720f874c0df8fb0115e3fa40b2b37db93eb167de64",
+        "episode_catalogue_sha256": "9e5ffa7a6afe904612c18b52ad0418d670e52dccb8b22f9ecc1cddb8d114d4e9",
+        "last_reviewed_at": "2026-02-01"
+      }
+    },
+    {
+      "schema_version": "1.0",
+      "source_id": "pri5-bema",
+      "collection_id": "pri5-bema",
+      "podcast": {
+        "name": "PRI5 Synthetic BEMA Partner Podcast",
+        "publisher": "Example Media (synthetic)",
+        "hosts": [
+          {
+            "person_id": "pri5-bema:person:host-one",
+            "name": "Teacher Two (synthetic)",
+            "role": "host"
+          }
+        ],
+        "guests": [],
+        "official_website": "https://bema.example.invalid/",
+        "rss_feed_url": null,
+        "language": "en",
+        "series": [
+          {
+            "series_id": "pri5-bema:main-series",
+            "title": "Main Series (synthetic)",
+            "hosts": [
+              "pri5-bema:person:host-one"
+            ]
+          }
+        ]
+      },
+      "episode_id_policy": {
+        "scheme": "source-prefixed-hash",
+        "prefix": "pri5-bema:ep-",
+        "identity_primary": "source_guid",
+        "identity_fallbacks": [
+          "canonical_episode_url",
+          "title_legacy"
+        ]
+      },
+      "official_hosts": [
+        "bema.example.invalid"
+      ],
+      "episode_catalogue_path": null,
+      "episodes": [
+        {
+          "schema_version": "1.0",
+          "episode_id": "pri5-bema:ep-shared-0001",
+          "series_id": "pri5-bema:main-series",
+          "season_number": 1,
+          "episode_number": 1,
+          "title": "Synthetic Shared Topic Episode",
+          "publication_date": "2026-03-01",
+          "episode_url": "https://bema.example.invalid/episodes/shared-0001",
+          "media_url": "https://bema.example.invalid/media/shared-0001.mp3",
+          "duration_seconds": 3600,
+          "duration_text": "60:00",
+          "speakers": [
+            {
+              "person_id": "pri5-bema:person:host-one",
+              "role": "host"
+            }
+          ],
+          "contributors": [],
+          "source_guid": "pri5-synthetic-guid-pri5-bema-shared-0001",
+          "source_accessibility": "accessible",
+          "metadata_verification_status": "verified",
+          "verification_sources": [
+            "https://bema.example.invalid/episodes/shared-0001"
+          ],
+          "verified_at": "2026-02-01",
+          "transcript": {
+            "availability": "accessible",
+            "official_url": "https://bema.example.invalid/transcripts/shared-0001.txt",
+            "locator_types": [
+              "page",
+              "timestamp",
+              "chunk",
+              "paragraph"
+            ],
+            "authorized_source_reference": "Synthetic official fixture transcript for PRI5 tests only."
+          },
+          "revision": 1,
+          "source_record_sha256": "15e297a467efb37053a5551c3caff9cf38432b30c23fb20bee6d388a341a38a6"
+        }
+      ],
+      "seasons": [
+        {
+          "season_number": 1,
+          "title": "Synthetic Season One"
+        }
+      ],
+      "transcript": {
+        "availability_policy": "official_link_only_until_rights_decided",
+        "locator_types": [
+          "page",
+          "timestamp",
+          "chunk",
+          "paragraph"
+        ],
+        "acquisition_method": "official_public_url",
+        "max_quotation_words": 12,
+        "quotation_requires_permission": true
+      },
+      "attribution": {
+        "display_name": "PRI5 Synthetic BEMA Partner Podcast Archive",
+        "required_text": "Synthetic example attribution: cite the podcast, episode title, speaker, and official episode link.",
+        "source_link_required": true
+      },
+      "rights": {
+        "acquisition": {
+          "status": "granted",
+          "scope": "Obtain the synthetic official transcript for local research processing.",
+          "evidence_ref": "synthetic-pri5-bema-acquisition-001",
+          "decided_at": "2026-02-01",
+          "decided_by": "Synthetic Reviewer",
+          "notes": "Synthetic fixture permission for PRI4 tests only."
+        },
+        "processing": {
+          "status": "granted",
+          "scope": "Process the synthetic transcript for research extraction, including AI-assisted processing.",
+          "evidence_ref": "synthetic-pri5-bema-processing-001",
+          "decided_at": "2026-02-01",
+          "decided_by": "Synthetic Reviewer",
+          "notes": "Synthetic fixture permission for PRI4 tests only."
+        },
+        "quotation": {
+          "status": "denied",
+          "scope": "Publish any verbatim excerpt. Default limit is zero words.",
+          "evidence_ref": "synthetic-pri5-bema-quotation-001",
+          "decided_at": "2026-02-01",
+          "decided_by": "Synthetic Reviewer",
+          "notes": "Synthetic fixture denial for PRI4 tests only."
+        },
+        "publication": {
+          "status": "unknown",
+          "scope": "Publish derived synthetic observations.",
+          "evidence_ref": null,
+          "decided_at": null,
+          "decided_by": null,
+          "notes": "Synthetic placeholder. No publication permission is claimed."
+        }
+      },
+      "provenance": {
+        "origin": "synthetic_fixture",
+        "discovered_via": "PRI5 synthetic fixture",
+        "discovered_at": "2026-02-01",
+        "notes": "Synthetic fixture for PRI5 tests only."
+      },
+      "adapter": {
+        "id": "generic-rss-html",
+        "version": "1.0"
+      },
+      "publication": {
+        "allowed_channels": [
+          "draft_only",
+          "community_beta"
+        ],
+        "disclosure": "Synthetic PRI6 fixture disclosure: community beta research with human editorial review recorded. AI-assisted draft research is not formally reviewed scholarship. Transcript reuse permission is synthetic and not real.",
+        "public_artifact_path": null
+      },
+      "revision": 1,
+      "fingerprints": {
+        "podcast_metadata_sha256": "bc08e14872f533601e2812fa4c328e22e9b45f244bfd3d6c80cb0aea9b71f0ec",
+        "episode_catalogue_sha256": "e094784aa93ffc891e502ca76e0f899c9b229b2be12e6636321145ae45a7a22b",
+        "last_reviewed_at": "2026-02-01"
+      }
+    }
+  ]
+}

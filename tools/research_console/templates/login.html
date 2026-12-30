@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}Sign in{% endblock %}
+{% block content %}
+<section class="page-heading" aria-labelledby="login-heading">
+  <p class="eyebrow">Local authentication</p>
+  <h1 id="login-heading">Sign in to the Research Console</h1>
+  <p class="lede">State-changing operations require a signed local console session. Use the operator token for queue, worker, registry, prompt, and backup actions, or the human reviewer token for editorial review, rights, and publication.</p>
+</section>
+
+<section class="auth-grid">
+  <article class="card auth-card">
+    {% if login_error %}
+      <div class="notice error" role="alert" data-testid="login-error">{{ login_error }}</div>
+    {% endif %}
+    <form method="post" action="/login" class="stack-form" data-loading-form>
+      <input type="hidden" name="next" value="{{ next_path }}">
+      <label for="token">Local session token</label>
+      <input id="token" name="token" type="password" autocomplete="current-password" required autofocus spellcheck="false">
+      <p class="hint">Tokens are generated locally on first start and never stored in public runtime or deployment packages.</p>
+      <button type="submit">Sign in locally</button>
+    </form>
+  </article>
+  <article class="card">
+    <h2>Local startup and roles</h2>
+    <p>Start the isolated synthetic demo with:</p>
+    <pre class="code-block">.venv/bin/python -m tools.research_console.server --demo</pre>
+    <p>The default local URL is <code>http://127.0.0.1:8790</code>. The server prints both local tokens at startup.</p>
+    <dl class="detail-list">
+      <dt>Operator token</dt>
+      <dd>View pages · manage private registry draft · enqueue and control jobs · generate/ingest worker prompts and proposals · manage prompt templates · settings and backups.</dd>
+      <dt>Reviewer token</dt>
+      <dd>View pages · edit/approve/reject/withhold observations as a named human reviewer · record/revoke rights decisions · preview/generate/verify/rollback publication.</dd>
+    </dl>
+    <p class="hint">Token file (local private state): <code>{{ token_file }}</code>. Token values are not displayed here.</p>
+  </article>
+</section>
+
+{% if demo_marker %}
+  <section class="card">
+    <h2>About this isolated demo workspace</h2>
+    <p>{{ demo_marker.description }}</p>
+    <p class="badge-row">
+      {% for source in demo_marker.sources %}<span class="badge neutral">{{ source }}</span>{% endfor %}
+    </p>
+  </section>
+{% endif %}
+{% endblock %}

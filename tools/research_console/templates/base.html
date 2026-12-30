@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>{% block title %}Research Console{% endblock %} · PLAISIO</title>
+  <meta name="description" content="Private local-only PLAISIO Research Console for podcast research review and publication preparation.">
+  <meta name="theme-color" content="#f5f1e7">
+  <link rel="stylesheet" href="/static/console.css">
+  <script src="/static/console.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+  <header class="console-header">
+    <div class="brand-block">
+      <span class="brand-mark" aria-hidden="true">P</span>
+      <div>
+        <p class="brand-name">PLAISIO <span class="brand-sub">Research Console</span></p>
+        <p class="brand-tagline">Private · local-only research workspace</p>
+      </div>
+    </div>
+    {% if session %}
+      <div class="session-bar">
+        <span class="role-badge" title="{{ role_label }}">{{ session.role|capitalize }}</span>
+        <span class="session-label">{{ role_label }}</span>
+        <form method="post" action="/logout" class="inline-form">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <button type="submit" class="secondary compact">Sign out</button>
+        </form>
+      </div>
+    {% endif %}
+  </header>
+
+  {% if demo_marker %}
+    <div class="demo-banner" role="status" data-testid="demo-banner">
+      <strong>Synthetic demo workspace</strong>
+      <span>{{ demo_marker.description }}</span>
+      <span class="demo-pill">Isolated from production, CKL, and public deployment packages</span>
+    </div>
+  {% endif %}
+
+  {% if session %}
+    <nav class="primary-nav" aria-label="Primary console pages">
+      <ul>
+        {% for item in nav_items %}
+          <li>
+            <a href="{{ item.href }}" {% if active_page == item.key %}aria-current="page" class="active"{% endif %}>{{ item.label }}</a>
+          </li>
+        {% endfor %}
+      </ul>
+    </nav>
+  {% endif %}
+
+  <main id="main-content" class="console-main" tabindex="-1">
+    {% if notice_text %}
+      <div class="notice success" role="status" data-testid="notice">{{ notice_text }}</div>
+    {% endif %}
+    {% if error_detail %}
+      <div class="notice error" role="alert" data-testid="error-banner">
+        <p><strong>{{ error_detail.code }}</strong>: {{ error_detail.message }}</p>
+        {% if error_detail.details %}
+          {% if error_detail.details.errors is defined and error_detail.details.errors %}
+            <ul class="error-list">
+              {% for item in error_detail.details.errors %}
+                <li><code>{{ item.code }}</code>{% if item.path %} at <code>{{ item.path }}</code>{% endif %}: {{ item.message }}</li>
+              {% endfor %}
+            </ul>
+          {% endif %}
+          <details>
+            <summary>Error details</summary>
+            <pre class="code-block">{{ error_detail.details|pretty_json }}</pre>
+          </details>
+        {% endif %}
+      </div>
+    {% endif %}
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer class="console-footer">
+    <p>Local-only bind {{ config.host }}:{{ config.port }} · Private state: <code>{{ config.state_dir }}</code></p>
+    <p>Console code and private state are excluded from public runtime and deployment packages.</p>
+  </footer>
+</body>
+</html>

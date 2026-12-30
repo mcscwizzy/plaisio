@@ -1,0 +1,279 @@
+{% extends "base.html" %}
+{% block title %}Settings{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <p class="eyebrow">Local configuration, storage, and recovery</p>
+  <h1>Settings</h1>
+  <p class="lede">Inspect worker configuration, local storage, private state paths, backup status, and recovery controls. The console stores no provider credentials and collects none; worker adapters remain operator-attended and honest about capabilities.</p>
+</div>
+
+{% if not can('worker') %}
+  <div class="notice warning">Read-only session: sign in with the operator token to change settings or run backup and restore.</div>
+{% endif %}
+
+<section class="card" aria-labelledby="workspace-heading" data-testid="settings-workspace">
+  <h2 id="workspace-heading">Private workspace</h2>
+  <div class="summary-grid">
+    <p><strong>Bind address</strong><code>{{ view.bind_url }}</code></p>
+    <p><strong>Registry</strong><code>{{ view.registry_path }}</code></p>
+    <p><strong>Private state root</strong><code>{{ view.state_root }}</code></p>
+    <p><strong>Demo workspace</strong>{% if view.is_demo %}<span class="badge warn">ISOLATED SYNTHETIC DEMO</span>{% else %}<span class="badge neutral">private workspace</span>{% endif %}</p>
+    <p><strong>Demo marker</strong><code>{{ view.demo_marker_path }}</code> · present: {{ 'yes' if view.demo_marker_exists else 'no' }}</p>
+    <p><strong>Authentication</strong>local signed HttpOnly cookie; tokens are stored outside the console database</p>
+    <p><strong>Credentials</strong>none stored by the console; credential-like fields are rejected on save</p>
+  </div>
+  {% if view.is_demo %}
+    <div class="notice warning">This is an isolated synthetic demonstration workspace. Sources, episodes, observations, rights, and publications are synthetic and must never be presented as real research or real scholarly approval.</div>
+  {% endif %}
+</section>
+
+<section class="grid-2">
+  <article class="card" aria-labelledby="worker-settings-heading">
+    <h2 id="worker-settings-heading">Worker configuration</h2>
+    {% if can('worker') %}
+      <form method="post" action="/settings" class="stack-form" data-loading-form>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <div class="form-grid">
+          <div class="field">
+            <label for="setting-adapter">Default worker adapter</label>
+            <select id="setting-adapter" name="default_adapter">
+              {% for adapter_id in view.supported_adapters %}
+                <option value="{{ adapter_id }}" {% if view.settings.default_adapter == adapter_id %}selected{% endif %}>{{ view.adapter_labels[adapter_id] }} ({{ adapter_id }})</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="field">
+            <label for="setting-template">Default prompt template</label>
+            <select id="setting-template" name="default_template_id">
+              {% for template_id in view.templates %}
+                <option value="{{ template_id }}" {% if view.settings.default_template_id == template_id %}selected{% endif %}>{{ template_id }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="field">
+            <label for="setting-batch-size">Default batch size per session</label>
+            <input id="setting-batch-size" name="batch_size" type="number" min="1" max="{{ view.limits.batch_size_max }}" value="{{ view.settings.batch_size }}" required>
+          </div>
+          <div class="field">
+            <label for="setting-session-budget">Default session budget (minutes, {{ view.budget_min }}–{{ view.budget_max }})</label>
+            <input id="setting-session-budget" name="session_budget_minutes" type="number" min="{{ view.budget_min }}" max="{{ view.budget_max }}" value="{{ view.settings.session_budget_minutes }}" required>
+          </div>
+          <div class="field">
+            <label for="setting-attempts">Max attempts per episode</label>
+            <input id="setting-attempts" name="max_attempts" type="number" min="1" max="{{ view.limits.max_attempts_max }}" value="{{ view.settings.max_attempts }}" required>
+          </div>
+          <div class="field">
+            <label for="setting-reviewer">Human identity</label>
+            <input id="setting-reviewer" name="reviewer_id" required placeholder="Your name or human identity">
+          </div>
+        </div>
+        <p class="hint">Batch size, session budget, and max attempts are recorded for new jobs; existing jobs keep their recorded values. Work budgets are enforced by the operator-attended session workflow; unsupported provider flags are never simulated.</p>
+        <div class="action-row"><button type="submit">Save local settings</button></div>
+      </form>
+    {% else %}
+      <dl class="detail-list">
+        <dt>Default worker adapter</dt><dd>{{ view.settings.default_adapter }} · {{ view.adapter_labels.get(view.settings.default_adapter, '') }}</dd>
+        <dt>Default prompt template</dt><dd>{{ view.settings.default_template_id }}</dd>
+        <dt>Default batch size</dt><dd>{{ view.settings.batch_size }}</dd>
+        <dt>Default session budget (minutes)</dt><dd>{{ view.settings.session_budget_minutes }}</dd>
+        <dt>Max attempts per episode</dt><dd>{{ view.settings.max_attempts }}</dd>
+      </dl>
+    {% endif %}
+    <h3>Active sessions ({{ view.active_sessions|length }})</h3>
+    {% if view.active_sessions %}
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">Job</th><th scope="col">Session</th><th scope="col">Adapter</th><th scope="col">Lease expires</th><th scope="col">Status</th></tr></thead>
+          <tbody>
+            {% for item in view.active_sessions %}
+              <tr>
+                <td><a href="/worker?job_id={{ item.job_id|urlencode }}">{{ item.job_id }}</a></td>
+                <td><code>{{ item.session_id }}</code></td>
+                <td>{{ item.adapter }}</td>
+                <td class="nowrap">{{ item.lease_expires_at }}</td>
+                <td><span class="badge {{ item.status }}">{{ item.status }}</span></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="muted">No active worker sessions.</p>
+    {% endif %}
+  </article>
+
+  <article class="card" aria-labelledby="storage-heading" data-testid="settings-storage">
+    <h2 id="storage-heading">Local storage and database information</h2>
+    <div class="summary-grid">
+      <p><strong>Private state size</strong>{{ view.storage.total_bytes|bytes_human }}</p>
+      <p><strong>Private state files</strong>{{ view.storage.file_count }}</p>
+      <p><strong>State root</strong><code>{{ view.storage.state_root }}</code></p>
+      <p><strong>Backup directory</strong><code>{{ view.storage.backup_dir }}</code></p>
+      <p><strong>Publication output</strong><code>{{ view.storage.publication_dir }}</code></p>
+      <p><strong>Console config dir</strong><code>{{ view.storage.console_dir }}</code></p>
+    </div>
+    <h3>Private databases</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th scope="col">Database</th><th scope="col">Path</th><th scope="col">Exists</th><th scope="col">Size</th></tr></thead>
+        <tbody>
+          {% for db in view.storage.databases %}
+            <tr>
+              <td><code>{{ db.name }}</code></td>
+              <td><code>{{ db.path }}</code></td>
+              <td>{{ 'yes' if db.exists else 'no' }}</td>
+              <td>{{ db.bytes|bytes_human if db.bytes is not none else '—' }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <h3>Largest private state files</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th scope="col">Relative path</th><th scope="col">Bytes</th></tr></thead>
+        <tbody>
+          {% for file in view.storage.largest_files %}
+            <tr><td><code>{{ file.path }}</code></td><td>{{ file.bytes|bytes_human }}</td></tr>
+          {% else %}
+            <tr><td colspan="2" class="muted">No private state files yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p class="hint">Excluded from backups by default: {{ view.storage.excluded_from_backup_by_default|join(', ') }}. Never backed up: {{ view.storage.never_backed_up|join(', ') }}.</p>
+    <h3>Adapters (supported and explicitly unsupported)</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th scope="col">Adapter</th><th scope="col">Status</th><th scope="col">Execution mode</th><th scope="col">Notes</th></tr></thead>
+        <tbody>
+          {% for adapter in view.adapters %}
+            <tr>
+              <td><code>{{ adapter.adapter_id }}</code> · {{ adapter.label }}</td>
+              <td><span class="badge {{ 'ok' if adapter.supported else 'warn' }}">{{ 'supported' if adapter.supported else 'not supported' }}</span></td>
+              <td>{{ adapter.capabilities.execution_mode if adapter.capabilities else '—' }}</td>
+              <td>{{ adapter.get('description') or adapter.get('notes') or '—' }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </article>
+</section>
+
+<section class="card" aria-labelledby="backups-heading" data-testid="settings-backups">
+  <div class="section-heading">
+    <div>
+      <p class="eyebrow">Backup and recovery</p>
+      <h2 id="backups-heading">Private state backups ({{ view.backups|length }})</h2>
+    </div>
+  </div>
+  <p class="hint">Backups cover all private databases (<code>queue.sqlite</code>, <code>review.sqlite</code>, <code>console.sqlite</code>) via SQLite online backup and copy checkpoints, prompts, inbox, queue/<code>console.json</code>, and config JSON. Normalized transcript cache is excluded by default, tokens and signing secret are never copied, and each file has a SHA-256 manifest. Restore validates checksums, creates a pre-restore backup, and requires explicit confirmation.</p>
+  {% if view.verification %}
+    <div class="notice {{ 'success' if view.verification.valid else 'error' }}" data-testid="backup-verification">
+      <strong>Checksum verification for {{ view.verification.backup_id }}: {{ 'valid' if view.verification.valid else 'INVALID' }}</strong>
+      · verified files: {{ view.verification.verified_file_count if view.verification.verified_file_count is defined else '—' }} / {{ view.verification.file_count }}
+      {% if view.verification.issues %}
+        <ul class="error-list">
+          {% for issue in view.verification.issues %}<li><code>{{ issue.path }}</code>: {{ issue.issue }}</li>{% endfor %}
+        </ul>
+      {% endif %}
+    </div>
+  {% endif %}
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th scope="col">Backup</th><th scope="col">Created</th><th scope="col">Created by</th><th scope="col">Files</th><th scope="col">Bytes</th><th scope="col">Transcript cache</th><th scope="col">Manifest sha256</th><th scope="col">Actions</th></tr></thead>
+      <tbody>
+        {% for backup in view.backups %}
+          <tr>
+            <td><code>{{ backup.backup_id }}</code></td>
+            <td class="nowrap">{{ backup.created_at or '—' }}</td>
+            <td>{{ backup.created_by or '—' }}</td>
+            <td>{{ backup.file_count }}</td>
+            <td>{{ backup.total_bytes|bytes_human }}</td>
+            <td>{{ 'yes' if backup.include_transcript_cache else 'no' }}</td>
+            <td><code>{{ backup.manifest_sha256|short_sha(16) }}</code></td>
+            <td>
+              {% if can('worker') %}
+                <form method="post" action="/settings/backups/{{ backup.backup_id|urlencode }}/verify" class="inline-form">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                  <button type="submit" class="secondary compact">Verify checksums</button>
+                </form>
+              {% endif %}
+            </td>
+          </tr>
+        {% else %}
+          <tr><td colspan="8" class="muted">No backups yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  {% if can('worker') %}
+    <div class="grid-2">
+      <section class="card card-note" aria-labelledby="create-backup-heading">
+        <h3 id="create-backup-heading">Create backup</h3>
+        <form method="post" action="/settings/backups" class="stack-form" data-loading-form>
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <div class="field">
+            <label for="backup-reviewer">Human identity</label>
+            <input id="backup-reviewer" name="reviewer_id" required placeholder="Your name or human identity">
+          </div>
+          <label class="checkbox-label"><input type="checkbox" name="include_transcript_cache" value="yes"> Include normalized transcript cache (larger; excluded by default)</label>
+          <div class="action-row"><button type="submit">Create private backup</button></div>
+        </form>
+      </section>
+      <section class="card card-note" aria-labelledby="restore-heading">
+        <h3 id="restore-heading">Restore backup</h3>
+        <p class="hint">Restore first validates the manifest and checksums, then creates an automatic pre-restore backup of the current state, then replaces private databases and JSON/directory state. Authentication tokens and signing secret are preserved and never part of backups.</p>
+        {% if view.backups %}
+          <form method="post" action="/settings/backups/restore" class="stack-form" data-loading-form>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <div class="field">
+              <label for="restore-backup-id">Backup to restore</label>
+              <select id="restore-backup-id" name="backup_id" required>
+                {% for backup in view.backups %}
+                  <option value="{{ backup.backup_id }}">{{ backup.backup_id }} · {{ backup.created_at or 'unknown time' }} · {{ backup.file_count }} files</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="field">
+              <label for="restore-reviewer">Human identity</label>
+              <input id="restore-reviewer" name="reviewer_id" required placeholder="Your name or human identity">
+            </div>
+            <label class="checkbox-label"><input type="checkbox" name="confirm" value="yes" data-confirm-checkbox> I confirm restoring this backup over current private console state. A pre-restore backup will be created first.</label>
+            <div class="action-row"><button type="submit" class="danger" data-confirm-submit disabled>Restore private state</button></div>
+          </form>
+        {% else %}
+          <p class="muted">Create a backup first to enable restore.</p>
+        {% endif %}
+      </section>
+    </div>
+  {% endif %}
+</section>
+
+<section class="card" aria-labelledby="settings-actions-heading">
+  <h2 id="settings-actions-heading">Recent console actions ({{ view.actions|length }})</h2>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th scope="col">Timestamp</th><th scope="col">Actor</th><th scope="col">Role</th><th scope="col">Action</th><th scope="col">Target</th><th scope="col">Result</th><th scope="col">Detail</th></tr></thead>
+      <tbody>
+        {% for action in view.actions %}
+          <tr>
+            <td class="nowrap">{{ action.timestamp }}</td>
+            <td>{{ action.actor }}</td>
+            <td>{{ action.role }}</td>
+            <td><code>{{ action.action }}</code></td>
+            <td>{{ action.target or '—' }}</td>
+            <td><span class="badge {{ 'ok' if action.result == 'ok' else 'danger' }}">{{ action.result }}</span></td>
+            <td>{{ action.detail_preview }}</td>
+          </tr>
+        {% else %}
+          <tr><td colspan="7" class="muted">No console actions have been recorded yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

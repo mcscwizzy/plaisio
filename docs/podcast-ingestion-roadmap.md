@@ -1,7 +1,7 @@
 # PLAISIO podcast research ingestion roadmap
 
 Status: PRI1 roadmap with implementation status for PRI2, PRI3, PRI4, PRI5,
-and PRI6. PRI7-PRI10 remain unstarted.
+PRI6, and PRI7. PRI8-PRI10 remain unstarted.
 
 The roadmap has ten phases (PRI1-PRI10). A phase cannot be skipped. Worker
 orchestration (PRI4) comes before research extraction (PRI5). The private,
@@ -361,6 +361,12 @@ Acceptance criteria:
 8. `git diff --check` passes.
 
 ## PRI7 - PLAISIO Research Console core local-only application
+
+Status: implemented for review on the existing draft PR to `preview` with
+synthetic fixtures only; see the
+[PRI7 report](podcast-ingestion-pri7-report.md). The PR remains draft. The
+console is private and local-only under `tools/research_console/`; no real
+transcripts or research were ingested or published, and PRI8 has not started.
 
 Entry condition: PRI6 editorial, rights, and publication backend accepted.
 Console UI and API design is approved.

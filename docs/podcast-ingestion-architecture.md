@@ -1,6 +1,6 @@
 # PLAISIO podcast research ingestion architecture
 
-Status: PRI1 architecture design with PRI2, PRI3, PRI4, PRI5, and PRI6
+Status: PRI1 architecture design with PRI2, PRI3, PRI4, PRI5, PRI6, and PRI7
 implementation notes. Later phases remain target design. No podcast transcripts, audio,
 observations, or source records were acquired from real sources for these
 phases. The delivery
@@ -36,6 +36,12 @@ services in `framework/research/podcasts/review_store.py`, `review.py`,
 future Research Console; CLI commands in `tools/podcast_research.py` are a
 presentation layer only. See the
 [PRI6 report](podcast-ingestion-pri6-report.md).
+PRI7 implements the private, local-only Research Console under
+`tools/research_console/` with FastAPI, Jinja2, SQLite, and lightweight
+JavaScript/CSS. It binds to `127.0.0.1:8790` by default, keeps private state
+under the ignored state root, reuses `ResearchBackend` and
+`PodcastQueueService`, and remains excluded from public runtime and deployment
+packages. See the [PRI7 report](podcast-ingestion-pri7-report.md).
 
 ## Purpose and constraints
 
@@ -703,6 +709,12 @@ function size still needs authoritative confirmation from build logs; the local
 audit is not a hosted measurement.
 
 ## PLAISIO Research Console (local-only private application)
+
+Implementation status: the PRI7 console is implemented under
+`tools/research_console/` with default bind `127.0.0.1:8790`. See the
+[PRI7 report](podcast-ingestion-pri7-report.md) for implemented pages, local
+startup, screenshots, and limitations. PRI8 security hardening and Git
+automation remain future work.
 
 ### Purpose and stack
 

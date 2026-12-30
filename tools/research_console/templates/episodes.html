@@ -1,0 +1,266 @@
+{% extends "base.html" %}
+{% block title %}Episodes{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <p class="eyebrow">Discovery, acquisition, normalization, coverage, and review</p>
+  <h1>Episodes</h1>
+  <p class="lede">Search and filter configured synthetic episodes, inspect source/transcript metadata and job coverage, and select normalized episodes to start a research batch. No live network discovery or real transcript ingestion occurs in PRI7.</p>
+</div>
+
+<form method="get" action="/episodes" class="filters" aria-label="Episode filters">
+  <div class="field wide">
+    <label for="ep-q">Search episode ID or title</label>
+    <input id="ep-q" name="q" value="{{ view.filters.query }}" type="search">
+  </div>
+  <div class="field">
+    <label for="ep-source">Source</label>
+    <select id="ep-source" name="source_id">
+      <option value="">All sources</option>
+      {% for source in view.sources %}
+        <option value="{{ source.source_id }}" {% if view.filters.source_id == source.source_id %}selected{% endif %}>{{ source.name }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="field">
+    <label for="ep-norm">Normalization</label>
+    <select id="ep-norm" name="normalization">
+      <option value="">Any</option>
+      <option value="complete" {% if view.filters.normalization_status == 'complete' %}selected{% endif %}>Complete</option>
+      <option value="incomplete" {% if view.filters.normalization_status == 'incomplete' %}selected{% endif %}>Incomplete</option>
+    </select>
+  </div>
+  <div class="field">
+    <label for="ep-job">Latest job status</label>
+    <select id="ep-job" name="job_status">
+      <option value="">Any</option>
+      <option value="not_queued" {% if view.filters.job_status == 'not_queued' %}selected{% endif %}>Not queued</option>
+      {% for status in ['pending', 'running', 'paused', 'retry_wait', 'completed', 'failed', 'cancelled', 'review_required'] %}
+        <option value="{{ status }}" {% if view.filters.job_status == status %}selected{% endif %}>{{ status.replace('_', ' ') }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="field">
+    <label for="ep-review">Review</label>
+    <select id="ep-review" name="review">
+      <option value="">Any</option>
+      <option value="unreviewed" {% if view.filters.review_filter == 'unreviewed' %}selected{% endif %}>No observations</option>
+      <option value="pending" {% if view.filters.review_filter == 'pending' %}selected{% endif %}>Has pending review</option>
+      <option value="approved" {% if view.filters.review_filter == 'approved' %}selected{% endif %}>Has approved</option>
+      <option value="none_pending" {% if view.filters.review_filter == 'none_pending' %}selected{% endif %}>No pending review</option>
+    </select>
+  </div>
+  <div class="field">
+    <button type="submit">Filter episodes</button>
+  </div>
+  <div class="field">
+    <a class="button secondary" href="/episodes">Reset</a>
+  </div>
+</form>
+
+<p class="hint" data-testid="episode-count">Showing {{ view.episode_count }} of {{ view.all_episode_count }} configured episodes · {{ view.selectable_count }} selectable in this filter · private registry revision {{ view.registry_revision }}</p>
+
+{% if view.inspect %}
+  <section class="card" aria-labelledby="inspect-heading" data-testid="episode-inspect">
+    <div class="section-heading">
+      <div>
+        <p class="eyebrow">Episode inspection</p>
+        <h2 id="inspect-heading">{{ view.inspect.title }}</h2>
+      </div>
+      <a class="button secondary compact" href="/episodes">Close inspection</a>
+    </div>
+    <div class="summary-grid">
+      <p><strong>Episode ID</strong><code>{{ view.inspect.episode_id }}</code></p>
+      <p><strong>Source</strong>{{ view.inspect.source_name }} <code>{{ view.inspect.source_id }}</code></p>
+      <p><strong>Discovery</strong><span class="badge ok">{{ view.inspect.discovery_status.replace('_', ' ') }}</span> · metadata <span class="badge {{ 'ok' if view.inspect.metadata_verification_status == 'verified' else 'warn' }}">{{ view.inspect.metadata_verification_status }}</span></p>
+      <p><strong>Acquisition</strong><span class="badge {{ 'ok' if view.inspect.acquisition_status == 'complete' else 'neutral' }}">{{ view.inspect.acquisition_status.replace('_', ' ') }}</span>{% if view.inspect.acquisition_checkpoint_at %} · {{ view.inspect.acquisition_checkpoint_at }}{% endif %}</p>
+      <p><strong>Normalization</strong><span class="badge {{ 'ok' if view.inspect.normalization_status == 'complete' else 'warn' }}">{{ view.inspect.normalization_status.replace('_', ' ') }}</span>{% if view.inspect.normalization_checkpoint_at %} · {{ view.inspect.normalization_checkpoint_at }}{% endif %}</p>
+      <p><strong>Latest job</strong>{% if view.inspect.latest_job_id %}<a href="/queue?job_id={{ view.inspect.latest_job_id|urlencode }}">{{ view.inspect.latest_job_id }}</a> <span class="badge {{ view.inspect.latest_job_status_value }}">{{ view.inspect.latest_job_status_value.replace('_', ' ') }}</span>{% else %}<span class="badge neutral">not queued</span>{% endif %}</p>
+      <p><strong>Episode URL</strong><span class="break">{{ view.inspect.episode_url or '—' }}</span></p>
+      <p><strong>Media URL</strong><span class="break">{{ view.inspect.media_url or '—' }}</span></p>
+      <p><strong>Publication date</strong>{{ view.inspect.publication_date or '—' }}</p>
+      <p><strong>Duration</strong>{{ view.inspect.duration_text or '—' }}</p>
+      <p><strong>Transcript availability</strong>{{ view.inspect.transcript_availability or '—' }}</p>
+      <p><strong>Transcript URL</strong><span class="break">{{ view.inspect.transcript_official_url or '—' }}</span></p>
+      <p><strong>Locator types</strong>{{ view.inspect.transcript_locator_types|join(', ') }}</p>
+      <p><strong>Authorized reference</strong>{{ view.inspect.transcript_authorized_reference or '—' }}</p>
+      <p><strong>Speakers</strong>{% for speaker in view.inspect.speakers %}{{ speaker.person_id or '—' }} ({{ speaker.role or 'unknown' }}){% if not loop.last %}, {% endif %}{% else %}—{% endfor %}</p>
+    </div>
+    <h3>Coverage</h3>
+    {% if view.inspect.coverage %}
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">Job</th><th scope="col">Episode status</th><th scope="col">Coverage</th><th scope="col">Complete</th><th scope="col">Chunks</th><th scope="col">Missing chunks</th><th scope="col">Accepted checkpoints</th></tr></thead>
+          <tbody>
+            {% for cov in view.inspect.coverage %}
+              <tr>
+                <td><a href="/queue?job_id={{ cov.job_id|urlencode }}">{{ cov.job_id }}</a></td>
+                <td><span class="badge {{ cov.episode_status }}">{{ cov.episode_status.replace('_', ' ') }}</span></td>
+                <td>{{ cov.status }}</td>
+                <td><span class="badge {{ 'ok' if cov.complete else 'warn' }}">{{ 'yes' if cov.complete else 'no' }}</span></td>
+                <td>{{ cov.covered_chunk_indices|length }} / {{ cov.total_chunks }}</td>
+                <td>{{ cov.missing_chunk_indices|join(', ') if cov.missing_chunk_indices else '—' }}</td>
+                <td>{{ cov.accepted_checkpoint_count }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="muted">No research job coverage exists for this episode yet.</p>
+    {% endif %}
+    <h3>Job history</h3>
+    {% if view.inspect.job_rows %}
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">Job</th><th scope="col">Episode status</th><th scope="col">Job status</th><th scope="col">Attempts</th><th scope="col">Last error</th><th scope="col">Updated</th></tr></thead>
+          <tbody>
+            {% for row in view.inspect.job_rows %}
+              <tr>
+                <td><a href="/queue?job_id={{ row.job_id|urlencode }}">{{ row.job_id }}</a></td>
+                <td><span class="badge {{ row.status }}">{{ row.status.replace('_', ' ') }}</span></td>
+                <td><span class="badge {{ row.job_status }}">{{ row.job_status.replace('_', ' ') if row.job_status else '—' }}</span></td>
+                <td>{{ row.attempt_count }}/{{ row.max_attempts }}</td>
+                <td>{% if row.last_error_code %}<code>{{ row.last_error_code }}</code> {{ row.last_error_message or '' }}{% else %}—{% endif %}</td>
+                <td>{{ row.updated_at or '—' }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="muted">No jobs include this episode.</p>
+    {% endif %}
+    <h3>Review observations</h3>
+    {% if view.inspect.review_observations %}
+      <ul>
+        {% for obs in view.inspect.review_observations %}
+          <li><a href="/review?observation_id={{ obs.observation_id|urlencode }}"><code>{{ obs.observation_id }}</code></a> · revision {{ obs.revision }} · <span class="badge {{ obs.review_state }}">{{ obs.review_state.replace('_', ' ') }}</span> · {{ obs.observation_preview }}</li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="muted">No synchronized review observations for this episode yet.</p>
+    {% endif %}
+  </section>
+{% endif %}
+
+{% if can('worker') %}
+  <section class="card" aria-labelledby="enqueue-heading">
+    <h2 id="enqueue-heading">Start a research batch</h2>
+    <p class="hint">Choose normalized episodes from one source. Starting a batch creates a pending job in the private queue; generate and copy a Freebuff prompt from Worker Manager. No worker CLI is invoked automatically.</p>
+    {% set grouped = view.episodes|groupby('source_id') %}
+    {% for source_id, source_episodes in grouped %}
+      {% set selectable = source_episodes|selectattr('selectable')|list %}
+      {% if selectable %}
+        <details>
+          <summary>Select episodes from {{ source_episodes[0].source_name }} ({{ selectable|length }} selectable)</summary>
+          <form method="post" action="/queue/enqueue" class="stack-form" data-loading-form>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="source_id" value="{{ source_id }}">
+            <fieldset class="selection-list">
+              <legend class="visually-hidden">Episodes to enqueue</legend>
+              {% for ep in selectable %}
+                <label>
+                  <input type="checkbox" name="episode_ids" value="{{ ep.episode_id }}">
+                  <span><strong>{{ ep.title }}</strong><br><code>{{ ep.episode_id }}</code> · normalization {{ ep.normalization_status }}</span>
+                </label>
+              {% endfor %}
+            </fieldset>
+            <div class="form-grid">
+              <div class="field">
+                <label for="adapter_{{ source_id }}">Worker adapter</label>
+                <select id="adapter_{{ source_id }}" name="adapter">
+                  {% for adapter in view.supported_adapters %}
+                    <option value="{{ adapter.adapter_id }}" {% if adapter.adapter_id == view.settings.default_adapter %}selected{% endif %}>{{ adapter.label }} ({{ adapter.adapter_id }})</option>
+                  {% endfor %}
+                </select>
+              </div>
+              <div class="field">
+                <label for="template_{{ source_id }}">Prompt template</label>
+                <select id="template_{{ source_id }}" name="template_id">
+                  {% for tpl in view.templates %}
+                    <option value="{{ tpl.template_id }}" {% if tpl.template_id == view.settings.default_template_id %}selected{% endif %}>{{ tpl.template_id }} · active v{{ tpl.active_version }}</option>
+                  {% endfor %}
+                </select>
+              </div>
+              <div class="field">
+                <label for="batch_{{ source_id }}">Batch size</label>
+                <input id="batch_{{ source_id }}" name="batch_size" type="number" min="1" max="50" value="{{ view.settings.batch_size }}">
+              </div>
+              <div class="field">
+                <label for="budget_{{ source_id }}">Session budget (minutes)</label>
+                <select id="budget_{{ source_id }}" name="budget_minutes">
+                  {% for minutes in range(45, 51) %}
+                    <option value="{{ minutes }}" {% if minutes == view.settings.session_budget_minutes %}selected{% endif %}>{{ minutes }}</option>
+                  {% endfor %}
+                </select>
+              </div>
+              <div class="field">
+                <label for="attempts_{{ source_id }}">Max attempts</label>
+                <input id="attempts_{{ source_id }}" name="max_attempts" type="number" min="1" max="10" value="{{ view.settings.max_attempts }}">
+              </div>
+              <div class="field">
+                <label for="priority_{{ source_id }}">Priority</label>
+                <input id="priority_{{ source_id }}" name="priority" type="number" min="-1000" max="1000" value="0">
+              </div>
+            </div>
+            <div class="action-row">
+              <button type="submit">Start research batch</button>
+            </div>
+          </form>
+        </details>
+      {% endif %}
+    {% endfor %}
+    {% if not view.selectable_count %}
+      <p class="muted">No selectable normalized episodes match the current filter. Clear filters or complete normalization before enqueueing.</p>
+    {% endif %}
+  </section>
+{% else %}
+  <div class="notice warning">Read-only session: sign in with the operator token to select episodes and start a research batch.</div>
+{% endif %}
+
+<section aria-labelledby="episode-list-heading">
+  <div class="section-heading">
+    <h2 id="episode-list-heading">Configured episodes</h2>
+    <a href="/queue">Open Job Queue</a>
+  </div>
+  <div class="episode-list">
+    {% for ep in view.episodes %}
+      <article class="episode-card" data-testid="episode-card">
+        <div class="badge-row">
+          <span class="badge neutral">{{ ep.source_id }}</span>
+          <span class="badge {{ 'ok' if ep.normalization_status == 'complete' else 'warn' }}">normalization: {{ ep.normalization_status.replace('_', ' ') }}</span>
+          {% if ep.latest_job_id %}
+            <span class="badge {{ ep.latest_job_status_value }}">{{ ep.latest_job_status_value.replace('_', ' ') }}</span>
+          {% else %}
+            <span class="badge neutral">not queued</span>
+          {% endif %}
+          {% for state, count in ep.review_state_counts.items() %}<span class="badge {{ state }}">{{ state.replace('_', ' ') }}: {{ count }}</span>{% endfor %}
+        </div>
+        <h3>{{ ep.title }}</h3>
+        <p class="meta"><code>{{ ep.episode_id }}</code> · S{{ ep.season_number or '?' }}E{{ ep.episode_number or '?' }} · {{ ep.publication_date or '—' }} · {{ ep.duration_text or '—' }}</p>
+        <dl class="detail-list">
+          <dt>Discovery</dt><dd>{{ ep.discovery_status.replace('_', ' ') }} · metadata {{ ep.metadata_verification_status }}</dd>
+          <dt>Acquisition</dt><dd>{{ ep.acquisition_status.replace('_', ' ') }}</dd>
+          <dt>Normalization</dt><dd>{{ ep.normalization_status.replace('_', ' ') }}{% if ep.normalization_checkpoint_at %} · {{ ep.normalization_checkpoint_at }}{% endif %}</dd>
+          <dt>Transcript</dt><dd>{{ ep.transcript_availability or '—' }}{% if ep.transcript_locator_types %} · {{ ep.transcript_locator_types|join(', ') }}{% endif %}</dd>
+          <dt>Coverage</dt><dd>
+            {% if ep.coverage %}
+              {% for cov in ep.coverage %}
+                <span class="badge {{ 'ok' if cov.complete else 'warn' }}">{{ cov.status }}</span> {{ cov.covered_chunk_indices|length }}/{{ cov.total_chunks }} chunks{% if cov.missing_chunk_indices %} · missing {{ cov.missing_chunk_indices|join(', ') }}{% endif %}{% if not loop.last %}<br>{% endif %}
+              {% endfor %}
+            {% else %}not started{% endif %}
+          </dd>
+          <dt>Review</dt><dd>{{ ep.review_observation_count }} observation(s){% if ep.review_state_counts %} · {{ ep.review_state_counts|length }} state(s){% endif %}</dd>
+          {% if ep.latest_job_id %}<dt>Latest job</dt><dd><a href="/queue?job_id={{ ep.latest_job_id|urlencode }}">{{ ep.latest_job_id }}</a>{% if ep.latest_job_id and ep.latest_job_status_value %} · {{ ep.latest_job_status_value.replace('_', ' ') }}{% endif %}</dd>{% endif %}
+        </dl>
+        <p class="action-row">
+          <a class="button secondary compact" href="/episodes?q={{ ep.episode_id|urlencode }}&inspect={{ ep.episode_id|urlencode }}#inspect-heading">Inspect episode</a>
+          {% if ep.latest_job_id %}<a class="button secondary compact" href="/worker?job_id={{ ep.latest_job_id|urlencode }}">Worker Manager</a>{% endif %}
+        </p>
+      </article>
+    {% else %}
+      <p class="muted">No episodes match the current filter.</p>
+    {% endfor %}
+  </div>
+</section>
+{% endblock %}

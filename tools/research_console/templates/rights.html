@@ -1,0 +1,183 @@
+{% extends "base.html" %}
+{% block title %}Rights Management{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <p class="eyebrow">Independent rights decisions with append-only history</p>
+  <h1>Rights Management</h1>
+  <p class="lede">Acquisition, processing, quotation, and publication are independent dimensions. Only a granted status permits that action; revocation records a denied decision without deleting historical research or rights history. Only a named human reviewer can record or revoke decisions.</p>
+</div>
+
+<form method="get" action="/rights" class="filters" aria-label="Select source and episode scope">
+  <div class="field wide">
+    <label for="rights-source">Source</label>
+    <select id="rights-source" name="source_id">
+      {% for source in view.sources %}
+        <option value="{{ source.source_id }}" {% if view.selected_source_id == source.source_id %}selected{% endif %}>{{ source.name }} ({{ source.episode_count }} episodes)</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="field wide">
+    <label for="rights-episode">Episode override (optional)</label>
+    <select id="rights-episode" name="episode_id">
+      <option value="">Source-level scope</option>
+      {% for ep in view.episodes %}
+        <option value="{{ ep.episode_id }}" {% if view.selected_episode_id == ep.episode_id %}selected{% endif %}>{{ ep.title }} ({{ ep.episode_id }})</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="field"><button type="submit">Open rights scope</button></div>
+</form>
+
+{% if not can('rights') %}
+  <div class="notice warning">Read-only session: sign in with the human reviewer token to record or revoke rights decisions.</div>
+{% endif %}
+
+{% if view.summary %}
+  <section class="card" aria-labelledby="effective-rights-heading" data-testid="rights-current">
+    <div class="section-heading">
+      <div>
+        <p class="eyebrow">Current effective decisions</p>
+        <h2 id="effective-rights-heading">{{ view.selected_source_id }}{% if view.selected_episode_id %} · episode {{ view.selected_episode_id }}{% endif %}</h2>
+      </div>
+      <span class="badge info">only granted permits action: {{ 'yes' if view.summary.only_granted_permits_action else 'no' }}</span>
+    </div>
+    <div class="grid-2">
+      {% for dim in view.dimensions %}
+        {% set decision = view.summary.current[dim] %}
+        <article class="card card-note" data-testid="rights-dimension-{{ dim }}">
+          <div class="section-heading">
+            <h3>{{ dim|capitalize }}</h3>
+            <span class="badge {{ decision.status }}">{{ decision.status.replace('_', ' ') }}</span>
+          </div>
+          <dl class="detail-list">
+            <dt>Scope</dt><dd>{{ decision.scope or '—' }}</dd>
+            <dt>Source of decision</dt><dd>{{ decision.source_of_decision or '—' }}</dd>
+            <dt>Evidence reference</dt><dd>{{ decision.evidence_ref or '—' }}</dd>
+            <dt>Decided by / at</dt><dd>{{ decision.decided_by or '—' }} · {{ decision.decided_at or '—' }}</dd>
+            <dt>Change kind</dt><dd>{{ decision.change_kind or '—' }}</dd>
+            <dt>Notes</dt><dd>{{ decision.notes or '—' }}</dd>
+            <dt>Attribution requirements</dt><dd>{{ decision.attribution_requirements or '—' }}</dd>
+          </dl>
+        </article>
+      {% endfor %}
+    </div>
+  </section>
+
+  {% if can('rights') %}
+    <section class="grid-2">
+      <article class="card" aria-labelledby="rights-record-heading">
+        <h2 id="rights-record-heading">Record rights decision</h2>
+        <p class="hint">Status granted, denied, or not_applicable requires an evidence reference and decision date; not_applicable also requires a recorded reason in notes. Confirmation is required.</p>
+        <form method="post" action="/rights/{{ view.selected_source_id|urlencode }}/decide" class="stack-form" data-loading-form>
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input type="hidden" name="episode_id" value="{{ view.selected_episode_id }}">
+          <div class="form-grid">
+            <div class="field">
+              <label for="decide-dimension">Dimension</label>
+              <select id="decide-dimension" name="dimension" required>
+                {% for dim in view.dimensions %}<option value="{{ dim }}">{{ dim }}</option>{% endfor %}
+              </select>
+            </div>
+            <div class="field">
+              <label for="decide-status">Status</label>
+              <select id="decide-status" name="status" required>
+                {% for status in view.statuses %}<option value="{{ status }}" {% if status == 'granted' %}selected{% endif %}>{{ status.replace('_', ' ') }}</option>{% endfor %}
+              </select>
+            </div>
+            <div class="field">
+              <label for="decide-evidence">Evidence reference</label>
+              <input id="decide-evidence" name="evidence_ref" placeholder="e.g. evidence-pub-001">
+            </div>
+            <div class="field">
+              <label for="decide-date">Decision date</label>
+              <input id="decide-date" name="decided_at" type="date">
+            </div>
+            <div class="field full">
+              <label for="decide-scope">Scope</label>
+              <textarea id="decide-scope" name="scope" rows="2" required placeholder="What action does this decision cover?"></textarea>
+            </div>
+            <div class="field full">
+              <label for="decide-notes">Notes</label>
+              <textarea id="decide-notes" name="notes" rows="2"></textarea>
+            </div>
+            <div class="field full">
+              <label for="decide-attribution">Attribution requirements</label>
+              <input id="decide-attribution" name="attribution_requirements" placeholder="Optional attribution requirements for publication">
+            </div>
+            <div class="field full">
+              <label for="decide-reviewer">Human reviewer identity</label>
+              <input id="decide-reviewer" name="reviewer_id" required placeholder="Your name or human reviewer ID">
+            </div>
+          </div>
+          <label class="checkbox-label"><input type="checkbox" name="confirm" value="yes" data-confirm-checkbox> I confirm this human rights decision for {{ view.selected_source_id }}{% if view.selected_episode_id %} / {{ view.selected_episode_id }}{% endif %}.</label>
+          <div class="action-row"><button type="submit" data-confirm-submit disabled>Record rights decision</button></div>
+        </form>
+      </article>
+
+      <article class="card" aria-labelledby="rights-revoke-heading">
+        <h2 id="rights-revoke-heading">Revoke a rights decision</h2>
+        <p class="hint">Revocation records a new denied decision with change kind revocation and preserves all prior history. Reason, evidence reference, reviewer identity, and confirmation are required.</p>
+        <form method="post" action="/rights/{{ view.selected_source_id|urlencode }}/revoke" class="stack-form" data-loading-form>
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input type="hidden" name="episode_id" value="{{ view.selected_episode_id }}">
+          <div class="form-grid">
+            <div class="field">
+              <label for="revoke-dimension">Dimension</label>
+              <select id="revoke-dimension" name="dimension" required>
+                {% for dim in view.dimensions %}<option value="{{ dim }}" {% if dim == 'publication' %}selected{% endif %}>{{ dim }}</option>{% endfor %}
+              </select>
+            </div>
+            <div class="field">
+              <label for="revoke-evidence">Revocation evidence reference</label>
+              <input id="revoke-evidence" name="revocation_evidence_ref" required placeholder="Evidence supporting revocation">
+            </div>
+            <div class="field">
+              <label for="revoke-date">Decision date (optional; defaults to today)</label>
+              <input id="revoke-date" name="revocation_decided_at" type="date">
+            </div>
+            <div class="field full">
+              <label for="revoke-reason">Revocation reason</label>
+              <textarea id="revoke-reason" name="revocation_reason" rows="2" required></textarea>
+            </div>
+            <div class="field full">
+              <label for="revoke-reviewer">Human reviewer identity</label>
+              <input id="revoke-reviewer" name="reviewer_id" required placeholder="Your name or human reviewer ID">
+            </div>
+          </div>
+          <label class="checkbox-label"><input type="checkbox" name="confirm" value="yes" data-confirm-checkbox> I confirm revoking this rights decision and understand publication eligibility will be blocked until a new decision is recorded.</label>
+          <div class="action-row"><button type="submit" class="danger" data-confirm-submit disabled>Revoke rights decision</button></div>
+        </form>
+      </article>
+    </section>
+  {% endif %}
+
+  <section class="card" aria-labelledby="rights-history-heading" data-testid="rights-history">
+    <h2 id="rights-history-heading">Rights history ({{ view.history|length }})</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th scope="col">Decision</th><th scope="col">Target</th><th scope="col">Dimension</th><th scope="col">Status</th><th scope="col">Scope</th><th scope="col">Evidence</th><th scope="col">Decided by / at</th><th scope="col">Change kind</th><th scope="col">Recorded</th><th scope="col">Notes</th></tr></thead>
+        <tbody>
+          {% for row in view.history %}
+            <tr>
+              <td>{{ row.decision_id }}</td>
+              <td>{{ row.target_type }}: <code>{{ row.target_id }}</code></td>
+              <td>{{ row.dimension }}</td>
+              <td><span class="badge {{ row.status }}">{{ row.status.replace('_', ' ') }}</span></td>
+              <td>{{ row.scope }}</td>
+              <td>{{ row.evidence_ref or '—' }}</td>
+              <td>{{ row.decided_by or '—' }}<br>{{ row.decided_at or '—' }}</td>
+              <td>{{ row.change_kind }}</td>
+              <td>{{ row.recorded_by }}<br>{{ row.recorded_at }}</td>
+              <td>{{ row.notes or '—' }}{% if row.attribution_requirements %}<br><span class="hint">Attribution: {{ row.attribution_requirements }}</span>{% endif %}</td>
+            </tr>
+          {% else %}
+            <tr><td colspan="10" class="muted">No recorded rights decisions for this scope. Effective values show registry defaults.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+{% else %}
+  <div class="card"><p class="muted">No sources are available in the private draft registry.</p></div>
+{% endif %}
+{% endblock %}
