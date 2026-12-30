@@ -95,14 +95,18 @@ PLAISIO, BHF, and CKL.
   [ten-phase roadmap](podcast-ingestion-roadmap.md),
   [PRI1 report](podcast-ingestion-pri1-report.md),
   [PRI2 report](podcast-ingestion-pri2-report.md),
-  [PRI3 report](podcast-ingestion-pri3-report.md), and
-  [PRI4 report](podcast-ingestion-pri4-report.md). PRI2 implements the universal
+  [PRI3 report](podcast-ingestion-pri3-report.md),
+  [PRI4 report](podcast-ingestion-pri4-report.md), and
+  [PRI5 report](podcast-ingestion-pri5-report.md). PRI2 implements the universal
   source registry, versioned schemas, deterministic validators, and read-only
   Naked Bible compatibility adapter. PRI3 implements resumable discovery,
   metadata verification, authorized source acquisition, and deterministic
   transcript normalization with mocked synthetic fixtures only. PRI4 implements
   the isolated SQLite job queue, Freebuff-first worker orchestration, versioned
   prompt templates, and proposal inbox recovery with synthetic fixtures only.
+  PRI5 implements model-independent extraction contracts, Scripture mapping,
+  classification, source grounding, duplicate detection, resumable chunk
+  coverage, and deterministic validation reports with synthetic fixtures only.
   No real transcripts are acquired, no real research is ingested, and no public
   artifacts changed. It also includes the private, local-only PLAISIO Research
   Console design for later phases.

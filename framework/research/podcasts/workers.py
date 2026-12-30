@@ -21,6 +21,8 @@ from .fingerprints import episode_fingerprint, proposal_fingerprint, proposal_id
 from .security import SecurityError, safe_join
 from .storage import atomic_write_bytes, atomic_write_json
 from .queue import QueueError, TEMPLATE_ID_RE
+from .prompts import PRI5_TEMPLATE_ID
+from .synthetic_extraction import build_pri5_synthetic_proposal
 
 from .errors import (
     ID_FORMAT_INVALID,
@@ -178,11 +180,30 @@ class FileInboxWorkerAdapter(WorkerAdapter):
                 timeout=10,
             )
         except (OSError, subprocess.SubprocessError):
-            return {"available": False, "entries": []}
+            return {"available": False, "entries": [], "dirty_tracked_sha256": {}}
         if result.returncode != 0:
-            return {"available": False, "entries": []}
+            return {"available": False, "entries": [], "dirty_tracked_sha256": {}}
         entries = sorted(line for line in result.stdout.splitlines() if line.strip())
-        return {"available": True, "entries": entries}
+        dirty_tracked_sha256: dict[str, str] = {}
+        for entry in entries:
+            if len(entry) < 4:
+                continue
+            path_text = entry[3:].strip()
+            if " -> " in path_text:
+                path_text = path_text.split(" -> ", 1)[1].strip()
+            if path_text.startswith('"') and path_text.endswith('"') and len(path_text) >= 2:
+                path_text = path_text[1:-1]
+            file_path = workspace / path_text
+            try:
+                digest = sha256_bytes(file_path.read_bytes()) if file_path.is_file() else "<missing>"
+            except OSError:
+                digest = "<unreadable>"
+            dirty_tracked_sha256[path_text] = digest
+        return {
+            "available": True,
+            "entries": entries,
+            "dirty_tracked_sha256": dirty_tracked_sha256,
+        }
 
 
 class FreebuffInteractiveAdapter(FileInboxWorkerAdapter):
@@ -267,7 +288,16 @@ class FreebuffInteractiveAdapter(FileInboxWorkerAdapter):
             }
         before = list(snapshot.get("entries") or [])
         after = list(current.get("entries") or [])
-        if before == after:
+        before_dirty = snapshot.get("dirty_tracked_sha256")
+        after_dirty = current.get("dirty_tracked_sha256") or {}
+        if not isinstance(before_dirty, Mapping):
+            before_dirty = {}
+        changed_paths = sorted(
+            path
+            for path in set(before_dirty) | set(after_dirty)
+            if before_dirty.get(path) != after_dirty.get(path)
+        )
+        if before == after and not changed_paths:
             return True, {"checked": True, "changed": False}
         added = [entry for entry in after if entry not in before]
         removed = [entry for entry in before if entry not in after]
@@ -276,6 +306,8 @@ class FreebuffInteractiveAdapter(FileInboxWorkerAdapter):
             "changed": True,
             "added": added,
             "removed": removed,
+            "changed_paths": changed_paths,
+            "dirty_tracked_content_changed": bool(changed_paths),
         }
 
 
@@ -404,19 +436,44 @@ class FakeWorkerAdapter(FileInboxWorkerAdapter):
             if not doc_path.is_file():
                 continue
             normalized_doc = json.loads(doc_path.read_text(encoding="utf-8"))
-            proposal = build_synthetic_proposal(
-                source=source,
-                episode=episode,
-                normalized_doc=normalized_doc,
-                job_id=job_id,
-                session_id=session_id,
-                prompt_sha256=prompt_sha,
-                input_fingerprint=str(entry.get("input_fingerprint") or ""),
-                adapter_id=self.adapter_id,
-                budget_minutes=budget_minutes,
-                started_at=started_at,
-                source_registry_revision=int(entry.get("registry_revision") or assignment.get("registry_revision") or 1),
+            is_pri5 = bool(
+                merged.get("pri5")
+                or merged.get("pri5_profile")
+                or merged.get("profile") in {"pri5", PRI5_TEMPLATE_ID, "research-extraction-pri5"}
+                or entry.get("template_id") == PRI5_TEMPLATE_ID
+                or assignment.get("template_id") == PRI5_TEMPLATE_ID
             )
+            if is_pri5:
+                proposal = build_pri5_synthetic_proposal(
+                    source=source,
+                    episode=episode,
+                    normalized_doc=normalized_doc,
+                    job_id=job_id,
+                    session_id=session_id,
+                    prompt_sha256=prompt_sha,
+                    input_fingerprint=str(entry.get("input_fingerprint") or ""),
+                    assigned_chunk_indices=entry.get("assigned_chunk_indices") if isinstance(entry.get("assigned_chunk_indices"), list) else None,
+                    chunk_plan=entry.get("extraction_chunk_plan") if isinstance(entry.get("extraction_chunk_plan"), Mapping) else None,
+                    adapter_id=self.adapter_id,
+                    budget_minutes=budget_minutes,
+                    started_at=started_at,
+                    source_registry_revision=int(entry.get("registry_revision") or assignment.get("registry_revision") or 1),
+                    behavior=merged,
+                )
+            else:
+                proposal = build_synthetic_proposal(
+                    source=source,
+                    episode=episode,
+                    normalized_doc=normalized_doc,
+                    job_id=job_id,
+                    session_id=session_id,
+                    prompt_sha256=prompt_sha,
+                    input_fingerprint=str(entry.get("input_fingerprint") or ""),
+                    adapter_id=self.adapter_id,
+                    budget_minutes=budget_minutes,
+                    started_at=started_at,
+                    source_registry_revision=int(entry.get("registry_revision") or assignment.get("registry_revision") or 1),
+                )
             filename = f"{_safe_slug(episode_id)}-{prompt_sha[:8]}.json"
             target = safe_join(inbox_dir, filename)
             atomic_write_json(target, proposal)
@@ -654,6 +711,7 @@ __all__ = [
     "adapter_for_job",
     "assert_job_adapter",
     "build_synthetic_proposal",
+    "build_pri5_synthetic_proposal",
     "get_worker_adapter",
     "validate_adapter_id",
 ]

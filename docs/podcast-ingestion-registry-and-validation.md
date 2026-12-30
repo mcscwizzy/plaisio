@@ -1,11 +1,12 @@
 # PLAISIO podcast ingestion registry and validation
 
-Status: PRI2, PRI3, and PRI4 implementation documentation. This document
+Status: PRI2, PRI3, PRI4, and PRI5 implementation documentation. This document
 explains registry authoring, schema versions, stable identifiers, canonical
 fingerprints, structural validation versus source grounding, PRI3 stage
 commands and local state, PRI4 queue, worker, template, and proposal-inbox
-commands, validation commands, and structured validator error codes. No
-transcripts or real podcast research are included.
+commands, PRI5 validation/coverage/duplicate commands, validation commands, and
+structured validator error codes. No transcripts or real podcast research are
+included.
 
 ## Files and ownership
 
@@ -562,15 +563,73 @@ Added in `errors.py` alongside PRI2 and PRI3 codes:
   `PROPOSAL_WORKER_ADAPTER_MISMATCH`, `PROPOSAL_SESSION_UNKNOWN`,
   `PROPOSAL_JOB_NOT_ACTIVE`, `PROPOSAL_QUARANTINED`.
 
+## PRI5 extraction validation, coverage, and duplicate commands
+
+PRI5 stages are implemented in `chunking.py`, `scripture_mapping.py`,
+`classification.py`, `grounding.py`, `duplicates.py`,
+`synthetic_extraction.py`, and `extraction_pipeline.py`. The PRI5 prompt
+template is tracked as `research_extraction_v2.txt` and lazily seeded as
+`research-extraction-pri5` on first PRI5 enqueue so PRI4 base template history,
+hashes, and tests remain unchanged. Schema version remains `1.0`; optional
+proposal `chunk_coverage` and observation `research_trail_relationships` fields
+are validated structurally.
+
+Commands:
+
+```sh
+python tools/podcast_research.py queue enqueue --source <id> --episode <episode-id> \
+  --adapter freebuff-interactive --template-id research-extraction-pri5 \
+  --batch-size 1 --budget-minutes 45 --json
+python tools/podcast_research.py queue next-prompt --job <job-id> --json
+python tools/podcast_research.py queue ingest --job <job-id> --json
+python tools/podcast_research.py queue coverage --job <job-id> --json
+python tools/podcast_research.py queue validate --job <job-id> --json
+python tools/podcast_research.py queue duplicates --job <job-id> --json
+```
+
+`queue coverage` reports recorded chunk coverage and unprocessed chunks for a
+job and flags any completion claim not supported by coverage. `queue validate`
+runs deterministic classification, grounding, constraint, and duplicate reports
+over immutable accepted checkpoints; `--no-duplicate-history` avoids adding
+history events. `queue duplicates` runs duplicate/conflict detection over
+accepted observations and persists append-only duplicate history unless
+`--no-history` is used. These commands write only under the isolated state root;
+reports never grant `reviewed` or publication eligibility.
+
+### PRI5 local state layout additions
+
+| Local path | Contents |
+|---|---|
+| `validation/queue/<job-id>/<episode-key>/rNNNN.json` | Deterministic automated validation report for each accepted checkpoint revision. |
+| `validation/queue/<job-id>/<episode-key>/episode.json` | Deterministic per-episode automated validation summary. |
+| `validation/queue/<job-id>/job.json` | Deterministic job-level validation summary and flags. |
+| `duplicates/history.jsonl` | Append-only duplicate/conflict candidate history with reason codes and no-auto-delete/combine flags. |
+
+### PRI5 error code families
+
+- Chunk extraction and validation: `PROPOSAL_CHUNK_COVERAGE_INVALID`,
+  `PROPOSAL_CHUNK_COVERAGE_DUPLICATE`, `PROPOSAL_CHUNK_OVERLAP`,
+  `PROPOSAL_CHUNK_OUT_OF_SCOPE`, `EXTRACTION_CHUNK_PLAN_INVALID`,
+  `EXTRACTION_TEMPLATE_REQUIRED`, `TRAIL_RELATIONSHIP_INVALID`.
+- Grounding: `GROUNDING_LOCATOR_UNRESOLVED`, `GROUNDING_CLAIM_COVERAGE_LOW`,
+  `GROUNDING_RELATIONSHIP_NOT_FOUND`, `GROUNDING_SPEAKER_UNCONFIRMED`,
+  `GROUNDING_AUTOMATED_ONLY`.
+- Duplicates and reports: `DUPLICATE_OBSERVATION_ID`, `DUPLICATE_CONTENT`,
+  `NEAR_DUPLICATE_CONTENT`, `DUPLICATE_HISTORY_EVENT`,
+  `VALIDATION_REPORT_INVALID`.
+
 ## Limitations
 
 - PRI2 performs structural validation only. PRI3 adds mocked-test discovery,
   metadata verification, authorized acquisition, and deterministic
   normalization. PRI4 adds queue orchestration, prompt templates, adapters,
-  proposal inbox validation, and recovery only. None of these phases calls AI
-  services, performs real research extraction, implements the Research Console
-  UI, verifies source grounding, generates public artifacts, or ingests real
-  research.
+  proposal inbox validation, and recovery. PRI5 adds model-independent
+  extraction contracts, Scripture mapping, classification, deterministic source
+  grounding, resumable chunk coverage, and duplicate detection using synthetic
+  fixtures/adapters only. None of these phases calls production AI services,
+  performs real research extraction, implements the Research Console UI,
+  generates public artifacts, or ingests real research; grounding is automated
+  and never grants human review.
 - PRI3 normalizes UTF-8 text extracted from PDF/form-feed pages, plain text,
   HTML, and timed text markers. It does not parse raw PDF binary streams. A
   same-URL transcript content change at acquisition requires metadata/URL

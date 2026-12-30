@@ -1,8 +1,11 @@
 # PLAISIO podcast research data contract
 
-Status: PRI1 proposal updated by the PRI2 implementation. The contract paths,
-schemas, validators, fixtures, and Naked Bible compatibility adapter are now
-implemented without changing Naked Bible data or public artifacts. The
+Status: PRI1 proposal updated by the PRI2 implementation and extended with
+optional PRI5 extraction/chunk-coverage fields without changing Naked Bible
+data or public artifacts. The contract paths, schemas, validators, fixtures,
+and Naked Bible compatibility adapter are implemented; PRI5 adds optional
+`chunk_coverage` and `research_trail_relationships` and deterministic grounding,
+classification, and duplicate reports under ignored state. The
 proposed private, local-only PLAISIO Research Console uses these validators in
 its structured observation editor and editorial review pages; the public
 runtime uses only validated deterministic public artifacts. Structural
@@ -334,6 +337,7 @@ Proposal files are private local state and are never committed.
 | `session` | object | yes | Worker adapter, optional external session ID, optional model label, budget, start/end times. |
 | `proposed_at` | ISO timestamp | yes | UTC timestamp from the worker or controller receipt. |
 | `episode_coverage_notes` | string | no | Notes on episode portions inspected or not inspected. |
+| `chunk_coverage` | array of objects | no | PRI5 optional recorded chunk coverage for assigned normalized chunks (`chunk_index`, `complete`, optional character/paragraph bounds). Partial proposals are accepted only for assigned chunks and leave episodes resumable; completion requires cumulative complete coverage. |
 | `observations` | array of observation objects | yes | May be empty with a reason for non-research episodes. |
 | `non_research_reason` | string \| null | conditional | Required when observations is empty. |
 
@@ -503,6 +507,7 @@ schema for new collections and for future compatibility projections.
 | `primary_scripture_references` | array of strings | Normalized references with `role: primary` relationships. May be empty only for an explicitly general-research record. |
 | `related_scripture_references` | array of strings | Normalized references with `role: related` relationships. |
 | `scripture_relationships` | array of objects | One per reference. Fields: `reference`, `role` (`primary` \| `related`), `relationship_type`, `relationship_basis` (`explicit` \| `inferred`), `basis_note`, optional `source_locator_id`, optional `grounding_status`, optional `association_status`. |
+| `research_trail_relationships` | array of objects | Optional PRI5 research trail candidates (`target_type`, `target_id`, relationship type/basis, optional basis note/locator), structurally validated for later human review; never published automatically. |
 | `research_subjects` | array of subject IDs | Must use the shared `research_subjects.py` subject IDs. |
 | `evidence_classifications` | array of enums | At least one. Allowed values reuse Naked Bible enumerations: `secondary_source_interpretation`, `secondary_source_report_of_evidence`, `textual_observation`, `historical_context`, `literary_observation`, `language_observation`, `theological_interpretation`, `other`. |
 | `research_domain` | string | Concise domain label used for subject classification compatibility. |

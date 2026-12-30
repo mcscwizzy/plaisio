@@ -1,7 +1,7 @@
 # PLAISIO podcast research ingestion roadmap
 
-Status: PRI1 roadmap with implementation status for PRI2, PRI3, and PRI4.
-PRI5-PRI10 remain unstarted.
+Status: PRI1 roadmap with implementation status for PRI2, PRI3, PRI4, and PRI5.
+PRI6-PRI10 remain unstarted.
 
 The roadmap has ten phases (PRI1-PRI10). A phase cannot be skipped. Worker
 orchestration (PRI4) comes before research extraction (PRI5). The private,
@@ -257,6 +257,10 @@ Acceptance criteria:
     no runtime service imports queue or worker code. `git diff --check` passes.
 
 ## PRI5 - Model-independent research extraction and validation
+
+Status: implemented for review on the existing draft PR to `preview` with
+synthetic fixtures only; see the
+[PRI5 report](podcast-ingestion-pri5-report.md). The PR remains draft.
 
 Entry condition: PRI4 worker orchestration, prompt templates, and proposal
 inbox accepted. Worker orchestration is already tested before extraction starts.

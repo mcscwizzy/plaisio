@@ -992,6 +992,36 @@ class QueueStore:
                 ).fetchall()
             return [dict(row) for row in rows]
 
+    def accepted_checkpoints(
+        self,
+        *,
+        job_id: str | None = None,
+        source_id: str | None = None,
+        episode_id: str | None = None,
+        stage: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """List accepted checkpoints in deterministic order for PRI5 reports."""
+
+        clauses = ["accepted = 1"]
+        values: list[Any] = []
+        for field, value in (
+            ("job_id", job_id),
+            ("source_id", source_id),
+            ("episode_id", episode_id),
+            ("stage", stage),
+        ):
+            if value is not None:
+                clauses.append(f"{field} = ?")
+                values.append(value)
+        with self._read() as conn:
+            if conn is None:
+                return []
+            rows = conn.execute(
+                f"SELECT * FROM checkpoints WHERE {' AND '.join(clauses)} ORDER BY source_id ASC, episode_id ASC, revision ASC",
+                tuple(values),
+            ).fetchall()
+            return [dict(row) for row in rows]
+
     def accepted_checkpoint(
         self,
         source_id: str,

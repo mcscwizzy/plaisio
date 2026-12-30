@@ -34,6 +34,7 @@ from .errors import (
     PROMPT_TEMPLATE_VERSION_UNKNOWN,
     PROPOSAL_ASSIGNMENT_MISMATCH,
     PROPOSAL_ASSIGNMENT_SUPERSEDED,
+    PROPOSAL_CHUNK_COVERAGE_INVALID,
     PROPOSAL_CONFLICT,
     PROPOSAL_DUPLICATE,
     PROPOSAL_JOB_NOT_ACTIVE,
@@ -74,12 +75,20 @@ from .fingerprints import (
 from .prompts import (
     BASE_TEMPLATE_ID,
     BASE_TEMPLATE_PATH,
+    PRI5_TEMPLATE_ID,
+    PRI5_TEMPLATE_PATH,
     PROMPT_SCHEMA_VERSION,
     PromptTemplateError,
     render_template,
     sanitize_untrusted_json,
     template_sha256,
     validate_template_content,
+)
+from .chunking import (
+    build_extraction_chunk_plan,
+    evaluate_chunk_coverage,
+    select_assigned_chunks,
+    validate_proposal_chunk_coverage,
 )
 from .queue import (
     DEFAULT_BATCH_SIZE,
@@ -290,16 +299,39 @@ class PodcastQueueService:
         if template_sha256(str(template.get("content") or "")) != template.get("sha256"):
             raise QueueError(PROMPT_TEMPLATE_HASH_MISMATCH, "Seeded template hash does not match stored content.")
 
-    def _active_template_or_error(self, template_id: str = BASE_TEMPLATE_ID) -> dict[str, Any]:
-        if self.dry_run:
-            template = self.queue.get_active_template(template_id)
-        else:
-            template = self.queue.get_active_template(template_id)
+    def _ensure_pri5_template(self) -> None:
+        active = self.queue.get_active_template(PRI5_TEMPLATE_ID)
+        if active is not None:
+            return
+        tracked_content = PRI5_TEMPLATE_PATH.read_text(encoding="utf-8")
+        template = self.queue.get_template(PRI5_TEMPLATE_ID, 1)
         if template is None:
-            if template_id == BASE_TEMPLATE_ID:
-                content = BASE_TEMPLATE_PATH.read_text(encoding="utf-8")
+            template = self.queue.create_template_version(
+                PRI5_TEMPLATE_ID,
+                tracked_content,
+                created_by="system:seed",
+                notes="Tracked PRI5 structured research extraction prompt template v1",
+            )
+        self.queue.activate_template(
+            PRI5_TEMPLATE_ID,
+            int(template["version"]),
+            actor="system:seed",
+            note="Initial PRI5 template activation",
+            confirm=True,
+        )
+        if template_sha256(str(template.get("content") or "")) != template.get("sha256"):
+            raise QueueError(PROMPT_TEMPLATE_HASH_MISMATCH, "Seeded PRI5 template hash does not match stored content.")
+
+    def _active_template_or_error(self, template_id: str = BASE_TEMPLATE_ID) -> dict[str, Any]:
+        template = self.queue.get_active_template(template_id)
+        if template is None:
+            tracked_path = BASE_TEMPLATE_PATH if template_id == BASE_TEMPLATE_ID else (
+                PRI5_TEMPLATE_PATH if template_id == PRI5_TEMPLATE_ID else None
+            )
+            if tracked_path is not None:
+                content = tracked_path.read_text(encoding="utf-8")
                 return {
-                    "template_id": BASE_TEMPLATE_ID,
+                    "template_id": template_id,
                     "version": 1,
                     "sha256": template_sha256(content),
                     "content": content,
@@ -661,6 +693,8 @@ class PodcastQueueService:
         if source is None:
             raise QueueError(OBSERVATION_SOURCE_UNKNOWN, "Unknown source_id in registry.", source_id=source_id)
         registry_revision = _registry_revision(registry, source)
+        if template_id == PRI5_TEMPLATE_ID and not effective_dry:
+            self._ensure_pri5_template()
         template = self._active_template_or_error(template_id)
         if template_sha256(str(template.get("content") or "")) != template.get("sha256"):
             raise QueueError(PROMPT_TEMPLATE_HASH_MISMATCH, "Active template content does not match its recorded hash.", template_id=template_id)
@@ -937,6 +971,72 @@ class PodcastQueueService:
             raise QueueError(QUEUE_EPISODE_EMPTY, "Job has no unfinished episodes.", job_id=job_id)
         return selected, completed, active_session
 
+    def _coverage_groups_from_rows(self, rows: list[Mapping[str, Any]]) -> list[dict[str, Any]]:
+        groups: list[dict[str, Any]] = []
+        for row in rows:
+            if not row.get("accepted"):
+                continue
+            payload_relpath = str(row.get("payload_relpath") or "")
+            if not payload_relpath:
+                continue
+            try:
+                payload_path = safe_join(self.state_root, *payload_relpath.split("/"))
+                payload = json.loads(payload_path.read_text(encoding="utf-8")) if payload_path.is_file() else None
+            except (OSError, ValueError, Exception):
+                payload = None
+            if not isinstance(payload, Mapping):
+                continue
+            entries = payload.get("chunk_coverage")
+            if not isinstance(entries, list):
+                continue
+            groups.append({
+                "checkpoint_id": row.get("checkpoint_id"),
+                "checkpoint_revision": row.get("revision"),
+                "proposal_sha256": row.get("proposal_sha256"),
+                "input_fingerprint": row.get("input_fingerprint"),
+                "chunk_coverage": entries,
+            })
+        return groups
+
+    def _checkpoint_coverage_groups_tx(
+        self,
+        conn: Any,
+        *,
+        job_id: str,
+        source_id: str,
+        episode_id: str,
+        stage: str,
+    ) -> list[dict[str, Any]]:
+        rows = [
+            dict(row)
+            for row in conn.execute(
+                """
+                SELECT * FROM checkpoints
+                WHERE source_id = ? AND episode_id = ? AND stage = ? AND job_id = ? AND accepted = 1
+                ORDER BY revision ASC
+                """,
+                (source_id, episode_id, stage, job_id),
+            ).fetchall()
+        ]
+        return self._coverage_groups_from_rows(rows)
+
+    def _prior_coverage_read(
+        self,
+        *,
+        job_id: str,
+        source_id: str,
+        stage: str,
+        episode_ids: list[str],
+    ) -> dict[str, list[dict[str, Any]]]:
+        result: dict[str, list[dict[str, Any]]] = {}
+        for episode_id in episode_ids:
+            rows = [
+                row for row in self.queue.checkpoints_for_episode(source_id, episode_id, stage)
+                if str(row.get("job_id") or "") == job_id and row.get("accepted")
+            ]
+            result[episode_id] = self._coverage_groups_from_rows(rows)
+        return result
+
     def _render_prompt_context(
         self,
         *,
@@ -951,6 +1051,7 @@ class PodcastQueueService:
         started_at: str,
         deadline_at: str,
         cutoff_at: str,
+        prior_coverage_by_episode: Mapping[str, list[dict[str, Any]]] | None = None,
     ) -> dict[str, Any]:
         job_id = str(job["job_id"])
         if not JOB_ID_RE.fullmatch(job_id):
@@ -966,6 +1067,9 @@ class PodcastQueueService:
         attribution = source.get("attribution") if isinstance(source.get("attribution"), Mapping) else {}
         untrusted_episodes: list[dict[str, Any]] = []
         assignment_episodes_base: list[dict[str, Any]] = []
+        chunk_plan_summaries: list[dict[str, Any]] = []
+        assigned_chunk_summary: list[str] = []
+        is_chunked_template = str(template.get("template_id") or job.get("template_id") or "") == PRI5_TEMPLATE_ID
         for row in selected:
             episode_id = str(row["episode_id"])
             episode = _json_loads_or(row.get("episode_json"), {}) or {}
@@ -992,6 +1096,39 @@ class PodcastQueueService:
             if document.get("normalized_document_sha256") != row.get("normalized_document_sha256"):
                 raise QueueError(NORMALIZED_TRANSCRIPT_REQUIRED, "Normalized transcript hash changed after enqueue.", episode_id=episode_id)
             locators = document.get("locators") if isinstance(document.get("locators"), list) else []
+            chunk_plan: dict[str, Any] | None = None
+            assigned_chunk_indices: list[int] | None = None
+            prior_groups: list[dict[str, Any]] = []
+            if is_chunked_template:
+                try:
+                    chunk_plan = build_extraction_chunk_plan(document)
+                except ValueError as exc:
+                    raise QueueError(
+                        "EXTRACTION_CHUNK_PLAN_INVALID",
+                        "Unable to build a bounded extraction chunk plan.",
+                        episode_id=episode_id,
+                    ) from exc
+                prior_groups = list((prior_coverage_by_episode or {}).get(episode_id, []))
+                assigned_chunk_indices = select_assigned_chunks(chunk_plan, prior_groups)
+                chunk_plan_summaries.append({
+                    "episode_id": episode_id,
+                    "plan_sha256": chunk_plan.get("plan_sha256"),
+                    "total_chunks": chunk_plan.get("total_chunks"),
+                    "assigned_chunk_indices": assigned_chunk_indices,
+                    "chunks": [
+                        {
+                            "chunk_index": chunk.get("chunk_index"),
+                            "char_start": chunk.get("char_start"),
+                            "char_end": chunk.get("char_end"),
+                            "paragraph_start": chunk.get("paragraph_start"),
+                            "paragraph_end": chunk.get("paragraph_end"),
+                            "source_locator_id": chunk.get("source_locator_id"),
+                        }
+                        for chunk in chunk_plan.get("chunks") or []
+                        if isinstance(chunk, Mapping)
+                    ],
+                })
+                assigned_chunk_summary.append(f"{episode_id}: {assigned_chunk_indices}")
             untrusted_episodes.append({
                 "episode_id": episode_id,
                 "title": episode.get("title"),
@@ -1005,7 +1142,7 @@ class PodcastQueueService:
                 "speakers": _episode_speaker_names(episode, source),
                 "locators": locators,
             })
-            assignment_episodes_base.append({
+            assignment_episode: dict[str, Any] = {
                 "episode_id": episode_id,
                 "registry_revision": int(row.get("registry_revision") or job.get("registry_revision") or 1),
                 "episode_source_record_sha256": row.get("episode_source_record_sha256"),
@@ -1016,7 +1153,15 @@ class PodcastQueueService:
                 "episode": episode,
                 "locator_types": document.get("locator_types") or [],
                 "page_count": document.get("page_count"),
-            })
+            }
+            if is_chunked_template and chunk_plan is not None and assigned_chunk_indices is not None:
+                assignment_episode.update({
+                    "template_id": PRI5_TEMPLATE_ID,
+                    "extraction_chunk_plan": chunk_plan,
+                    "assigned_chunk_indices": assigned_chunk_indices,
+                    "accepted_chunk_coverage": prior_groups,
+                })
+            assignment_episodes_base.append(assignment_episode)
         untrusted_metadata = {
             "source": {
                 "source_id": source_id,
@@ -1050,6 +1195,8 @@ class PodcastQueueService:
             "assigned_episode_count": str(len(selected)),
             "assigned_episode_ids": ", ".join(str(row["episode_id"]) for row in selected),
             "untrusted_podcast_metadata_json": sanitize_untrusted_json(untrusted_metadata),
+            "extraction_chunk_plan_json": sanitize_untrusted_json({"episodes": chunk_plan_summaries}) if is_chunked_template else "[]",
+            "assigned_chunk_indices": "; ".join(assigned_chunk_summary) if is_chunked_template else "",
         }
         try:
             prompt_text = render_template(str(template.get("content") or ""), variables)
@@ -1098,6 +1245,9 @@ class PodcastQueueService:
             "unfinished_episode_count": len(selected),
             "assigned_episodes": assigned_episodes,
         }
+        if is_chunked_template:
+            assignment["template_id"] = PRI5_TEMPLATE_ID
+            assignment["extraction_chunk_plans"] = chunk_plan_summaries
         assignment_text = json.dumps(assignment, ensure_ascii=False, sort_keys=True, indent=2) + "\n"
         return {
             "prompt_text": prompt_text,
@@ -1115,6 +1265,7 @@ class PodcastQueueService:
             "selected_episode_ids": [str(row["episode_id"]) for row in selected],
             "completed_episode_count": int(completed_count),
             "unfinished_episode_count": len(selected),
+            "chunk_plan_summaries": chunk_plan_summaries,
         }
 
     def next_prompt(
@@ -1160,6 +1311,14 @@ class PodcastQueueService:
             session_id = f"sess-{int(job['id']):06d}-{session_count + 1:02d}"
             deadline = plus_minutes(now, budget)
             cutoff_at = plus_minutes(now, cutoff)
+            prior_coverage = {}
+            if str(job.get("template_id") or "") == PRI5_TEMPLATE_ID:
+                prior_coverage = self._prior_coverage_read(
+                    job_id=job_id,
+                    source_id=str(job["source_id"]),
+                    stage=str(job.get("stage") or "research-extraction"),
+                    episode_ids=[str(row["episode_id"]) for row in selected],
+                )
             rendered = self._render_prompt_context(
                 job=job,
                 source=source,
@@ -1172,6 +1331,7 @@ class PodcastQueueService:
                 started_at=now,
                 deadline_at=deadline,
                 cutoff_at=cutoff_at,
+                prior_coverage_by_episode=prior_coverage,
             )
             return {
                 "dry_run": True,
@@ -1256,6 +1416,18 @@ class PodcastQueueService:
             started_at = now
             deadline_at = plus_minutes(started_at, budget)
             cutoff_at = plus_minutes(started_at, cutoff)
+            prior_coverage = {}
+            if str(job.get("template_id") or "") == PRI5_TEMPLATE_ID:
+                prior_coverage = {
+                    str(row["episode_id"]): self._checkpoint_coverage_groups_tx(
+                        conn,
+                        job_id=job_id,
+                        source_id=str(job["source_id"]),
+                        episode_id=str(row["episode_id"]),
+                        stage=str(job.get("stage") or "research-extraction"),
+                    )
+                    for row in selected
+                }
             rendered = self._render_prompt_context(
                 job=job,
                 source=source,
@@ -1268,6 +1440,7 @@ class PodcastQueueService:
                 started_at=started_at,
                 deadline_at=deadline_at,
                 cutoff_at=cutoff_at,
+                prior_coverage_by_episode=prior_coverage,
             )
             lease_ttl = int(lease_seconds) if lease_seconds is not None else int(budget * 60)
             if lease_ttl < 1:
@@ -1971,6 +2144,10 @@ class PodcastQueueService:
         now: str,
         workspace_violation: dict[str, Any] | None,
     ) -> dict[str, Any]:
+        is_chunked_template = False
+        ingest_chunk_plan: dict[str, Any] | None = None
+        ingest_assigned_chunk_indices: list[int] = []
+        ingest_prior_coverage_groups: list[dict[str, Any]] = []
         if workspace_violation is not None:
             return self._quarantine_proposal_file(
                 job_id,
@@ -2175,6 +2352,7 @@ class PodcastQueueService:
                             "prompt_sha256": episode_row.get("assigned_prompt_sha256"),
                         }
                         transcript_words: list[str] | None = None
+                        doc: Mapping[str, Any] = {}
                         doc_relpath = str(episode_row.get("normalized_document_relpath") or "")
                         if doc_relpath:
                             doc_path = safe_join(self.state_root, *doc_relpath.split("/"))
@@ -2183,6 +2361,12 @@ class PodcastQueueService:
                                 normalized_text = doc.get("normalized_text") if isinstance(doc, Mapping) else None
                                 if isinstance(normalized_text, str):
                                     transcript_words = WORD_RE.findall(normalized_text.casefold())
+                        episode_page_count = (
+                            episode.get("transcript", {}).get("page_count")
+                            if isinstance(episode, Mapping) and isinstance(episode.get("transcript"), Mapping)
+                            else None
+                        )
+                        page_count_value = doc.get("page_count") if isinstance(doc, Mapping) and isinstance(doc.get("page_count"), int) else episode_page_count
                         validation_errors = validate_proposal(
                             proposal,
                             registry=None,
@@ -2192,10 +2376,65 @@ class PodcastQueueService:
                             source=source,
                             episode=dict(episode),
                             transcript_words=transcript_words,
-                            page_count=episode.get("transcript", {}).get("page_count") if isinstance(episode, Mapping) and isinstance(episode.get("transcript"), Mapping) else None,
+                            page_count=page_count_value,
                             base_dir=self.root,
                         )
                         reasons.extend(validation_errors)
+                        is_chunked_template = str(job.get("template_id") or "") == PRI5_TEMPLATE_ID
+                        if is_chunked_template:
+                            if not isinstance(doc, Mapping) or not doc:
+                                reasons.append({
+                                    "code": PROPOSAL_CHUNK_COVERAGE_INVALID,
+                                    "path": "chunk_coverage",
+                                    "message": "Normalized transcript is required to validate PRI5 chunk coverage.",
+                                })
+                            else:
+                                try:
+                                    ingest_chunk_plan = build_extraction_chunk_plan(doc)
+                                except ValueError as exc:
+                                    reasons.append({
+                                        "code": "EXTRACTION_CHUNK_PLAN_INVALID",
+                                        "path": "chunk_coverage",
+                                        "message": "Unable to rebuild the deterministic PRI5 extraction chunk plan.",
+                                    })
+                                else:
+                                    assignment_relpath = str(session_dict.get("assignment_relpath") or "")
+                                    assignment_path = safe_join(self.state_root, *assignment_relpath.split("/")) if assignment_relpath else None
+                                    assignment_document = None
+                                    try:
+                                        if assignment_path is not None and assignment_path.is_file():
+                                            assignment_document = json.loads(assignment_path.read_text(encoding="utf-8"))
+                                    except (OSError, ValueError):
+                                        assignment_document = None
+                                    assignment_entry = None
+                                    if isinstance(assignment_document, Mapping):
+                                        for candidate in assignment_document.get("assigned_episodes") or []:
+                                            if isinstance(candidate, Mapping) and candidate.get("episode_id") == proposal_episode_id:
+                                                assignment_entry = candidate
+                                                break
+                                    assigned_indices_value = assignment_entry.get("assigned_chunk_indices") if isinstance(assignment_entry, Mapping) else None
+                                    if assignment_document is None or assignment_entry is None or not isinstance(assigned_indices_value, list):
+                                        reasons.append({
+                                            "code": PROPOSAL_ASSIGNMENT_MISMATCH,
+                                            "path": "chunk_coverage",
+                                            "message": "Session assignment has no PRI5 chunk assignment for this episode.",
+                                        })
+                                    else:
+                                        ingest_assigned_chunk_indices = [int(index) for index in assigned_indices_value if isinstance(index, int)]
+                                        ingest_prior_coverage_groups = self._checkpoint_coverage_groups_tx(
+                                            conn,
+                                            job_id=job_id,
+                                            source_id=source_id,
+                                            episode_id=proposal_episode_id,
+                                            stage=job_stage,
+                                        )
+                                        coverage_errors = validate_proposal_chunk_coverage(
+                                            chunk_coverage=proposal.get("chunk_coverage"),
+                                            plan=ingest_chunk_plan,
+                                            assigned_chunk_indices=ingest_assigned_chunk_indices,
+                                            prior_coverage_groups=ingest_prior_coverage_groups,
+                                        )
+                                        reasons.extend(coverage_errors)
                 if reasons:
                     # Release this transaction before the quarantine transaction.
                     pass
@@ -2211,6 +2450,18 @@ class PodcastQueueService:
                         (source_id, proposal_episode_id, job_stage),
                     ).fetchone()
                     next_revision = int(max_rev_row["next_revision"]) if max_rev_row is not None else 1
+                    coverage_report: dict[str, Any] | None = None
+                    episode_coverage_complete = True
+                    if is_chunked_template and ingest_chunk_plan is not None:
+                        coverage_report = evaluate_chunk_coverage(
+                            ingest_chunk_plan,
+                            list(ingest_prior_coverage_groups) + [{
+                                "checkpoint_revision": next_revision,
+                                "proposal_sha256": proposal_sha,
+                                "chunk_coverage": proposal.get("chunk_coverage") or [],
+                            }],
+                        )
+                        episode_coverage_complete = bool(coverage_report.get("complete"))
                     session_payload = proposal.get("session") if isinstance(proposal.get("session"), Mapping) else {}
                     checkpoint_payload: dict[str, Any] = {
                         "schema_version": "1.0",
@@ -2257,6 +2508,11 @@ class PodcastQueueService:
                         ],
                         "human_review_status": "draft",
                     }
+                    if is_chunked_template:
+                        checkpoint_payload["chunk_coverage"] = proposal.get("chunk_coverage") or []
+                        checkpoint_payload["extraction_chunk_plan_sha256"] = ingest_chunk_plan.get("plan_sha256") if ingest_chunk_plan is not None else None
+                        checkpoint_payload["episode_coverage_complete"] = episode_coverage_complete
+                        checkpoint_payload["chunk_coverage_report"] = coverage_report
                     checkpoint_relpath = (
                         f"checkpoints/queue/{job_id}/{episode_key(proposal_episode_id)}/r{next_revision:04d}.json"
                     )
@@ -2323,14 +2579,105 @@ class PodcastQueueService:
                         (checkpoint_id, proposal_row_id),
                     )
                     old_episode_status = str(episode_row.get("status"))
+                    accepted_details: dict[str, Any] = {
+                        "proposal_id": proposal.get("proposal_id"),
+                        "proposal_sha256": proposal_sha,
+                        "checkpoint_id": checkpoint_id,
+                        "checkpoint_relpath": checkpoint_relpath,
+                        "revision": next_revision,
+                        "input_fingerprint": episode_row.get("input_fingerprint"),
+                        "observation_count": len(proposal.get("observations") or []),
+                        "template_version": int(job.get("template_version") or 0),
+                        "template_sha256": job.get("template_sha256"),
+                    }
+                    if coverage_report is not None:
+                        accepted_details["chunk_coverage_status"] = coverage_report.get("status")
+                        accepted_details["covered_chunk_indices"] = coverage_report.get("covered_chunk_indices") or []
+                        accepted_details["missing_chunk_indices"] = coverage_report.get("missing_chunk_indices") or []
+                        accepted_details["episode_coverage_complete"] = episode_coverage_complete
+                    if not is_chunked_template or episode_coverage_complete:
+                        conn.execute(
+                            """
+                            UPDATE job_episodes
+                            SET status = 'completed', completed_at = ?, accepted_checkpoint_id = ?,
+                                revision = ?, last_error_code = NULL, last_error_message = NULL
+                            WHERE job_id = ? AND episode_id = ? AND stage = ?
+                            """,
+                            (now, checkpoint_id, next_revision, job_id, proposal_episode_id, job_stage),
+                        )
+                        append_event(
+                            conn,
+                            job_id=job_id,
+                            source_id=source_id,
+                            episode_id=proposal_episode_id,
+                            stage=job_stage,
+                            event_type="proposal_accepted",
+                            from_state=old_episode_status,
+                            to_state="completed",
+                            actor=actor,
+                            details=accepted_details,
+                            timestamp=now,
+                        )
+                        updated_job = self._refresh_job_after_proposals_tx(conn, job, actor=actor, now=now)
+                        return {
+                            "classification": "accepted",
+                            "file_name": file.name,
+                            "content_sha256": file.content_sha256,
+                            "proposal_id": proposal.get("proposal_id"),
+                            "proposal_sha256": proposal_sha,
+                            "checkpoint_id": checkpoint_id,
+                            "checkpoint_relpath": checkpoint_relpath,
+                            "revision": next_revision,
+                            "observation_count": len(proposal.get("observations") or []),
+                            "job_status": updated_job.get("status"),
+                            "partial_coverage": bool(coverage_report is not None),
+                            "episode_completed": True,
+                            "coverage_status": coverage_report.get("status") if coverage_report is not None else None,
+                        }
+                    transition_episode_tx(
+                        conn,
+                        job_id,
+                        proposal_episode_id,
+                        job_stage,
+                        "pending",
+                        actor=actor,
+                        now=now,
+                        event_type="episode_chunk_checkpoint",
+                        details={
+                            "reason": "chunk_coverage_incomplete",
+                            "coverage_status": coverage_report.get("status") if coverage_report is not None else None,
+                            "covered_chunk_indices": coverage_report.get("covered_chunk_indices") if coverage_report is not None else [],
+                            "missing_chunk_indices": coverage_report.get("missing_chunk_indices") if coverage_report is not None else [],
+                        },
+                    )
                     conn.execute(
                         """
                         UPDATE job_episodes
-                        SET status = 'completed', completed_at = ?, accepted_checkpoint_id = ?,
-                            revision = ?, last_error_code = NULL, last_error_message = NULL
+                        SET assigned_prompt_sha256 = NULL, assigned_session_id = NULL,
+                            started_at = NULL, accepted_checkpoint_id = ?, revision = ?,
+                            last_error_code = NULL, last_error_message = NULL
                         WHERE job_id = ? AND episode_id = ? AND stage = ?
                         """,
-                        (now, checkpoint_id, next_revision, job_id, proposal_episode_id, job_stage),
+                        (checkpoint_id, next_revision, job_id, proposal_episode_id, job_stage),
+                    )
+                    conn.execute(
+                        "UPDATE sessions SET status = 'stopped', ended_at = ?, stop_reason = 'chunk_batch_checkpoint' WHERE job_id = ? AND status = 'active'",
+                        (now, job_id),
+                    )
+                    append_event(
+                        conn,
+                        job_id=job_id,
+                        source_id=source_id,
+                        stage=job_stage,
+                        event_type="session_closed",
+                        actor=actor,
+                        details={
+                            "session_id": episode_row.get("assigned_session_id"),
+                            "stop_reason": "chunk_batch_checkpoint",
+                            "episode_id": proposal_episode_id,
+                            "coverage_status": coverage_report.get("status") if coverage_report is not None else None,
+                        },
+                        timestamp=now,
                     )
                     append_event(
                         conn,
@@ -2340,22 +2687,26 @@ class PodcastQueueService:
                         stage=job_stage,
                         event_type="proposal_accepted",
                         from_state=old_episode_status,
-                        to_state="completed",
+                        to_state="pending",
                         actor=actor,
-                        details={
-                            "proposal_id": proposal.get("proposal_id"),
-                            "proposal_sha256": proposal_sha,
-                            "checkpoint_id": checkpoint_id,
-                            "checkpoint_relpath": checkpoint_relpath,
-                            "revision": next_revision,
-                            "input_fingerprint": episode_row.get("input_fingerprint"),
-                            "observation_count": len(proposal.get("observations") or []),
-                            "template_version": int(job.get("template_version") or 0),
-                            "template_sha256": job.get("template_sha256"),
-                        },
+                        details=accepted_details,
                         timestamp=now,
                     )
-                    updated_job = self._refresh_job_after_proposals_tx(conn, job, actor=actor, now=now)
+                    if str(job.get("status")) == "running":
+                        transition_job_tx(
+                            conn,
+                            job_id,
+                            "pending",
+                            actor=actor,
+                            now=now,
+                            event_type="job_chunk_batch_pending",
+                            details={
+                                "episode_id": proposal_episode_id,
+                                "coverage_status": coverage_report.get("status") if coverage_report is not None else None,
+                                "missing_chunk_indices": coverage_report.get("missing_chunk_indices") if coverage_report is not None else [],
+                            },
+                        )
+                    updated_job = get_job_tx(conn, job_id)
                     return {
                         "classification": "accepted",
                         "file_name": file.name,
@@ -2367,6 +2718,11 @@ class PodcastQueueService:
                         "revision": next_revision,
                         "observation_count": len(proposal.get("observations") or []),
                         "job_status": updated_job.get("status"),
+                        "partial_coverage": True,
+                        "episode_completed": False,
+                        "coverage_status": coverage_report.get("status") if coverage_report is not None else None,
+                        "covered_chunk_indices": coverage_report.get("covered_chunk_indices") if coverage_report is not None else [],
+                        "missing_chunk_indices": coverage_report.get("missing_chunk_indices") if coverage_report is not None else [],
                     }
         # Invalid proposal path: quarantine in its own transaction.
         nested = dict(proposal)

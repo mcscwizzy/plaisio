@@ -1,6 +1,6 @@
 # PLAISIO podcast research ingestion architecture
 
-Status: PRI1 architecture design with PRI2, PRI3, and PRI4 implementation
+Status: PRI1 architecture design with PRI2, PRI3, PRI4, and PRI5 implementation
 notes. Later phases remain target design. No podcast transcripts, audio,
 observations, or source records were acquired from real sources for these
 phases. The delivery
@@ -20,6 +20,14 @@ PRI4 implements the persistent queue and worker orchestration in
 Queue state, prompts, proposals, and checkpoints remain in the ignored local
 state root; no production runtime imports these modules. See the
 [PRI4 report](podcast-ingestion-pri4-report.md).
+PRI5 implements Stages 5-9 validation and extraction contracts in
+`framework/research/podcasts/chunking.py`, `scripture_mapping.py`,
+`classification.py`, `grounding.py`, `duplicates.py`,
+`synthetic_extraction.py`, and `extraction_pipeline.py`, with a lazy-seeded
+`research-extraction-pri5` template v2. Validation reports and duplicate
+history stay under the ignored local state root and never grant human review
+or publication eligibility. See the
+[PRI5 report](podcast-ingestion-pri5-report.md).
 
 ## Purpose and constraints
 

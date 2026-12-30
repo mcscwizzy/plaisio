@@ -180,6 +180,23 @@
     "official_source_url": {"type": ["string", "null"], "pattern": "^https://"},
     "source_locator_text": {"type": ["string", "null"]},
     "comparative_literature": {"type": "array", "items": {"type": "object"}},
+    "research_trail_relationships": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["candidate_id", "title", "relationship_summary", "relationship_basis"],
+        "properties": {
+          "candidate_id": {"type": "string", "minLength": 1},
+          "title": {"type": "string", "minLength": 1},
+          "relationship_summary": {"type": "string", "minLength": 1},
+          "relationship_basis": {"enum": ["explicit", "inferred"]},
+          "related_observation_id": {"type": ["string", "null"]},
+          "basis_locator_id": {"type": ["string", "null"]},
+          "status": {"enum": ["candidate"]}
+        },
+        "additionalProperties": false
+      }
+    },
     "legacy_fields": {"type": "object"}
   },
   "additionalProperties": false

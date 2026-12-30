@@ -24,6 +24,8 @@ from .fingerprints import canonical_sha256, sha256_text
 ROOT = Path(__file__).resolve().parents[3]
 BASE_TEMPLATE_ID = "research-extraction"
 BASE_TEMPLATE_PATH = Path(__file__).resolve().parent / "prompt_templates" / "research_extraction_v1.txt"
+PRI5_TEMPLATE_ID = "research-extraction-pri5"
+PRI5_TEMPLATE_PATH = Path(__file__).resolve().parent / "prompt_templates" / "research_extraction_v2.txt"
 PROMPT_SCHEMA_VERSION = "1.0"
 
 PLACEHOLDER_RE = re.compile(r"{{\s*([a-zA-Z0-9_]+)\s*}}")
@@ -51,6 +53,8 @@ TEMPLATE_VARIABLES = frozenset({
     "assigned_episode_count",
     "assigned_episode_ids",
     "untrusted_podcast_metadata_json",
+    "extraction_chunk_plan_json",
+    "assigned_chunk_indices",
 })
 
 REQUIRED_UNTRUSTED_MARKERS = (
@@ -199,6 +203,8 @@ def template_hash_error(expected: str, actual: str) -> PromptTemplateError:
 __all__ = [
     "BASE_TEMPLATE_ID",
     "BASE_TEMPLATE_PATH",
+    "PRI5_TEMPLATE_ID",
+    "PRI5_TEMPLATE_PATH",
     "PLACEHOLDER_RE",
     "PROMPT_SCHEMA_VERSION",
     "PromptTemplateError",

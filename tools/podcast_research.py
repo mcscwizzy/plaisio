@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""Podcast research CLI for PRI2 validation, PRI3 stages, and PRI4 queue work.
+"""Podcast research CLI for PRI2 validation, PRI3 stages, PRI4 queue work, and PRI5 validation.
 
 PRI2 commands are read-only validation commands. PRI3 adds resumable discovery,
 metadata verification, authorized source acquisition, transcript
 normalization, status, dry-run, retry, and local temp-file recovery. PRI4 adds
 an isolated SQLite job queue, prompt templates, proposal inbox ingestion,
-worker sessions, leases, recovery, pause/resume/retry/cancel, and history. Queue
-commands write only to the isolated local state root; dry-run performs no
-persistent writes and no network requests.
+worker sessions, leases, recovery, pause/resume/retry/cancel, and history. PRI5
+adds deterministic checkpoint validation, chunk coverage reports, and duplicate
+detection over accepted observations. Queue commands write only to the isolated
+local state root; dry-run performs no persistent writes and no network requests.
 """
 
 from __future__ import annotations
@@ -41,9 +42,12 @@ from framework.research.podcasts.pipeline import (
     run_verification,
 )
 from framework.research.podcasts.orchestration import PodcastQueueService
+from framework.research.podcasts.extraction_pipeline import ResearchExtractionPipeline
 from framework.research.podcasts.prompts import (
     BASE_TEMPLATE_ID,
     BASE_TEMPLATE_PATH,
+    PRI5_TEMPLATE_ID,
+    PRI5_TEMPLATE_PATH,
     PromptTemplateError,
     validate_template_content,
 )
@@ -272,6 +276,19 @@ def _cmd_fixtures_validate(args: argparse.Namespace) -> int:
     template_errors = validate_template_content(BASE_TEMPLATE_PATH.read_text(encoding="utf-8"))
     errors.extend({"check": "prompt_template", **error} for error in template_errors)
     checks.append({"check": "prompt_template", "valid": not template_errors, "path": "framework/research/podcasts/prompt_templates/research_extraction_v1.txt"})
+    pri5_registry_path = fixtures / "pri5" / "registry.json"
+    if pri5_registry_path.is_file():
+        pri5_registry = _load_json(pri5_registry_path)
+        pri5_errors = validate_registry(pri5_registry, base_dir=Path(args.base_dir))
+        errors.extend({"check": "pri5_registry", **error} for error in pri5_errors)
+        checks.append({
+            "check": "pri5_registry",
+            "valid": not pri5_errors,
+            "sources": len(pri5_registry.get("sources", [])),
+        })
+    pri5_template_errors = validate_template_content(PRI5_TEMPLATE_PATH.read_text(encoding="utf-8"))
+    errors.extend({"check": "prompt_template_pri5", **error} for error in pri5_template_errors)
+    checks.append({"check": "prompt_template_pri5", "valid": not pri5_template_errors, "path": "framework/research/podcasts/prompt_templates/research_extraction_v2.txt"})
 
     payload = _result(not errors, errors, checks=checks)
     _print_json(payload)
@@ -695,6 +712,24 @@ def build_parser() -> argparse.ArgumentParser:
     q_history.add_argument("--source", default=None)
     q_history.set_defaults(handler=_cmd_queue_history)
 
+    q_validate = queue_sub.add_parser("validate", help="validate accepted checkpoints with PRI5 classification, grounding, and duplicates")
+    _add_queue_state_arguments(q_validate)
+    q_validate.add_argument("--job", required=True)
+    q_validate.add_argument("--claim-coverage-threshold", type=float, default=0.35)
+    q_validate.add_argument("--no-duplicate-history", action="store_true")
+    q_validate.set_defaults(handler=_cmd_queue_validate)
+
+    q_coverage = queue_sub.add_parser("coverage", help="report PRI5 chunk coverage and unprocessed sections for a job")
+    _add_queue_state_arguments(q_coverage)
+    q_coverage.add_argument("--job", required=True)
+    q_coverage.set_defaults(handler=_cmd_queue_coverage)
+
+    q_duplicates = queue_sub.add_parser("duplicates", help="run PRI5 duplicate and conflict detection over accepted observations")
+    _add_queue_state_arguments(q_duplicates)
+    q_duplicates.add_argument("--job", default=None)
+    q_duplicates.add_argument("--no-history", action="store_true")
+    q_duplicates.set_defaults(handler=_cmd_queue_duplicates)
+
     q_template = queue_sub.add_parser("template", help="manage versioned research prompt templates")
     q_template_sub = q_template.add_subparsers(dest="queue_template_command", required=True)
 
@@ -912,6 +947,35 @@ def _cmd_queue_history(args: argparse.Namespace) -> int:
     def run(service: PodcastQueueService) -> dict[str, Any]:
         return service.history(job_id=args.job, episode_id=args.episode, source_id=args.source)
     return _run_queue_command(args, run, dry_run=True)
+
+
+def _pipeline_for(service: PodcastQueueService) -> ResearchExtractionPipeline:
+    return ResearchExtractionPipeline(root=service.root, state_dir=service.state_root)
+
+
+def _cmd_queue_validate(args: argparse.Namespace) -> int:
+    def run(service: PodcastQueueService) -> dict[str, Any]:
+        return _pipeline_for(service).validate_job(
+            args.job,
+            claim_coverage_threshold=args.claim_coverage_threshold,
+            persist_duplicate_history=not args.no_duplicate_history,
+        )
+    return _run_queue_command(args, run, dry_run=False)
+
+
+def _cmd_queue_coverage(args: argparse.Namespace) -> int:
+    def run(service: PodcastQueueService) -> dict[str, Any]:
+        return _pipeline_for(service).coverage_for_job(args.job)
+    return _run_queue_command(args, run, dry_run=True)
+
+
+def _cmd_queue_duplicates(args: argparse.Namespace) -> int:
+    def run(service: PodcastQueueService) -> dict[str, Any]:
+        return _pipeline_for(service).detect_duplicates(
+            job_id=args.job,
+            persist_history=not args.no_history,
+        )
+    return _run_queue_command(args, run, dry_run=not args.no_history)
 
 
 def _cmd_queue_template_list(args: argparse.Namespace) -> int:

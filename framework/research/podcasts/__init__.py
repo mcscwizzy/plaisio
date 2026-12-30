@@ -45,18 +45,50 @@ from .pipeline import (
 from .security import FetchError, SecurityError, parse_xml_safely, validate_url
 from .storage import StateStore, resolve_state_root
 from .transcript import normalize_transcript
-from .prompts import BASE_TEMPLATE_ID, BASE_TEMPLATE_PATH, render_template, validate_template_content
+from .prompts import (
+    BASE_TEMPLATE_ID,
+    BASE_TEMPLATE_PATH,
+    PRI5_TEMPLATE_ID,
+    PRI5_TEMPLATE_PATH,
+    render_template,
+    validate_template_content,
+)
 from .queue import QueueError, QueueStore
 from .workers import FakeWorkerAdapter, FreebuffInteractiveAdapter, InboxAdapter, get_worker_adapter
 from .orchestration import PodcastQueueService
+from .chunking import (
+    build_extraction_chunk_plan,
+    evaluate_chunk_coverage,
+    select_assigned_chunks,
+    validate_extraction_chunk_plan,
+    validate_proposal_chunk_coverage,
+)
+from .scripture_mapping import (
+    build_scripture_relationship,
+    canonicalize_scripture_reference,
+    find_scripture_mentions,
+    reference_mentioned_in_text,
+)
+from .classification import classification_report, validate_classification_fields
+from .grounding import (
+    detect_prompt_injection_candidates,
+    ground_proposal,
+    verify_observation_grounding,
+)
+from .duplicates import detect_duplicates
+from .extraction_pipeline import ResearchExtractionPipeline
+from .synthetic_extraction import build_pri5_synthetic_proposal
 
 __all__ = [
     "BASE_TEMPLATE_ID",
     "BASE_TEMPLATE_PATH",
+    "PRI5_TEMPLATE_ID",
+    "PRI5_TEMPLATE_PATH",
     "FakeWorkerAdapter",
     "FreebuffInteractiveAdapter",
     "InboxAdapter",
     "PodcastQueueService",
+    "ResearchExtractionPipeline",
     "QueueError",
     "QueueStore",
     "get_worker_adapter",
@@ -104,4 +136,20 @@ __all__ = [
     "validate_rights_decision",
     "validate_source",
     "validate_url",
+    "build_extraction_chunk_plan",
+    "build_pri5_synthetic_proposal",
+    "build_scripture_relationship",
+    "canonicalize_scripture_reference",
+    "classification_report",
+    "detect_duplicates",
+    "detect_prompt_injection_candidates",
+    "evaluate_chunk_coverage",
+    "find_scripture_mentions",
+    "ground_proposal",
+    "reference_mentioned_in_text",
+    "select_assigned_chunks",
+    "validate_classification_fields",
+    "validate_extraction_chunk_plan",
+    "validate_proposal_chunk_coverage",
+    "verify_observation_grounding",
 ]

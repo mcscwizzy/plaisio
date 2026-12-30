@@ -1818,6 +1818,45 @@ def validate_observation(
                 "withheld_no_supported_passage must remain a draft, withheld, ineligible record without Scripture relationships.",
             )
 
+    # Optional potential research trail relationships. These are draft
+    # candidates only and never create or publish trail records.
+    trail_relationships = observation.get("research_trail_relationships")
+    if trail_relationships is not None:
+        if not isinstance(trail_relationships, list):
+            _err(errors, E.TRAIL_RELATIONSHIP_INVALID, _join(path, "research_trail_relationships"), "research_trail_relationships must be an array.")
+        else:
+            seen_candidates: set[str] = set()
+            for index, candidate in enumerate(trail_relationships):
+                candidate_path = _join(path, f"research_trail_relationships[{index}]")
+                if not isinstance(candidate, Mapping):
+                    _err(errors, E.TRAIL_RELATIONSHIP_INVALID, candidate_path, "Trail relationship candidate must be an object.")
+                    continue
+                candidate_id = candidate.get("candidate_id")
+                if not _nonempty_str(candidate_id):
+                    _err(errors, E.TRAIL_RELATIONSHIP_INVALID, _join(candidate_path, "candidate_id"), "candidate_id is required.")
+                elif candidate_id in seen_candidates:
+                    _err(errors, E.TRAIL_RELATIONSHIP_INVALID, _join(candidate_path, "candidate_id"), "Duplicate candidate_id.", value=candidate_id)
+                else:
+                    seen_candidates.add(str(candidate_id))
+                for required_field in ("title", "relationship_summary"):
+                    if not _nonempty_str(candidate.get(required_field)):
+                        _err(errors, E.TRAIL_RELATIONSHIP_INVALID, _join(candidate_path, required_field), f"{required_field} is required.")
+                basis = candidate.get("relationship_basis")
+                if basis not in RELATIONSHIP_BASES:
+                    _err(errors, E.TRAIL_RELATIONSHIP_INVALID, _join(candidate_path, "relationship_basis"), "relationship_basis must be explicit or inferred.")
+                status = candidate.get("status", "candidate")
+                if status != "candidate":
+                    _err(errors, E.TRAIL_RELATIONSHIP_INVALID, _join(candidate_path, "status"), "Trail relationship status must remain candidate.")
+                related_id = candidate.get("related_observation_id")
+                if related_id is not None and not isinstance(related_id, str):
+                    _err(errors, E.TRAIL_RELATIONSHIP_INVALID, _join(candidate_path, "related_observation_id"), "related_observation_id must be a string or null.")
+                locator_id = candidate.get("basis_locator_id")
+                if locator_id is not None:
+                    if not isinstance(locator_id, str):
+                        _err(errors, E.FIELD_TYPE_INVALID, _join(candidate_path, "basis_locator_id"), "basis_locator_id must be a string or null.")
+                    elif locator_ids and locator_id not in locator_ids:
+                        _err(errors, E.LOCATOR_ID_UNKNOWN, _join(candidate_path, "basis_locator_id"), "Unknown source_locator_id.", value=locator_id)
+
     # Subjects and classifications.
     subjects = observation.get("research_subjects")
     if not isinstance(subjects, list) or not subjects:
@@ -2184,6 +2223,38 @@ def validate_proposal(
         _err(errors, E.FIELD_TYPE_INVALID, "non_research_reason", "non_research_reason must be a string or null.")
     if proposal.get("episode_coverage_notes") is not None and not isinstance(proposal.get("episode_coverage_notes"), str):
         _err(errors, E.FIELD_TYPE_INVALID, "episode_coverage_notes", "episode_coverage_notes must be a string.")
+    chunk_coverage = proposal.get("chunk_coverage")
+    if chunk_coverage is not None:
+        if not isinstance(chunk_coverage, list):
+            _err(errors, E.PROPOSAL_CHUNK_COVERAGE_INVALID, "chunk_coverage", "chunk_coverage must be an array.")
+        else:
+            seen_coverage_indices: set[int] = set()
+            for index, entry in enumerate(chunk_coverage):
+                entry_path = f"chunk_coverage[{index}]"
+                if not isinstance(entry, Mapping):
+                    _err(errors, E.PROPOSAL_CHUNK_COVERAGE_INVALID, entry_path, "Chunk coverage entry must be an object.")
+                    continue
+                chunk_index = entry.get("chunk_index")
+                if not _is_int(chunk_index) or chunk_index < 0:
+                    _err(errors, E.PROPOSAL_CHUNK_COVERAGE_INVALID, _join(entry_path, "chunk_index"), "chunk_index must be a non-negative integer.")
+                elif chunk_index in seen_coverage_indices:
+                    _err(errors, E.PROPOSAL_CHUNK_COVERAGE_DUPLICATE, _join(entry_path, "chunk_index"), "Duplicate chunk coverage entry.", chunk_index=chunk_index)
+                else:
+                    seen_coverage_indices.add(int(chunk_index))
+                if not isinstance(entry.get("complete"), bool):
+                    _err(errors, E.PROPOSAL_CHUNK_COVERAGE_INVALID, _join(entry_path, "complete"), "complete must be a boolean.")
+                for field_name in ("char_start", "char_end"):
+                    value = entry.get(field_name)
+                    if value is not None and (not _is_int(value) or value < 0):
+                        _err(errors, E.PROPOSAL_CHUNK_COVERAGE_INVALID, _join(entry_path, field_name), f"{field_name} must be a non-negative integer or null.")
+                if _is_int(entry.get("char_start")) and _is_int(entry.get("char_end")) and entry["char_end"] < entry["char_start"]:
+                    _err(errors, E.LOCATOR_END_BEFORE_START, _join(entry_path, "char_end"), "char_end must be >= char_start.")
+                for field_name in ("paragraph_start", "paragraph_end"):
+                    value = entry.get(field_name)
+                    if value is not None and (not _is_int(value) or value < 1):
+                        _err(errors, E.PROPOSAL_CHUNK_COVERAGE_INVALID, _join(entry_path, field_name), f"{field_name} must be a positive integer or null.")
+                if _is_int(entry.get("paragraph_start")) and _is_int(entry.get("paragraph_end")) and entry["paragraph_end"] < entry["paragraph_start"]:
+                    _err(errors, E.LOCATOR_END_BEFORE_START, _join(entry_path, "paragraph_end"), "paragraph_end must be >= paragraph_start.")
 
     if source is None and registry is not None and isinstance(source_id, str):
         source = find_source(registry, source_id)
