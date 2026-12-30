@@ -181,11 +181,135 @@ class CKLIndex:
         return self.entries_by_id.values()
 
 
+@dataclass(frozen=True)
+class _InventoryListing:
+    root_text: str
+    directory_guards: tuple[tuple[str, tuple[int, int, int, int, int] | None], ...]
+    object_paths: tuple[str, ...]
+
+
+_INVENTORY_LISTING_CACHE: dict[str, _InventoryListing] = {}
+_INVENTORY_LISTING_CACHE_MAX = 16
+
+
+def _directory_guard(path: str) -> tuple[int, int, int, int, int]:
+    stat = os.stat(path, follow_symlinks=False)
+    return (
+        stat.st_dev,
+        stat.st_ino,
+        stat.st_mtime_ns,
+        stat.st_ctime_ns,
+        stat.st_mode,
+    )
+
+
+def _inventory_listing_is_current(listing: _InventoryListing) -> bool:
+    for path, expected in listing.directory_guards:
+        try:
+            current = _directory_guard(path)
+        except OSError:
+            current = None
+        if current != expected:
+            return False
+    return True
+
+
+def _build_inventory_listing(root_path: Path) -> _InventoryListing:
+    root_text = os.fspath(root_path)
+    objects_root = os.path.join(root_text, "objects")
+    directory_guards: list[tuple[str, tuple[int, int, int, int, int] | None]] = []
+    relative_paths: list[str] = []
+    if os.path.isdir(objects_root):
+        try:
+            directory_guards.append((objects_root, _directory_guard(objects_root)))
+        except OSError:
+            directory_guards.append((objects_root, None))
+        for dirpath, _dirnames, filenames in os.walk(objects_root, followlinks=False):
+            if dirpath != objects_root:
+                try:
+                    directory_guards.append((dirpath, _directory_guard(dirpath)))
+                except OSError:
+                    directory_guards.append((dirpath, None))
+            for filename in filenames:
+                if not filename.endswith(".json"):
+                    continue
+                full_path = os.path.join(dirpath, filename)
+                if not os.path.isfile(full_path):
+                    continue
+                relative = os.path.relpath(full_path, root_text).replace(os.sep, "/")
+                relative_paths.append(relative)
+    else:
+        directory_guards.append((objects_root, None))
+    relative_paths.sort(key=lambda value: tuple(value.split("/")))
+    return _InventoryListing(
+        root_text=root_text,
+        directory_guards=tuple(directory_guards),
+        object_paths=tuple(relative_paths),
+    )
+
+
+def _inventory_listing_for(root_path: Path) -> _InventoryListing:
+    root_text = os.fspath(root_path)
+    with _INDEX_CACHE_LOCK:
+        listing = _INVENTORY_LISTING_CACHE.get(root_text)
+    if listing is None or not _inventory_listing_is_current(listing):
+        listing = _build_inventory_listing(root_path)
+        with _INDEX_CACHE_LOCK:
+            _INVENTORY_LISTING_CACHE.pop(root_text, None)
+            if len(_INVENTORY_LISTING_CACHE) >= _INVENTORY_LISTING_CACHE_MAX:
+                _INVENTORY_LISTING_CACHE.pop(next(iter(_INVENTORY_LISTING_CACHE)))
+            _INVENTORY_LISTING_CACHE[root_text] = listing
+    return listing
+
+
+def _inventory_paths_fast(root_path: Path) -> tuple[str, ...]:
+    root_text = os.fspath(root_path)
+    listing = _inventory_listing_for(root_path)
+    paths: list[str] = []
+    manifest_path = os.path.join(root_text, "manifest.json")
+    if os.path.exists(manifest_path):
+        paths.append("manifest.json")
+    paths.extend(listing.object_paths)
+    return tuple(paths)
+
+
+def inventory_tree_signature(root: str | Path | None = None) -> str:
+    """Return a bounded metadata guard for directory structure and manifest state.
+
+    This detects added, removed, or replaced inventory files and directories
+    without reading file contents. The provider uses it only for immutable
+    deployments, where packaged source contents cannot change in place.
+    """
+
+    root_path = _resolve_root(root)
+    root_text = os.fspath(root_path)
+    listing = _inventory_listing_for(root_path)
+    manifest_path = os.path.join(root_text, "manifest.json")
+    try:
+        stat = os.stat(manifest_path)
+    except OSError:
+        manifest_guard = None
+    else:
+        manifest_guard = (
+            stat.st_dev,
+            stat.st_ino,
+            stat.st_size,
+            stat.st_mtime_ns,
+            stat.st_ctime_ns,
+        )
+    guard = {
+        "directories": listing.directory_guards,
+        "manifest": manifest_guard,
+    }
+    encoded = json.dumps(guard, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
 def inventory_signature(root: str | Path | None = None) -> str:
     root_path = _resolve_root(root)
     root_text = os.fspath(root_path)
     payload: list[tuple[str, int, int, int, str]] = []
-    for relative in _inventory_relative_paths(root_path):
+    for relative in _inventory_paths_fast(root_path):
         path = os.path.join(root_text, *relative.split("/"))
         try:
             stat = os.stat(path)

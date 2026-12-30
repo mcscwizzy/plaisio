@@ -88,7 +88,11 @@ Both app stacks mount the repository's `.bhf/` directory at
 | `.bhf/web-config.json` | Optional local web defaults. |
 
 The generated CKL database stays inside the image at `/app/.bhf/ckl.sqlite`.
-Do not change the mount to `/app/.bhf`; doing so hides that database.
+Do not change the mount to `/app/.bhf`; doing so hides that database. The
+optimized CKP5 CKL database is 65,003,520 bytes and is verified during the
+image build (`prepare-db` and `verify-db`) and again at runtime by the
+production acceptance checks. The image also carries the validated Tyndale seed
+at `/app/.bhf-seed/commentary.sqlite`.
 
 On every container start, the entrypoint applies current study-database
 migrations to `.bhf/study.sqlite` before Uvicorn starts. This includes the
@@ -168,6 +172,34 @@ Set `BHF_COMMENTARY_SEED_POLICY=missing` to preserve a database imported locally
 with `framework.commentary import-tyndale`; set it to `none` to disable image
 seeding. The standalone importer remains local-only and does not download or
 scrape a source archive.
+
+## Production acceptance and capacity
+
+Build and run a production-mode container using the same settings as the
+release workflow (`--security-opt no-new-privileges:true`, non-root `bhf` user,
+`BHF_ENVIRONMENT=production`), then verify it with:
+
+```bash
+.venv/bin/python scripts/verify_production_docker.py \
+  --base-url http://127.0.0.1:18080 \
+  --container plaisio-ckp5-production-acceptance \
+  --junitxml artifacts/production-docker/junit.xml
+.venv/bin/python tools/ckp5/docker_acceptance.py \
+  --base-url http://127.0.0.1:18080 \
+  --container plaisio-ckp5-production-acceptance \
+  --image plaisio-ckp5-acceptance:local
+```
+
+The fresh CKP5 production acceptance passed 14/14 security checks: startup to
+healthy `/api/health` was 6.473 s, warm Narrative Explorer Genesis 6 was
+46.270 ms median / 72.915 ms p95, warm Research Library was 3.979 ms median /
+5.713 ms p95, and pagination, offline endpoints, and the 8,832,836-byte
+offline lexicon pack returned normally. Runtime memory was 132.5 MiB RSS after
+the warm sequence with a 163,600 kB process high-water mark. The container
+seeded the 384,135,168-byte expanded lexicon into `/app/.bhf-data`; budget
+writable storage for that file (about 75% of the 500 MB Vercel `/tmp` budget
+when the offline pack is counted). See
+[CKP5 deployment and capacity measurements](ckl-performance-ckp5-report.md).
 
 ## Routine operations
 

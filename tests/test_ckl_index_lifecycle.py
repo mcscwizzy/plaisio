@@ -91,6 +91,81 @@ def test_prepare_database_builds_reuses_and_rebuilds_stale_index(tmp_path: Path)
         assert connection.execute("SELECT COUNT(*) FROM canonical_objects").fetchone()[0] == 2
 
 
+def test_prepare_database_rebuilds_legacy_physical_storage_layout(tmp_path: Path) -> None:
+    root = _root_with_objects(tmp_path)
+    output = tmp_path / "index" / "ckl.sqlite"
+    first = prepare_database(root, output)
+
+    with sqlite3.connect(output) as connection:
+        connection.executescript(
+            """
+            PRAGMA foreign_keys = OFF;
+            CREATE TABLE canonical_keywords_legacy (
+                term TEXT NOT NULL,
+                object_id TEXT NOT NULL,
+                field_name TEXT NOT NULL,
+                field_weight INTEGER NOT NULL,
+                PRIMARY KEY (term, object_id, field_name),
+                FOREIGN KEY (object_id)
+                    REFERENCES canonical_objects(id)
+                    ON DELETE CASCADE
+            );
+            INSERT INTO canonical_keywords_legacy
+                SELECT term, object_id, field_name, field_weight FROM canonical_keywords;
+            DROP TABLE canonical_keywords;
+            ALTER TABLE canonical_keywords_legacy RENAME TO canonical_keywords;
+            CREATE INDEX idx_keywords_term ON canonical_keywords(term);
+            CREATE INDEX idx_keywords_term_type ON canonical_keywords(term, field_name);
+            """
+        )
+
+    rebuilt = prepare_database(root, output)
+    assert rebuilt.reused is False
+    assert rebuilt.inventory_fingerprint == first.inventory_fingerprint
+    verify_database(output, root=root)
+    with sqlite3.connect(output) as connection:
+        keywords_sql = connection.execute(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'canonical_keywords'"
+        ).fetchone()[0]
+        assert "WITHOUT ROWID" in keywords_sql.upper()
+        indexes = {
+            row[0]
+            for row in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'idx_%'"
+            )
+        }
+        assert "idx_keywords_term" not in indexes
+        assert "idx_keywords_term_type" not in indexes
+        assert connection.execute("PRAGMA freelist_count").fetchone()[0] == 0
+
+
+def test_prepare_database_failed_rebuild_preserves_existing_database(tmp_path: Path) -> None:
+    root = _root_with_objects(tmp_path)
+    output = tmp_path / "index" / "ckl.sqlite"
+    first = prepare_database(root, output)
+    original_bytes = output.read_bytes()
+    write_library(
+        root,
+        [
+            make_object("john", "book", "John", ["Gospel of John"]),
+            make_object("genesis", "book", "Genesis", ["Book of Genesis"]),
+        ],
+    )
+
+    def failing_write_database(*_args, **_kwargs):
+        raise RuntimeError("simulated build failure")
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(database_builder, "_write_database", failing_write_database)
+        with pytest.raises(RuntimeError, match="simulated build failure"):
+            prepare_database(root, output)
+
+    assert output.read_bytes() == original_bytes
+    assert sorted(path.name for path in output.parent.iterdir()) == ["ckl.sqlite"]
+    report = verify_database(output, compare_fingerprint=False)
+    assert report["inventory_fingerprint"] == first.inventory_fingerprint
+
+
 def test_prepare_database_atomic_rebuild_and_concurrent_calls_are_safe(tmp_path: Path) -> None:
     root = _root_with_objects(tmp_path)
     output = tmp_path / "index" / "ckl.sqlite"

@@ -12,9 +12,95 @@ from ..connection import connect
 
 EnsureSchema = Callable[[Any], None]
 AttachSource = Callable[[dict[str, Any], str | Path], dict[str, Any]]
+AttachSources = Callable[[list[dict[str, Any]], str | Path], list[dict[str, Any]]]
 PeriodFilter = Callable[[list[str], str | None], bool]
 PeriodsFromValue = Callable[[Any, Any], list[str]]
 ReferenceLoader = Callable[[str | None, str | Path], list[dict[str, Any]]]
+_BATCH_SIZE = 400
+
+
+def _chunks(values: list[Any], size: int = _BATCH_SIZE):
+    for start in range(0, len(values), size):
+        yield values[start:start + size]
+
+
+def _attach_records(
+    records: list[dict[str, Any]],
+    path: str | Path,
+    attach_source: AttachSource,
+    attach_sources: AttachSources | None,
+) -> list[dict[str, Any]]:
+    if not records:
+        return records
+    if attach_sources is not None:
+        return attach_sources(records, path)
+    return [attach_source(record, path) for record in records]
+
+
+def _place_references_by_place(
+    connection: Any,
+    place_ids: list[str],
+) -> dict[str, list[dict[str, Any]]]:
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for chunk in _chunks(place_ids):
+        placeholders = ",".join("?" for _ in chunk)
+        rows = connection.execute(
+            f"""
+            SELECT * FROM place_references
+            WHERE place_id IN ({placeholders})
+            ORDER BY place_id, book, chapter, verse_start, verse_end
+            """,
+            chunk,
+        ).fetchall()
+        for row in rows:
+            grouped.setdefault(str(row["place_id"]), []).append(
+                place_reference_from_row(row)
+            )
+    return grouped
+
+
+def _route_references_by_route(
+    connection: Any,
+    route_ids: list[str],
+) -> dict[str, list[dict[str, Any]]]:
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for chunk in _chunks(route_ids):
+        placeholders = ",".join("?" for _ in chunk)
+        rows = connection.execute(
+            f"""
+            SELECT * FROM route_references
+            WHERE route_id IN ({placeholders})
+            ORDER BY route_id, book, chapter, verse_start, verse_end
+            """,
+            chunk,
+        ).fetchall()
+        for row in rows:
+            grouped.setdefault(str(row["route_id"]), []).append(
+                route_reference_from_row(row)
+            )
+    return grouped
+
+
+def _political_context_references_by_layer(
+    connection: Any,
+    layer_ids: list[str],
+) -> dict[str, list[dict[str, Any]]]:
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for chunk in _chunks(layer_ids):
+        placeholders = ",".join("?" for _ in chunk)
+        rows = connection.execute(
+            f"""
+            SELECT * FROM political_context_references
+            WHERE context_id IN ({placeholders})
+            ORDER BY context_id, book, chapter, verse_start, verse_end
+            """,
+            chunk,
+        ).fetchall()
+        for row in rows:
+            grouped.setdefault(str(row["context_id"]), []).append(
+                political_context_reference_from_row(row)
+            )
+    return grouped
 
 
 def list_biblical_places(
@@ -107,6 +193,8 @@ def list_map_routes(
     list_route_references: ReferenceLoader,
     period_filter_matches: PeriodFilter,
     periods_from_value: PeriodsFromValue,
+    include_sources: bool = True,
+    attach_sources: AttachSources | None = None,
 ) -> list[dict[str, Any]]:
     with connect(path) as connection:
         ensure_schema(connection)
@@ -117,15 +205,18 @@ def list_map_routes(
             ORDER BY confidence_rank DESC, name
             """
         ).fetchall()
-    routes = [
-        attach_source(
-            map_route_from_row(row, periods_from_value=periods_from_value),
-            path,
+        route_ids = [str(row["id"]) for row in rows]
+        references_by_route = (
+            _route_references_by_route(connection, route_ids) if route_ids else {}
         )
+    routes = [
+        map_route_from_row(row, periods_from_value=periods_from_value)
         for row in rows
     ]
+    if include_sources:
+        routes = _attach_records(routes, path, attach_source, attach_sources)
     for route in routes:
-        route["scripture_links"] = list_route_references(route["id"], path)
+        route["scripture_links"] = references_by_route.get(str(route["id"]), [])
         route["reference_count"] = len(route["scripture_links"])
     return [route for route in routes if period_filter_matches(route["periods"], period)]
 
@@ -152,6 +243,82 @@ def list_route_references(
                 (route_id,),
             ).fetchall()
     return [route_reference_from_row(row) for row in rows]
+
+
+def list_place_references_for_passage(
+    book: str,
+    chapter: int,
+    verse_start: int,
+    verse_end: int,
+    path: str | Path = DEFAULT_DB_PATH,
+    *,
+    ensure_schema: EnsureSchema,
+) -> list[dict[str, Any]]:
+    """Return indexed place references overlapping one Scripture range."""
+
+    with connect(path) as connection:
+        ensure_schema(connection)
+        rows = connection.execute(
+            """
+            SELECT * FROM place_references
+            WHERE book = ? AND chapter = ? AND verse_start <= ? AND verse_end >= ?
+            ORDER BY book, chapter, verse_start, verse_end
+            """,
+            (str(book).strip(), int(chapter), int(verse_end), int(verse_start)),
+        ).fetchall()
+    return [place_reference_from_row(row) for row in rows]
+
+
+def list_place_references_for_ids(
+    place_ids: list[str] | tuple[str, ...] | set[str],
+    path: str | Path = DEFAULT_DB_PATH,
+    *,
+    ensure_schema: EnsureSchema,
+) -> dict[str, list[dict[str, Any]]]:
+    ids = sorted({str(place_id) for place_id in place_ids if str(place_id)})
+    if not ids:
+        return {}
+    with connect(path) as connection:
+        ensure_schema(connection)
+        return _place_references_by_place(connection, ids)
+
+
+def list_route_references_for_passage(
+    book: str,
+    chapter: int,
+    verse_start: int,
+    verse_end: int,
+    path: str | Path = DEFAULT_DB_PATH,
+    *,
+    ensure_schema: EnsureSchema,
+) -> list[dict[str, Any]]:
+    """Return indexed route references overlapping one Scripture range."""
+
+    with connect(path) as connection:
+        ensure_schema(connection)
+        rows = connection.execute(
+            """
+            SELECT * FROM route_references
+            WHERE book = ? AND chapter = ? AND verse_start <= ? AND verse_end >= ?
+            ORDER BY book, chapter, verse_start, verse_end
+            """,
+            (str(book).strip(), int(chapter), int(verse_end), int(verse_start)),
+        ).fetchall()
+    return [route_reference_from_row(row) for row in rows]
+
+
+def list_route_references_for_ids(
+    route_ids: list[str] | tuple[str, ...] | set[str],
+    path: str | Path = DEFAULT_DB_PATH,
+    *,
+    ensure_schema: EnsureSchema,
+) -> dict[str, list[dict[str, Any]]]:
+    ids = sorted({str(route_id) for route_id in route_ids if str(route_id)})
+    if not ids:
+        return {}
+    with connect(path) as connection:
+        ensure_schema(connection)
+        return _route_references_by_route(connection, ids)
 
 
 def list_passage_map_summaries(
@@ -456,6 +623,8 @@ def list_political_context_layers(
     list_political_context_references: ReferenceLoader,
     period_filter_matches: PeriodFilter,
     periods_from_value: PeriodsFromValue,
+    include_sources: bool = True,
+    attach_sources: AttachSources | None = None,
 ) -> list[dict[str, Any]]:
     with connect(path) as connection:
         ensure_schema(connection)
@@ -466,15 +635,20 @@ def list_political_context_layers(
             ORDER BY confidence_rank DESC, sort_order, name
             """
         ).fetchall()
-    layers = [
-        attach_source(
-            political_context_layer_from_row(row, periods_from_value=periods_from_value),
-            path,
+        layer_ids = [str(row["id"]) for row in rows]
+        references_by_layer = (
+            _political_context_references_by_layer(connection, layer_ids)
+            if layer_ids
+            else {}
         )
+    layers = [
+        political_context_layer_from_row(row, periods_from_value=periods_from_value)
         for row in rows
     ]
+    if include_sources:
+        layers = _attach_records(layers, path, attach_source, attach_sources)
     for layer in layers:
-        layer["scripture_links"] = list_political_context_references(layer["id"], path)
+        layer["scripture_links"] = references_by_layer.get(str(layer["id"]), [])
         layer["reference_count"] = len(layer["scripture_links"])
     return [layer for layer in layers if period_filter_matches(layer["periods"], period)]
 

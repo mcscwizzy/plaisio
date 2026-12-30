@@ -39,7 +39,11 @@ runtime; the application does not edit them.
   navigation, translation comparison, and device-local translation import.
 - **CKL:** version-controlled JSON records, object sources and evidence,
   schema, manifest, source locks, and reviewed curation registries. SQLite is a
-  generated serving database.
+  generated serving database. CKP5 compacted the serving index to 65,003,520
+  bytes (from 127,057,920) with a `WITHOUT ROWID` keyword table, removed
+  redundant indexes, final `VACUUM`, and indexed Scripture overlap queries;
+  every logical table and the inventory fingerprint are unchanged. See the
+  [CKP5 report](ckl-performance-ckp5-report.md).
 - **Maps and archaeology:** reviewed records, rights-aware media metadata,
   routes, places, timelines, historical layers, and passage cross-links.
 - **Lexicon:** packaged compressed lexical database and deterministic word
@@ -96,16 +100,23 @@ build hook creates it. `.bhf-data` is local writable state and is excluded from
 deployment bundles and Docker contexts.
 
 The Lexicon runtime materializes the compressed `lexicon.sqlite.gz` into
-writable storage (`/tmp/bhf-data` on Vercel). The expanded LX6 database is
-381,272,064 bytes, leaving over 100 MB of headroom under the documented 500 MB
-`/tmp` budget when the optional pack is counted conservatively. The offline
-lexicon pack is a static client asset; pack generation is a build/CLI step and
-no extra expanded database copy is created in the Vercel runtime. The
-deployment source bundle is about 132 MiB with the 8.42 MiB pack included,
-well below the 500 MB function bundle limit documented for LX2. Stale runtime
-databases are removed before extracting a replacement, orphan temp files are
-cleaned, and concurrent initialization is serialized. See the
-[LX6 deployment measurements](lexicon-v1-lx6-report.md).
+writable storage (`/tmp/bhf-data` on Vercel). The expanded database measured in
+the fresh CKP5 production image is 384,135,168 bytes; with the 8,832,836-byte
+offline pack counted conservatively, `/tmp` use is 392,968,004 bytes (74.95% of
+the documented 500 MB budget, leaving about 125 MiB). The offline lexicon pack
+is a static client asset; pack generation is a build/CLI step and no extra
+expanded database copy is created in the Vercel runtime. The deployment source
+bundle is about 132.9 MiB with the 8.42 MiB pack included. CKP5's local staged
+audit adds the generated 62.0 MiB CKL SQLite index and 21.5 MiB Tyndale
+database, for about 216.4 MiB excluding Python runtime/dependencies. This is
+below the documented 500 MB function bundle limit, with a conservative planning
+ceiling near 2,700 canonical objects and a hard 500 MiB ceiling near 3,830
+objects if source and Tyndale stay fixed; confirm bundled size and the
+effective hosted limit (historical previews observed a 225 MB cap) from
+Vercel build logs before crossing that range. Stale runtime databases are
+removed before extracting a replacement, orphan temp files are cleaned, and
+concurrent initialization is serialized. See the [CKP5 report](ckl-performance-ckp5-report.md)
+and [LX6 deployment measurements](lexicon-v1-lx6-report.md).
 
 See [local development](local-development.md), [Docker](docker.md), and
 [Narrative Explorer](narrative-explorer/README.md) for operational details.

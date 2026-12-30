@@ -6,6 +6,7 @@ from functools import lru_cache
 
 from framework.canonical_library.scripture import (
     build_book_alias_lookup,
+    format_scripture_reference,
     parse_scripture_references,
     scripture_reference_overlaps,
 )
@@ -25,14 +26,35 @@ def standard_reference_spans(reference: str) -> tuple:
     return _parse_standard_references(str(reference or ""))
 
 
-def references_overlap(left: str, right: str) -> bool:
-    left_spans = _parse_standard_references(str(left or ""))
-    right_spans = _parse_standard_references(str(right or ""))
+@lru_cache(maxsize=32768)
+def _normalized_standard_anchors(value: str) -> tuple[str, ...]:
+    """Return cached canonical anchor labels for one reference string."""
+
+    return tuple(
+        dict.fromkeys(
+            format_scripture_reference(span)
+            for span in _parse_standard_references(str(value or ""))
+        )
+    )
+
+
+def normalized_scripture_anchors(value: str) -> tuple[str, ...]:
+    return _normalized_standard_anchors(str(value or ""))
+
+
+@lru_cache(maxsize=32768)
+def _references_overlap_normalized(left: str, right: str) -> bool:
+    left_spans = _parse_standard_references(left)
+    right_spans = _parse_standard_references(right)
     return any(
         scripture_reference_overlaps(left_span, right_span)
         for left_span in left_spans
         for right_span in right_spans
     )
+
+
+def references_overlap(left: str, right: str) -> bool:
+    return _references_overlap_normalized(str(left or ""), str(right or ""))
 
 
 def reference_distance(target: str, anchor: str) -> int | None:
@@ -56,8 +78,9 @@ def reference_distance(target: str, anchor: str) -> int | None:
     return min(distances) if distances else None
 
 
-def anchor_specificity(reference: str) -> str:
-    spans = _parse_standard_references(str(reference or ""))
+@lru_cache(maxsize=32768)
+def _anchor_specificity_normalized(reference: str) -> str:
+    spans = _parse_standard_references(reference)
     if not spans:
         return "unknown"
     if any(span.start_verse is not None for span in spans):
@@ -65,3 +88,7 @@ def anchor_specificity(reference: str) -> str:
     if any(span.start_chapter is not None for span in spans):
         return "chapter"
     return "book"
+
+
+def anchor_specificity(reference: str) -> str:
+    return _anchor_specificity_normalized(str(reference or ""))

@@ -141,7 +141,10 @@ def resolve_archaeology_evidence(
     # authoritative item list below.
     sites = list_archaeology_sites(path=path, include_details=False)
     sites_by_id = {site["id"]: site for site in sites}
-    items = list_archaeology_items(path=path)
+    items = list_archaeology_items(
+        path=path,
+        scripture_reference=(canonical_book, chapter_number, start, end),
+    )
     ranked: dict[str, tuple[int, str]] = {}
     links_by_item: dict[str, list[dict[str, Any]]] = {}
     for item in items:

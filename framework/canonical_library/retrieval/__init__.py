@@ -29,7 +29,15 @@ from .legacy import (
     score_text_match,
     sort_retrieval_results,
 )
-from .indexer import CKLIndex, IndexedCKLEntry, clear_index_cache, inventory_signature, load_index, refresh_index
+from .indexer import (
+    CKLIndex,
+    IndexedCKLEntry,
+    clear_index_cache,
+    inventory_signature,
+    inventory_tree_signature,
+    load_index,
+    refresh_index,
+)
 from .models import CKLIndexStats, CKLSearchResponse, CKLSearchResult, QueryAnalysis, ScoreSignal
 from .ranker import (
     ALIAS_MATCH_WEIGHT,
@@ -97,6 +105,7 @@ __all__ = [
     "refresh_index",
     "clear_index_cache",
     "inventory_signature",
+    "inventory_tree_signature",
     "search",
     "TITLE_MATCH_WEIGHT",
     "ALIAS_MATCH_WEIGHT",

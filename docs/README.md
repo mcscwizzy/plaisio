@@ -61,6 +61,11 @@ PLAISIO, BHF, and CKL.
   [examples and sample configurations](../examples/README.md),
   [compile the lexicon](compile-lexicon.md), and
   [local BHF Agent evals](evals.md).
+- CKL performance reports: [CKP1 baseline](ckl-performance-ckp1-report.md),
+  [CKP2 study-database access](ckl-performance-ckp2-report.md),
+  [CKP3 projection and provider](ckl-performance-ckp3-report.md),
+  [CKP4 Research Library index](ckl-performance-ckp4-report.md), and
+  [CKP5 storage, Scripture scalability, and deployment acceptance](ckl-performance-ckp5-report.md).
 - [Issue templates](../.github/ISSUE_TEMPLATE/) and
   [pull request template](../.github/PULL_REQUEST_TEMPLATE.md).
 

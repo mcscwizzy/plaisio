@@ -7,7 +7,8 @@ archaeology callers. It performs no I/O and never writes source records.
 from __future__ import annotations
 
 from copy import deepcopy
-from dataclasses import asdict, dataclass, field, replace
+from dataclasses import dataclass, field, replace
+from functools import lru_cache
 import hashlib
 import json
 import math
@@ -21,12 +22,11 @@ from framework.canonical_library.scripture import (
 )
 
 from .eligibility import (
-    _BOOK_ALIASES,
     is_canonical_object_passage_eligible,
     passage_matching_scripture_anchors,
 )
 from .models import mapping
-from .references import references_overlap
+from .references import _BOOK_ALIASES, references_overlap, standard_reference_spans
 from .relevance import SEMANTICALLY_MISANCHORED, classify_semantic_relationship
 from .narrative_explorer_curations import curate_connection, validate_curation
 from .narrative_explorer_passages import build_related_passages, validate_related_passages
@@ -172,7 +172,14 @@ class PassageProjection:
     scope: Literal["chapter", "verse", "verse_range"]
 
     def to_dict(self) -> dict[str, Any]:
-        return _jsonable(asdict(self))
+        return {
+            "reference": self.reference,
+            "book": self.book,
+            "chapter": self.chapter,
+            "verse_start": self.verse_start,
+            "verse_end": self.verse_end,
+            "scope": self.scope,
+        }
 
 
 @dataclass(frozen=True)
@@ -188,7 +195,17 @@ class DomainCoverage:
     description: str = ""
 
     def to_dict(self) -> dict[str, Any]:
-        return _jsonable(asdict(self))
+        return _jsonable({
+            "domain": self.domain,
+            "source_domain": self.source_domain,
+            "state": self.state,
+            "query_status": self.query_status,
+            "query_returned_count": self.query_returned_count,
+            "projected_item_count": self.projected_item_count,
+            "reason_code": self.reason_code,
+            "missing_subdomains": self.missing_subdomains,
+            "description": self.description,
+        })
 
 
 @dataclass(frozen=True)
@@ -200,7 +217,13 @@ class ProjectionSection:
     description: str
 
     def to_dict(self) -> dict[str, Any]:
-        return _jsonable(asdict(self))
+        return _jsonable({
+            "id": self.id,
+            "state": self.state,
+            "item_ids": self.item_ids,
+            "source_domains": self.source_domains,
+            "description": self.description,
+        })
 
 
 @dataclass(frozen=True)
@@ -212,9 +235,14 @@ class NavigationDestination:
     selection_required: bool = False
 
     def to_dict(self) -> dict[str, Any]:
-        result = asdict(self)
-        if not self.selection_required:
-            result.pop("selection_required", None)
+        result: dict[str, Any] = {
+            "id": self.id,
+            "kind": self.kind,
+            "target_id": self.target_id,
+            "href": self.href,
+        }
+        if self.selection_required:
+            result["selection_required"] = self.selection_required
         return _jsonable(result)
 
 
@@ -286,10 +314,53 @@ class ProjectedItem:
     navigation: NavigationDestination | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        result = asdict(self)
-        result["sources"] = [source.to_dict() for source in self.sources]
-        if self.navigation is not None:
-            result["navigation"] = self.navigation.to_dict()
+        result: dict[str, Any] = {
+            "id": self.id,
+            "domain": self.domain,
+            "record_kind": self.record_kind,
+            "object_id": self.object_id,
+            "parent_object_id": self.parent_object_id,
+            "local_id": self.local_id,
+            "claim_id": self.claim_id,
+            "evidence_id": self.evidence_id,
+            "object_type": self.object_type,
+            "title": self.title,
+            "claim_text": self.claim_text,
+            "description": self.description,
+            "evidence_category": self.evidence_category,
+            "claim_type": self.claim_type,
+            "assertion_type": self.assertion_type,
+            "source_ids": self.source_ids,
+            "sources": [source.to_dict() for source in self.sources],
+            "passage_anchors": self.passage_anchors,
+            "applicable_passage_anchors": self.applicable_passage_anchors,
+            "related_passages": self.related_passages,
+            "original_relationship_types": self.original_relationship_types,
+            "confidence": self.confidence,
+            "certainty": self.certainty,
+            "dispute_status": self.dispute_status,
+            "interpretation_state": self.interpretation_state,
+            "review_status": self.review_status,
+            "content_status": self.content_status,
+            "human_review_required": self.human_review_required,
+            "temporal_relation": self.temporal_relation,
+            "temporal_relations": self.temporal_relations,
+            "temporal_scope": self.temporal_scope,
+            "rationale": self.rationale,
+            "source_metadata": self.source_metadata,
+            "cosmic_geography_role": self.cosmic_geography_role,
+            "geography_kind": self.geography_kind,
+            "physical_identification_status": self.physical_identification_status,
+            "place_identification_confidence": self.place_identification_confidence,
+            "stored_coordinates": self.stored_coordinates,
+            "coordinates_displayable": self.coordinates_displayable,
+            "coordinate_display_reason": self.coordinate_display_reason,
+            "stored_geometry": self.stored_geometry,
+            "geometry_displayable": self.geometry_displayable,
+            "geometry_display_reason": self.geometry_display_reason,
+            "section_ids": self.section_ids,
+            "navigation": self.navigation.to_dict() if self.navigation is not None else None,
+        }
         return _jsonable(result)
 
 
@@ -309,9 +380,19 @@ class ProjectionConnection:
     _authored_notes: Any = field(default=None, repr=False, compare=False)
 
     def to_dict(self) -> dict[str, Any]:
-        result = asdict(self)
-        result.pop("_authored_notes", None)
-        return _jsonable(result)
+        return _jsonable({
+            "id": self.id,
+            "source_id": self.source_id,
+            "target_id": self.target_id,
+            "connection_type": self.connection_type,
+            "original_relationship_type": self.original_relationship_type,
+            "relationship_mode": self.relationship_mode,
+            "direction": self.direction,
+            "reverse_edge_id": self.reverse_edge_id,
+            "temporal_layer": self.temporal_layer,
+            "basis": self.basis,
+            "curation": self.curation,
+        })
 
 
 @dataclass(frozen=True)
@@ -373,7 +454,12 @@ def project_narrative_explorer(
         lookups["naked_bible"] = _require_lookup(naked_bible_lookup, "naked_bible")
         active_domains = (*_DOMAIN_ORDER, "naked_bible")
 
-    canonical_items, raw_connections = _project_ckl_lookup(passage, lookups["ckl"])
+    source_objects: dict[str, Any] = {}
+    canonical_items, raw_connections = _project_ckl_lookup(
+        passage,
+        lookups["ckl"],
+        source_objects=source_objects,
+    )
     map_items, map_connections = _project_external_lookup(passage, lookups["maps"])
     archaeology_items, archaeology_connections = _project_external_lookup(
         passage,
@@ -438,12 +524,6 @@ def project_narrative_explorer(
             raw_connections + map_connections + archaeology_connections + naked_bible_connections
         )
     )
-    source_objects: dict[str, Any] = {}
-    for candidate in lookups["ckl"].records:
-        raw_object = getattr(candidate, "object", candidate)
-        parent_id = _text(mapping(raw_object).get("id"))
-        if parent_id:
-            source_objects[parent_id] = raw_object
     bridge_source_resolver = source_resolver or source_objects.get
     related_passages = build_related_passages(
         passage.reference,
@@ -729,6 +809,8 @@ _LATER_RECEPTION_LABELS = frozenset(
 def _project_ckl_lookup(
     passage: PassageProjection,
     lookup: DomainLookup,
+    *,
+    source_objects: dict[str, Any] | None = None,
 ) -> tuple[list[ProjectedItem], list[ProjectionConnection]]:
     items_by_id: dict[str, ProjectedItem] = {}
     connections_by_id: dict[str, ProjectionConnection] = {}
@@ -737,13 +819,17 @@ def _project_ckl_lookup(
     eligible_claim_ids: dict[str, set[str]] = {}
     eligible_evidence_ids: dict[str, set[str]] = {}
     evidence_ids_by_parent: dict[str, set[str]] = {}
+    parents_by_index: list[Mapping[str, Any]] = []
 
     for candidate in lookup.records:
         raw_object = getattr(candidate, "object", candidate)
         parent = mapping(raw_object)
+        parents_by_index.append(parent)
         parent_id = _text(parent.get("id"))
         if not parent_id:
             continue
+        if source_objects is not None:
+            source_objects[parent_id] = raw_object
         parent_type = _text(parent.get("type"))
         parent_anchors = _anchor_entries(parent.get("scripture_references"))
         eligible_parent_anchors = _eligible_anchor_entries(
@@ -886,8 +972,7 @@ def _project_ckl_lookup(
 
     # Bind claim -> evidence only when both child records independently pass
     # passage eligibility. A typed claim_ids edge is an explicit source path.
-    for candidate in lookup.records:
-        parent = mapping(getattr(candidate, "object", candidate))
+    for candidate, parent in zip(lookup.records, parents_by_index):
         parent_id = _text(parent.get("id"))
         if not parent_id:
             continue
@@ -1172,7 +1257,7 @@ def _external_anchor_entries(record: Mapping[str, Any], domain: Domain) -> list[
             raw_reference = _external_reference_text(data) if data else _text(raw)
             if not raw_reference:
                 continue
-            parsed = parse_scripture_references(raw_reference, book_alias_lookup=_BOOK_ALIASES)
+            parsed = standard_reference_spans(raw_reference)
             if not parsed:
                 continue
             for span in parsed:
@@ -1685,7 +1770,7 @@ def _eligible_anchor_entries(
     if not anchors:
         return []
     probe = dict(parent)
-    probe["scripture_references"] = [deepcopy(dict(anchor)) for anchor in anchors]
+    probe["scripture_references"] = list(anchors)
     # Naked Bible records arrive already filtered by public_passage_observations,
     # which requires an authored Scripture relationship overlapping the request.
     # Their book-level broad-context relationships stay eligible with their
@@ -1693,10 +1778,18 @@ def _eligible_anchor_entries(
     if source_kind != "naked_bible_record" and not is_canonical_object_passage_eligible(passage_ref, probe):
         return []
     matching = passage_matching_scripture_anchors(passage_ref, probe)
+    if not matching:
+        return []
+    parent_id = _text(parent.get("id"))
+    parent_type = _text(parent.get("type"))
+    parent_title = _text(parent.get("title"))
+    matching_overlaps_request = any(
+        references_overlap(passage_ref, value) for value in matching
+    )
     eligible: list[Mapping[str, Any]] = []
     for anchor in anchors:
         reference = _text(anchor.get("reference"))
-        if not reference or not any(references_overlap(passage_ref, value) for value in matching):
+        if not reference or not matching_overlaps_request:
             continue
         if not references_overlap(passage_ref, reference):
             continue
@@ -1704,9 +1797,9 @@ def _eligible_anchor_entries(
             passage_ref,
             anchors=[reference],
             metadata={
-                "parent_object_id": _text(parent.get("id")),
-                "parent_type": _text(parent.get("type")),
-                "parent_title": _text(parent.get("title")),
+                "parent_object_id": parent_id,
+                "parent_type": parent_type,
+                "parent_title": parent_title,
                 "source_kind": source_kind,
                 "passage_relationship": _text(anchor.get("relationship")) or "contextual",
             },
@@ -2439,6 +2532,8 @@ def _jsonable(value: Any) -> Any:
         return [_jsonable(item) for item in value]
     if isinstance(value, set):
         return [_jsonable(item) for item in sorted(value, key=lambda item: str(item))]
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
     return deepcopy(value)
 
 
@@ -2455,9 +2550,12 @@ def _safe_projection_value(value: Any) -> Any:
         return [_safe_projection_value(item) for item in value]
     if isinstance(value, set):
         return [_safe_projection_value(item) for item in sorted(value, key=lambda item: str(item))]
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
     return deepcopy(value)
 
 
+@lru_cache(maxsize=4096)
 def _is_personal_data_key(key: Any) -> bool:
     normalized = "".join(character for character in str(key).casefold() if character.isalnum())
     if "private" in normalized or "highlight" in normalized:

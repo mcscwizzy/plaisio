@@ -5,11 +5,13 @@ from __future__ import annotations
 import logging
 import sys
 from collections.abc import Callable, Mapping
+from functools import wraps
 from pathlib import Path
 from typing import Any
 
 from bhf_agent.archaeology_service import ArchaeologyService
 from bhf_agent.bible import BibleError, resolve_chapter, resolve_passage
+from bhf_agent.db.connection import study_connection_scope
 from bhf_agent.presentation.narrative_explorer import (
     DomainLookup,
     project_narrative_explorer,
@@ -38,6 +40,15 @@ from .research_subjects import naked_bible_subjects, narrative_section_ids
 LOGGER = logging.getLogger(__name__)
 ARCHAEOLOGY_RESULT_LIMIT = 25
 _DEFAULT_PROVIDER = object()
+
+
+def _request_scope(method):
+    @wraps(method)
+    def wrapper(*args, **kwargs):
+        with study_connection_scope():
+            return method(*args, **kwargs)
+
+    return wrapper
 
 
 class InvalidNarrativePassage(ValueError):
@@ -128,6 +139,7 @@ class NarrativeExplorerService:
             return JsonCanonicalRepository(root=json_root).library
         raise RuntimeError("canonical repository is stale")
 
+    @_request_scope
     def build(
         self,
         book: str,
@@ -321,6 +333,7 @@ class NarrativeExplorerService:
                 reason_code=f"{domain}_lookup_failed",
             )
 
+    @_request_scope
     def _lookup_maps(
         self,
         *,
@@ -398,6 +411,7 @@ class NarrativeExplorerService:
             )
         return DomainLookup(domain="maps", records=records, query_status="complete")
 
+    @_request_scope
     def _lookup_archaeology(
         self,
         *,
