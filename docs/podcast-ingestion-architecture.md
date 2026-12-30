@@ -1,7 +1,7 @@
 # PLAISIO podcast research ingestion architecture
 
-Status: PRI1 architecture design with PRI2, PRI3, PRI4, and PRI5 implementation
-notes. Later phases remain target design. No podcast transcripts, audio,
+Status: PRI1 architecture design with PRI2, PRI3, PRI4, PRI5, and PRI6
+implementation notes. Later phases remain target design. No podcast transcripts, audio,
 observations, or source records were acquired from real sources for these
 phases. The delivery
 roadmap has ten phases (PRI1-PRI10) and includes the PLAISIO Research Console as
@@ -28,6 +28,14 @@ PRI5 implements Stages 5-9 validation and extraction contracts in
 history stay under the ignored local state root and never grant human review
 or publication eligibility. See the
 [PRI5 report](podcast-ingestion-pri5-report.md).
+PRI6 implements editorial review, rights, eligibility, and publication artifact
+services in `framework/research/podcasts/review_store.py`, `review.py`,
+`rights.py`, `eligibility.py`, `publication.py`, `workspace.py`, and
+`backend.py`, reusing the ignored local state root with a separate append-only
+`review.sqlite` store. `ResearchBackend` is the reusable service facade for the
+future Research Console; CLI commands in `tools/podcast_research.py` are a
+presentation layer only. See the
+[PRI6 report](podcast-ingestion-pri6-report.md).
 
 ## Purpose and constraints
 

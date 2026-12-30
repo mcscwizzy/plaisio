@@ -502,6 +502,72 @@ class ResearchExtractionPipeline:
         episode_report["validation_report_sha256"] = written["sha256"]
         return episode_report
 
+    def accepted_observation_records(
+        self,
+        *,
+        job_id: str | None = None,
+        source_id: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """Return accepted observations with read-only job/episode context.
+
+        PRI6 review, rights, eligibility, and publication services reuse this
+        index. The accepted checkpoint payloads are never modified.
+        """
+
+        rows = self.queue.accepted_checkpoints(job_id=job_id, source_id=source_id)
+        contexts: dict[str, dict[str, Any] | None] = {}
+        records: list[dict[str, Any]] = []
+        for checkpoint in rows:
+            checkpoint_job_id = str(checkpoint.get("job_id") or "")
+            if checkpoint_job_id not in contexts:
+                try:
+                    contexts[checkpoint_job_id] = self._load_job_context(checkpoint_job_id)
+                except ValueError:
+                    contexts[checkpoint_job_id] = None
+            context = contexts.get(checkpoint_job_id)
+            payload, _integrity = self._checkpoint_payload(checkpoint)
+            if payload is None:
+                continue
+            episode_id = str(checkpoint.get("episode_id") or payload.get("episode_id") or "")
+            episode_context = (context or {}).get("episodes", {}).get(episode_id) if context else None
+            source = dict((context or {}).get("source") or {})
+            registry = (context or {}).get("registry")
+            observations = payload.get("observations") if isinstance(payload.get("observations"), list) else []
+            for observation in observations:
+                if not isinstance(observation, Mapping):
+                    continue
+                record_source_id = str(
+                    checkpoint.get("source_id")
+                    or observation.get("source_id")
+                    or source.get("source_id")
+                    or ""
+                )
+                records.append({
+                    "observation": dict(observation),
+                    "job_id": checkpoint_job_id,
+                    "source_id": record_source_id,
+                    "episode_id": episode_id,
+                    "checkpoint_id": checkpoint.get("checkpoint_id"),
+                    "checkpoint_revision": checkpoint.get("revision"),
+                    "proposal_sha256": checkpoint.get("proposal_sha256"),
+                    "checkpoint_payload_relpath": checkpoint.get("payload_relpath"),
+                    "source": source,
+                    "episode": episode_context.get("episode") if episode_context else None,
+                    "document": episode_context.get("document") if episode_context else None,
+                    "registry": registry,
+                    "job": (context or {}).get("job"),
+                })
+        records.sort(
+            key=lambda item: (
+                str(item.get("source_id")),
+                str(item.get("episode_id")),
+                str(item["observation"].get("observation_id")),
+                int(item.get("checkpoint_revision") or 0),
+                str(item.get("job_id")),
+            )
+        )
+        return records
+
     def accepted_observations(self, *, job_id: str | None = None) -> list[dict[str, Any]]:
         rows = self.queue.accepted_checkpoints(job_id=job_id)
         observations: list[dict[str, Any]] = []

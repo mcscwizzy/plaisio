@@ -78,6 +78,28 @@ from .grounding import (
 from .duplicates import detect_duplicates
 from .extraction_pipeline import ResearchExtractionPipeline
 from .synthetic_extraction import build_pri5_synthetic_proposal
+from .review_store import REVIEW_STORE_SCHEMA_VERSION, ReviewStore
+from .review import (
+    REVIEW_ENGINE_VERSION,
+    EditorialReviewService,
+    ReviewError,
+    diff_observation_content,
+    observation_content_sha256,
+    observation_provenance_sha256,
+)
+from .rights import RIGHTS_ENGINE_VERSION, RightsError, RightsService
+from .eligibility import (
+    ELIGIBILITY_ENGINE_VERSION,
+    EligibilityError,
+    EligibilityService,
+    evaluate_observation_eligibility,
+)
+from .publication import (
+    PUBLICATION_BUILDER_VERSION,
+    PublicationError,
+    PublicationService,
+)
+from .backend import BACKEND_VERSION, ResearchBackend
 
 __all__ = [
     "BASE_TEMPLATE_ID",
@@ -152,4 +174,24 @@ __all__ = [
     "validate_extraction_chunk_plan",
     "validate_proposal_chunk_coverage",
     "verify_observation_grounding",
+    "BACKEND_VERSION",
+    "ELIGIBILITY_ENGINE_VERSION",
+    "EditorialReviewService",
+    "EligibilityError",
+    "EligibilityService",
+    "PUBLICATION_BUILDER_VERSION",
+    "PublicationError",
+    "PublicationService",
+    "REVIEW_ENGINE_VERSION",
+    "REVIEW_STORE_SCHEMA_VERSION",
+    "RIGHTS_ENGINE_VERSION",
+    "ResearchBackend",
+    "ReviewError",
+    "ReviewStore",
+    "RightsError",
+    "RightsService",
+    "diff_observation_content",
+    "evaluate_observation_eligibility",
+    "observation_content_sha256",
+    "observation_provenance_sha256",
 ]

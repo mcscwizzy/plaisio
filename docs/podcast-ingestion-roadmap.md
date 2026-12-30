@@ -1,7 +1,7 @@
 # PLAISIO podcast research ingestion roadmap
 
-Status: PRI1 roadmap with implementation status for PRI2, PRI3, PRI4, and PRI5.
-PRI6-PRI10 remain unstarted.
+Status: PRI1 roadmap with implementation status for PRI2, PRI3, PRI4, PRI5,
+and PRI6. PRI7-PRI10 remain unstarted.
 
 The roadmap has ten phases (PRI1-PRI10). A phase cannot be skipped. Worker
 orchestration (PRI4) comes before research extraction (PRI5). The private,
@@ -315,6 +315,10 @@ Acceptance criteria:
     publication eligible. No public artifact changes. `git diff --check` passes.
 
 ## PRI6 - Editorial review, rights verification, and publication artifact backend
+
+Status: implemented for review on the existing draft PR to `preview` with
+synthetic fixtures only; see the
+[PRI6 report](podcast-ingestion-pri6-report.md). The PR remains draft.
 
 Entry condition: PRI5 extraction, grounding, and duplicate results accepted.
 Rights decision model is implemented and source publication policy is documented.

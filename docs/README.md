@@ -96,8 +96,9 @@ PLAISIO, BHF, and CKL.
   [PRI1 report](podcast-ingestion-pri1-report.md),
   [PRI2 report](podcast-ingestion-pri2-report.md),
   [PRI3 report](podcast-ingestion-pri3-report.md),
-  [PRI4 report](podcast-ingestion-pri4-report.md), and
-  [PRI5 report](podcast-ingestion-pri5-report.md). PRI2 implements the universal
+  [PRI4 report](podcast-ingestion-pri4-report.md),
+  [PRI5 report](podcast-ingestion-pri5-report.md), and
+  [PRI6 report](podcast-ingestion-pri6-report.md). PRI2 implements the universal
   source registry, versioned schemas, deterministic validators, and read-only
   Naked Bible compatibility adapter. PRI3 implements resumable discovery,
   metadata verification, authorized source acquisition, and deterministic
@@ -107,9 +108,12 @@ PLAISIO, BHF, and CKL.
   PRI5 implements model-independent extraction contracts, Scripture mapping,
   classification, source grounding, duplicate detection, resumable chunk
   coverage, and deterministic validation reports with synthetic fixtures only.
-  No real transcripts are acquired, no real research is ingested, and no public
-  artifacts changed. It also includes the private, local-only PLAISIO Research
-  Console design for later phases.
+  PRI6 implements human-only editorial review, independent rights decisions, a
+  fail-closed publication eligibility gate, and deterministic publication
+  artifact generation with verification and rollback using synthetic fixtures
+  only. No real transcripts are acquired, no real research is ingested, and no
+  public artifacts changed. It also includes the private, local-only PLAISIO
+  Research Console design for later phases.
 - [Phase 6F research discovery and readability report](archive/implementation-reports/navigation/phase6f-research-discovery-refinement.md)
   — passage-aware Explore research, simpler disclosures, mobile/PWA readability,
   and acceptance evidence.

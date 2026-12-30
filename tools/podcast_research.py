@@ -55,6 +55,11 @@ from framework.research.podcasts.queue import QueueError
 from framework.research.podcasts.schema_versions import SCHEMA_VERSIONS
 from framework.research.podcasts.security import SecurityError
 from framework.research.podcasts.storage import StateStore, resolve_state_root
+from framework.research.podcasts.backend import ResearchBackend
+from framework.research.podcasts.review import ReviewError
+from framework.research.podcasts.rights import RightsError
+from framework.research.podcasts.eligibility import EligibilityError
+from framework.research.podcasts.publication import PublicationError
 
 from datetime import datetime, timezone
 
@@ -289,6 +294,16 @@ def _cmd_fixtures_validate(args: argparse.Namespace) -> int:
     pri5_template_errors = validate_template_content(PRI5_TEMPLATE_PATH.read_text(encoding="utf-8"))
     errors.extend({"check": "prompt_template_pri5", **error} for error in pri5_template_errors)
     checks.append({"check": "prompt_template_pri5", "valid": not pri5_template_errors, "path": "framework/research/podcasts/prompt_templates/research_extraction_v2.txt"})
+    pri6_registry_path = fixtures / "pri6" / "registry.json"
+    if pri6_registry_path.is_file():
+        pri6_registry = _load_json(pri6_registry_path)
+        pri6_errors = validate_registry(pri6_registry, base_dir=Path(args.base_dir))
+        errors.extend({"check": "pri6_registry", **error} for error in pri6_errors)
+        checks.append({
+            "check": "pri6_registry",
+            "valid": not pri6_errors,
+            "sources": len(pri6_registry.get("sources", [])),
+        })
 
     payload = _result(not errors, errors, checks=checks)
     _print_json(payload)
@@ -785,7 +800,176 @@ def build_parser() -> argparse.ArgumentParser:
     t_history.add_argument("--template-id", default=None)
     t_history.set_defaults(handler=_cmd_queue_template_history)
 
+    _add_pri6_parsers(sub)
+
     return parser
+
+
+def _add_pri6_state_arguments(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--state-dir", default=None)
+    parser.add_argument("--json", action="store_true")
+    parser.add_argument("--registry", default=None)
+
+
+def _add_pri6_parsers(sub: Any) -> None:
+    review = sub.add_parser("review", help="PRI6 editorial review backend")
+    review_sub = review.add_subparsers(dest="review_command", required=True)
+
+    r_queue = review_sub.add_parser("queue", help="list pending or filtered review observations")
+    _add_pri6_state_arguments(r_queue)
+    r_queue.add_argument("--source", default=None)
+    r_queue.add_argument("--episode", default=None)
+    r_queue.add_argument("--scripture", default=None)
+    r_queue.add_argument("--subject", default=None)
+    r_queue.add_argument("--verification-status", default=None)
+    r_queue.add_argument("--review-state", default=None)
+    r_queue.add_argument("--pending-only", action="store_true")
+    r_queue.set_defaults(handler=_cmd_review_queue)
+
+    r_inspect = review_sub.add_parser("inspect", help="inspect one observation, its revisions, decisions, and audit")
+    _add_pri6_state_arguments(r_inspect)
+    r_inspect.add_argument("observation_id")
+    r_inspect.add_argument("--revision", type=int, default=None)
+    r_inspect.set_defaults(handler=_cmd_review_inspect)
+
+    r_edit = review_sub.add_parser("edit", help="create an immutable observation revision from a content patch")
+    _add_pri6_state_arguments(r_edit)
+    r_edit.add_argument("observation_id")
+    r_edit.add_argument("--reviewer", required=True)
+    r_edit.add_argument("--reason", required=True)
+    r_edit.add_argument("--patch-file", required=True)
+    r_edit.add_argument("--notes", default="")
+    r_edit.add_argument("--actor-kind", default="human")
+    r_edit.set_defaults(handler=_cmd_review_edit)
+
+    r_decide = review_sub.add_parser("decide", help="record a human editorial decision")
+    _add_pri6_state_arguments(r_decide)
+    r_decide.add_argument("observation_id")
+    r_decide.add_argument("--decision", required=True, choices=["approved", "rejected", "changes_requested", "withheld"])
+    r_decide.add_argument("--reviewer", required=True)
+    r_decide.add_argument("--notes", default="")
+    r_decide.add_argument("--grounding-disposition", default=None)
+    r_decide.add_argument("--duplicate-disposition", default=None)
+    r_decide.add_argument("--conflict-disposition", default=None)
+    r_decide.add_argument("--review-label", default=None)
+    r_decide.add_argument("--actor-kind", default="human")
+    r_decide.set_defaults(handler=_cmd_review_decide)
+
+    r_batch = review_sub.add_parser("batch-approve", help="approve explicitly selected observations with individual checks")
+    _add_pri6_state_arguments(r_batch)
+    r_batch.add_argument("observation_ids", nargs="+")
+    r_batch.add_argument("--reviewer", required=True)
+    r_batch.add_argument("--notes", default="")
+    r_batch.add_argument("--grounding-disposition", default=None)
+    r_batch.add_argument("--duplicate-disposition", default=None)
+    r_batch.add_argument("--conflict-disposition", default=None)
+    r_batch.add_argument("--dispositions-file", default=None)
+    r_batch.add_argument("--actor-kind", default="human")
+    r_batch.set_defaults(handler=_cmd_review_batch_approve)
+
+    r_compare = review_sub.add_parser("compare", help="compare two immutable observation revisions")
+    _add_pri6_state_arguments(r_compare)
+    r_compare.add_argument("observation_id")
+    r_compare.add_argument("from_revision", type=int)
+    r_compare.add_argument("to_revision", type=int)
+    r_compare.set_defaults(handler=_cmd_review_compare)
+
+    r_history = review_sub.add_parser("history", help="export append-only review, rights, and publication audit history")
+    _add_pri6_state_arguments(r_history)
+    r_history.add_argument("--observation", default=None)
+    r_history.add_argument("--source", default=None)
+    r_history.set_defaults(handler=_cmd_review_history)
+
+    r_quality = review_sub.add_parser("quality", help="produce a deterministic per-source quality report")
+    _add_pri6_state_arguments(r_quality)
+    r_quality.add_argument("--source", default=None)
+    r_quality.add_argument("--job", default=None)
+    r_quality.set_defaults(handler=_cmd_review_quality)
+
+    rights = sub.add_parser("rights", help="PRI6 independent rights management")
+    rights_sub = rights.add_subparsers(dest="rights_command", required=True)
+
+    rt_show = rights_sub.add_parser("show", help="show current effective rights and append-only history")
+    _add_pri6_state_arguments(rt_show)
+    rt_show.add_argument("--source", required=True)
+    rt_show.add_argument("--episode", default=None)
+    rt_show.set_defaults(handler=_cmd_rights_show)
+
+    rt_record = rights_sub.add_parser("record", help="record an independent rights decision")
+    _add_pri6_state_arguments(rt_record)
+    rt_record.add_argument("--source", default=None)
+    rt_record.add_argument("--episode", default=None)
+    rt_record.add_argument("--target-type", default=None, choices=["source", "episode"])
+    rt_record.add_argument("--target-id", default=None)
+    rt_record.add_argument("--dimension", required=True, choices=["acquisition", "processing", "quotation", "publication"])
+    rt_record.add_argument("--status", required=True)
+    rt_record.add_argument("--scope", dest="scope_text", required=True)
+    rt_record.add_argument("--reviewer", required=True)
+    rt_record.add_argument("--evidence-ref", default=None)
+    rt_record.add_argument("--decided-at", default=None)
+    rt_record.add_argument("--notes", default="")
+    rt_record.add_argument("--attribution-requirements", default=None)
+    rt_record.add_argument("--actor-kind", default="human")
+    rt_record.set_defaults(handler=_cmd_rights_record)
+
+    rt_revoke = rights_sub.add_parser("revoke", help="revoke current authorization without deleting history")
+    _add_pri6_state_arguments(rt_revoke)
+    rt_revoke.add_argument("--source", default=None)
+    rt_revoke.add_argument("--episode", default=None)
+    rt_revoke.add_argument("--target-type", default=None, choices=["source", "episode"])
+    rt_revoke.add_argument("--target-id", default=None)
+    rt_revoke.add_argument("--dimension", required=True, choices=["acquisition", "processing", "quotation", "publication"])
+    rt_revoke.add_argument("--reviewer", required=True)
+    rt_revoke.add_argument("--reason", required=True)
+    rt_revoke.add_argument("--evidence-ref", default=None)
+    rt_revoke.add_argument("--decided-at", default=None)
+    rt_revoke.add_argument("--actor-kind", default="human")
+    rt_revoke.set_defaults(handler=_cmd_rights_revoke)
+
+    rt_history = rights_sub.add_parser("history", help="show recorded rights decisions")
+    _add_pri6_state_arguments(rt_history)
+    rt_history.add_argument("--source", required=True)
+    rt_history.add_argument("--episode", default=None)
+    rt_history.set_defaults(handler=_cmd_rights_show)
+
+    elig = sub.add_parser("eligibility", help="PRI6 fail-closed publication eligibility checks")
+    elig_sub = elig.add_subparsers(dest="eligibility_command", required=True)
+    el_check = elig_sub.add_parser("check", help="check one observation with machine-readable reasons")
+    _add_pri6_state_arguments(el_check)
+    el_check.add_argument("observation_id")
+    el_check.add_argument("--channel", default=None)
+    el_check.set_defaults(handler=_cmd_eligibility_check)
+    el_batch = elig_sub.add_parser("batch", help="check selected observations")
+    _add_pri6_state_arguments(el_batch)
+    el_batch.add_argument("observation_ids", nargs="+")
+    el_batch.add_argument("--channel", default=None)
+    el_batch.set_defaults(handler=_cmd_eligibility_batch)
+
+    publish = sub.add_parser("publish", help="PRI6 deterministic publication artifact backend")
+    publish_sub = publish.add_subparsers(dest="publish_command", required=True)
+    p_preview = publish_sub.add_parser("preview", help="dry-run preview of the publication artifact and manifest")
+    _add_pri6_state_arguments(p_preview)
+    p_preview.add_argument("--source", required=True)
+    p_preview.add_argument("--channel", default=None)
+    p_preview.set_defaults(handler=_cmd_publish_preview)
+    p_generate = publish_sub.add_parser("generate", help="generate deterministic public artifact and audit manifest")
+    _add_pri6_state_arguments(p_generate)
+    p_generate.add_argument("--source", required=True)
+    p_generate.add_argument("--channel", default=None)
+    p_generate.add_argument("--output-dir", default=None)
+    p_generate.add_argument("--dry-run", action="store_true")
+    p_generate.set_defaults(handler=_cmd_publish_generate)
+    p_verify = publish_sub.add_parser("verify", help="verify generated output against deterministic rebuild")
+    _add_pri6_state_arguments(p_verify)
+    p_verify.add_argument("--source", required=True)
+    p_verify.add_argument("--channel", default=None)
+    p_verify.add_argument("--output-dir", default=None)
+    p_verify.set_defaults(handler=_cmd_publish_verify)
+    p_rollback = publish_sub.add_parser("rollback", help="restore previous atomic publication output")
+    _add_pri6_state_arguments(p_rollback)
+    p_rollback.add_argument("--source", required=True)
+    p_rollback.add_argument("--output-dir", default=None)
+    p_rollback.set_defaults(handler=_cmd_publish_rollback)
 
 
 def _add_ignored_state_arguments(parser: argparse.ArgumentParser) -> None:
@@ -1046,6 +1230,261 @@ def _cmd_queue_template_diff(args: argparse.Namespace) -> int:
 
 def _cmd_queue_template_history(args: argparse.Namespace) -> int:
     return _run_queue_command(args, lambda service: service.template_history(args.template_id), dry_run=True)
+
+
+def _pri6_backend(args: argparse.Namespace) -> ResearchBackend:
+    registry = getattr(args, "registry", None)
+    return ResearchBackend(
+        root=ROOT,
+        state_dir=getattr(args, "state_dir", None),
+        registry_path=Path(registry) if registry else None,
+    )
+
+
+def _emit_pri6(args: argparse.Namespace, payload: Any) -> None:
+    print(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True))
+
+
+def _run_pri6_command(args: argparse.Namespace, runner: Any) -> int:
+    try:
+        payload = runner(_pri6_backend(args))
+    except (ReviewError, RightsError, EligibilityError, PublicationError, QueueError, SecurityError) as exc:
+        error = exc.as_dict() if hasattr(exc, "as_dict") else {"code": type(exc).__name__, "message": str(exc)}
+        payload = {"valid": False, "status": "blocked", "error": error}
+        _emit_pri6(args, payload)
+        return 1
+    _emit_pri6(args, payload)
+    return 0
+
+
+def _cmd_review_queue(args: argparse.Namespace) -> int:
+    def run(backend: ResearchBackend) -> dict[str, Any]:
+        if args.pending_only:
+            return backend.pending_review_queue(
+                source_id=args.source,
+                episode_id=args.episode,
+                scripture_reference=args.scripture,
+                research_subject=args.subject,
+                verification_status=args.verification_status,
+            )
+        return backend.review_queue(
+            source_id=args.source,
+            episode_id=args.episode,
+            scripture_reference=args.scripture,
+            research_subject=args.subject,
+            verification_status=args.verification_status,
+            review_state=args.review_state,
+        )
+    return _run_pri6_command(args, run)
+
+
+def _cmd_review_inspect(args: argparse.Namespace) -> int:
+    return _run_pri6_command(
+        args,
+        lambda backend: backend.inspect_observation(args.observation_id, revision=args.revision),
+    )
+
+
+def _cmd_review_edit(args: argparse.Namespace) -> int:
+    def run(backend: ResearchBackend) -> dict[str, Any]:
+        try:
+            patch = _load_json(Path(args.patch_file))
+        except (OSError, ValueError) as exc:
+            raise ReviewError("REVIEW_EDIT_INVALID", "Could not read patch file.", error=type(exc).__name__) from exc
+        return backend.edit_observation(
+            args.observation_id,
+            patch,
+            reviewer_id=args.reviewer,
+            reason=args.reason,
+            notes=args.notes,
+            actor_kind=args.actor_kind,
+        )
+    return _run_pri6_command(args, run)
+
+
+def _cmd_review_decide(args: argparse.Namespace) -> int:
+    return _run_pri6_command(
+        args,
+        lambda backend: backend.record_decision(
+            args.observation_id,
+            decision=args.decision,
+            reviewer_id=args.reviewer,
+            notes=args.notes,
+            grounding_disposition=args.grounding_disposition,
+            duplicate_disposition=args.duplicate_disposition,
+            conflict_disposition=args.conflict_disposition,
+            review_label=args.review_label,
+            actor_kind=args.actor_kind,
+        ),
+    )
+
+
+def _cmd_review_batch_approve(args: argparse.Namespace) -> int:
+    def run(backend: ResearchBackend) -> dict[str, Any]:
+        dispositions_by_id = None
+        if args.dispositions_file:
+            try:
+                dispositions_by_id = _load_json(Path(args.dispositions_file))
+            except (OSError, ValueError) as exc:
+                raise ReviewError("REVIEW_EDIT_INVALID", "Could not read dispositions file.", error=type(exc).__name__) from exc
+            if not isinstance(dispositions_by_id, dict):
+                raise ReviewError("REVIEW_EDIT_INVALID", "Dispositions file must be a JSON object keyed by observation_id.")
+        return backend.batch_approve(
+            args.observation_ids,
+            reviewer_id=args.reviewer,
+            notes=args.notes,
+            grounding_disposition=args.grounding_disposition,
+            duplicate_disposition=args.duplicate_disposition,
+            conflict_disposition=args.conflict_disposition,
+            dispositions_by_id=dispositions_by_id,
+            actor_kind=args.actor_kind,
+        )
+    return _run_pri6_command(args, run)
+
+
+def _cmd_review_compare(args: argparse.Namespace) -> int:
+    return _run_pri6_command(
+        args,
+        lambda backend: backend.compare_revisions(args.observation_id, args.from_revision, args.to_revision),
+    )
+
+
+def _cmd_review_history(args: argparse.Namespace) -> int:
+    return _run_pri6_command(
+        args,
+        lambda backend: backend.audit_export(observation_id=args.observation, source_id=args.source),
+    )
+
+
+def _cmd_review_quality(args: argparse.Namespace) -> int:
+    return _run_pri6_command(
+        args,
+        lambda backend: backend.quality_report(source_id=args.source, job_id=args.job),
+    )
+
+
+def _cmd_rights_show(args: argparse.Namespace) -> int:
+    return _run_pri6_command(
+        args,
+        lambda backend: backend.rights_summary(args.source, episode_id=args.episode),
+    )
+
+
+def _cmd_rights_record(args: argparse.Namespace) -> int:
+    def run(backend: ResearchBackend) -> dict[str, Any]:
+        target_type = args.target_type
+        target_id = args.target_id
+        if target_type is None:
+            if target_id is not None:
+                target_type = "episode" if not target_id.startswith("source:") else "source"
+            elif args.episode:
+                target_type = "episode"
+                target_id = args.episode
+            else:
+                target_type = "source"
+                target_id = args.source
+        elif target_id is None:
+            target_id = args.episode if target_type == "episode" else args.source
+        return backend.record_rights_decision(
+            source_id=args.source or (target_id if target_type == "source" else None),
+            target_type=target_type,
+            target_id=target_id,
+            dimension=args.dimension,
+            status=args.status,
+            scope=args.scope_text,
+            evidence_ref=args.evidence_ref,
+            reviewer_id=args.reviewer,
+            decided_at=args.decided_at,
+            notes=args.notes,
+            attribution_requirements=args.attribution_requirements,
+            actor_kind=args.actor_kind,
+            episode_id=args.episode if target_type == "episode" else None,
+        )
+    return _run_pri6_command(args, run)
+
+
+def _cmd_rights_revoke(args: argparse.Namespace) -> int:
+    def run(backend: ResearchBackend) -> dict[str, Any]:
+        target_type = args.target_type
+        target_id = args.target_id
+        if target_type is None:
+            if target_id is not None:
+                target_type = "episode" if not target_id.startswith("source:") else "source"
+            elif args.episode:
+                target_type = "episode"
+                target_id = args.episode
+            else:
+                target_type = "source"
+                target_id = args.source
+        elif target_id is None:
+            target_id = args.episode if target_type == "episode" else args.source
+        return backend.revoke_rights_decision(
+            source_id=args.source or (target_id if target_type == "source" else None),
+            target_type=target_type,
+            target_id=target_id,
+            dimension=args.dimension,
+            reviewer_id=args.reviewer,
+            reason=args.reason,
+            evidence_ref=args.evidence_ref,
+            decided_at=args.decided_at,
+            actor_kind=args.actor_kind,
+            episode_id=args.episode if target_type == "episode" else None,
+        )
+    return _run_pri6_command(args, run)
+
+
+def _cmd_eligibility_check(args: argparse.Namespace) -> int:
+    return _run_pri6_command(
+        args,
+        lambda backend: backend.check_eligibility(args.observation_id, channel=args.channel),
+    )
+
+
+def _cmd_eligibility_batch(args: argparse.Namespace) -> int:
+    return _run_pri6_command(
+        args,
+        lambda backend: backend.check_eligibility_batch(args.observation_ids, channel=args.channel),
+    )
+
+
+def _cmd_publish_preview(args: argparse.Namespace) -> int:
+    return _run_pri6_command(
+        args,
+        lambda backend: backend.preview_publication(args.source, channel=args.channel),
+    )
+
+
+def _cmd_publish_generate(args: argparse.Namespace) -> int:
+    return _run_pri6_command(
+        args,
+        lambda backend: backend.generate_publication(
+            args.source,
+            output_dir=args.output_dir,
+            channel=args.channel,
+            dry_run=args.dry_run,
+        ),
+    )
+
+
+def _cmd_publish_verify(args: argparse.Namespace) -> int:
+    result: dict[str, Any] = {}
+
+    def run(backend: ResearchBackend) -> dict[str, Any]:
+        payload = backend.verify_publication(args.source, output_dir=args.output_dir, channel=args.channel)
+        result.update(payload)
+        return payload
+
+    exit_code = _run_pri6_command(args, run)
+    if exit_code != 0:
+        return exit_code
+    return 0 if result.get("verified") else 1
+
+
+def _cmd_publish_rollback(args: argparse.Namespace) -> int:
+    return _run_pri6_command(
+        args,
+        lambda backend: backend.rollback_publication(args.source, output_dir=args.output_dir),
+    )
 
 
 def _add_queue_state_arguments(parser: argparse.ArgumentParser) -> None:

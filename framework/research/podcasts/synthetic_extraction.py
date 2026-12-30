@@ -257,6 +257,7 @@ def _base_observation(
         "observation_id": observation_id,
         "source_id": source_id,
         "episode_id": episode_id,
+        "official_source_url": episode.get("episode_url"),
         "speaker": dict(speaker),
         "anchor_status": anchor_status,
         "observation": observation_text,
