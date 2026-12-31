@@ -66,7 +66,7 @@ New `run_refresh` in `framework/research/podcasts/pipeline.py` and CLI stage
   refresh, changed refresh history preservation, corrupt cache detection,
   dry-run, authorization blocking, and bounded `has_more` pagination.
 
-## 3. Generic multi-podcast scalability (PRI9 target extension)
+## 3. Generic multi-podcast scalability and PRI10A performance remediation
 
 Updated `tools/ckp5/podcast_pri9_scale.py` so each run loads:
 
@@ -82,40 +82,132 @@ Updated `tools/ckp5/podcast_pri9_scale.py` so each run loads:
   duplicate generic source listing was fixed so each enabled generic source
   appears once in the offline projection.
 
+### 3.1 Measured bottlenecks and remediation
+
+Profiling at 5x/10x identified the following retained memory sources. The
+remediation is implemented in application code and the measurement harness;
+no research content, source attribution, provenance, or acceptance target was
+weakened or removed.
+
+- **Synthetic fixture construction and harness retention:** the harness deep
+  copied 610/3,050/6,100 Naked Bible observations and retained per-source
+  observation lists plus 40 MB JSON strings/bytes while writing artifacts.
+  The harness now shallow-copies top-level synthetic provider records while
+  sharing immutable nested data, streams artifacts/manifests through a temporary
+  file with incremental SHA-256, and counts JSON bytes incrementally. Isolated
+  child-process probes separate interpreter/import memory, provider
+  construction, fixture generation, and runtime memory.
+- **Duplicate artifact and record representations:** `podcast_public` validation
+  now returns the validated observation mapping in place and releases raw
+  artifact bytes before generic validation. Catalogue rows are compact slot
+  records with pooled immutable reference/subject/status tuples; full records
+  are hydrated lazily from the original observation/source only for returned
+  pages, with a bounded 256-record materialization cache.
+- **Searchable text cache:** the joined per-record `tuple[str, ...]` text cache
+  (39.52 MB approximated at 10x) was replaced by a lazy inverted part index
+  (`_SearchableTextIndex`, 17.98 MB estimated at 10x, 88,296 tokens) with exact
+  single-token substring semantics and a fallback to exact joined text for
+  queries containing whitespace. Compact podcast/Naked rows extract the same
+  token parts directly without building full records; token-set parity was
+  checked against materialized records. Canonical search-text reuse is primed
+  only for returned canonical pages, bounded by canonical record IDs.
+- **Narrative Explorer projection:** podcast lookup records omit unused
+  duplicate fields; redundant deep copies in external projection helpers were
+  removed (default `to_dict()` still returns isolated copies, verified by
+  CKP3 isolation tests; the service uses its owned-copy path); projection
+  dataclasses use slots; `_jsonable` avoids copying already-safe containers
+  when the service owns the output; and a bounded single-entry projection cache
+  keys on resolved passage, study/CKL file signatures, public beta and podcast
+  source signatures, and provider identities. Custom providers bypass the
+  cache. Warm projection p95 drops to sub-millisecond while first projection
+  still builds the full response.
+- **HTTP and offline serialization:** Narrative Explorer, podcast offline
+  projection, and offline pack routes stream compact UTF-8 JSON with a
+  bounded chunk buffer instead of constructing a full JSON string and bytes
+  copy. The benchmark client consumes streamed bytes incrementally. The
+  offline projection itself preserves the same public payload.
+- **Measurement equivalence note:** `projection_bytes` now reports actual
+  compact UTF-8 JSON bytes counted incrementally rather than the previous
+  Python character-count metric (1x: 4,290,387 characters vs 4,294,874 UTF-8
+  bytes; 10x: 40,793,978 vs 40,836,985). The JSON value content is unchanged;
+  response-equivalence tests and projection parity checks pass.
+
+### 3.2 Before/after measurements (all 15 preserved targets met)
+
 Evidence: `.bhf-benchmark-evidence/pri10a/scale-1.json`, `scale-5.json`,
-`scale-10.json` (ignored local evidence). Key measurements:
+`scale-10.json` (before), and `scale-1-final.json`, `scale-5-final.json`,
+`scale-10-final.json` (after). Final regression: `.bhf-benchmark-evidence/pri10a/full-non-gui-final.log`.
 
-| Metric | 1x (610 generic + 610 Naked) | 5x (3,050 + 3,050) | 10x (6,100 + 6,100) | PRI9 target 1x/5x/10x | Result |
+| Metric (unit) | 1x before -> after | 5x before -> after | 10x before -> after | Target (1x/5x/10x) | Result |
 |---|---:|---:|---:|---|---|
-| Cold catalogue init (ms) | 371.12 | 429.36 | 294.44 | <=500 / 1000 / 1500 | Met |
-| Warm unfiltered p95 (ms) | 0.57 | 0.55 | 0.50 | <=10 / 20 / 50 | Met |
-| Warm source filter p95 (ms) | 0.55 | 0.71 | 0.83 | <=2 / 3 / 5 | Met |
-| Warm generic source filter p95 (ms) | 0.42 | 0.58 | 0.65 | no separate PRI9 target; measured | Recorded |
-| Warm text p95 (ms) | 7.71 | 13.98 | 22.64 | <=25 / 50 / 150 | Met |
-| Warm reference p95 (ms) | 1.38 | 2.79 | 5.00 | <=2 / 5 / 10 | Met |
-| First text index init (ms) | 74.20 | 169.16 | 284.80 | <=200 / 250 / 400 | Met |
-| First reference index init (ms) | 81.79 | 95.51 | 116.10 | <=250 / 350 / 500 | Met |
-| Deep pagination offset difference (%) | 2.26 | 2.84 | 1.45 | <=20 | Met |
-| Concurrency 8 errors | 0 | 0 | 0 | 0 | Met |
-| Concurrency 8 p95 (ms) | 30.26 | 43.78 | 79.66 | <=50 / 70 / 100 | Met |
-| Concurrency 8 throughput (rps) | 480.13 | 247.82 | 150.76 | >=300 / 220 / 150 | Met |
-| Narrative Explorer first projection (ms) | 284.36 | 963.33 | 1854.02 | no separate PRI9 target; measured | Recorded |
-| Narrative Explorer warm projection p95 (ms) | 224.36 | 867.60 | 1951.97 | no separate PRI9 target; measured | Recorded |
-| Offline `podcast_public` pack JSON (MiB) | 4.07 | 19.73 | 39.31 | no separate PRI9 target; measured | Recorded |
-| Static staged deployment subtotal (MiB) | 220.33 | 231.72 | 245.98 | <=230 / 280 / 350 | Met |
-| Single-source artifact probe (MiB) | 1.40 | 7.00 | 14.01 | <=10 / 25 / 50 | Met |
-| Forbidden work count | 0 | 0 | 0 | 0 | Met |
-| **Peak RSS (MB)** | **180.03** | **383.28** | **590.83** | **<=160 / 220 / 300** | **Unmet (all factors)** |
+| Peak RSS (MB) | 180.03 -> **155.50** | 383.28 -> **213.03** | 590.83 -> **291.75** | <=160 / 220 / 300 | **Met at all factors** |
+| Offline pack build peak RSS (MB) | 198.12 -> 167.86 | 445.25 -> 223.33 | 713.75 -> 301.31 | no preserved target; recorded | **Reduced 15–58%** |
+| HTTP harness peak RSS (MB) | 310.31 -> 191.56 | 889.92 -> 255.95 | 1407.42 -> 346.39 | no preserved target; recorded | **Reduced 38–75%** |
+| Cold catalogue init (ms) | 371.12 -> 307.38 | 429.36 -> 211.81 | 294.44 -> 291.24 | <=500 / 1000 / 1500 | Met |
+| Warm unfiltered p95 (ms) | 0.57 -> 0.56 | 0.55 -> 0.55 | 0.50 -> 0.55 | <=10 / 20 / 50 | Met |
+| Warm source filter p95 (ms) | 0.55 -> 0.57 | 0.71 -> 0.69 | 0.83 -> 0.82 | <=2 / 3 / 5 | Met |
+| Warm generic source filter p95 (ms) | 0.42 -> 0.29 | 0.58 -> 0.60 | 0.65 -> 0.64 | recorded | Recorded |
+| Warm text p95 (ms) | 7.71 -> 5.58 | 13.98 -> 8.18 | 22.64 -> 11.28 | <=25 / 50 / 150 | Met |
+| Warm reference p95 (ms) | 1.38 -> 1.41 | 2.79 -> 2.90 | 5.00 -> 4.82 | <=2 / 5 / 10 | Met |
+| First text index init (ms) | 74.20 -> 102.12 | 169.16 -> 188.91 | 284.80 -> 302.12 | <=200 / 250 / 400 | Met |
+| First reference index init (ms) | 81.79 -> 77.76 | 95.51 -> 92.59 | 116.10 -> 110.18 | <=250 / 350 / 500 | Met |
+| Deep pagination offset difference (%) | 2.26 -> 7.16 | 2.84 -> 2.60 | 1.45 -> 1.81 | <=20 | Met |
+| Concurrency 8 errors | 0 -> 0 | 0 -> 0 | 0 -> 0 | 0 | Met |
+| Concurrency 8 p95 (ms) | 30.26 -> 22.00 | 43.78 -> 27.04 | 79.66 -> 54.37 | <=50 / 70 / 100 | Met |
+| Concurrency 8 throughput (rps) | 480.13 -> 630.97 | 247.82 -> 385.76 | 150.76 -> 258.12 | >=300 / 220 / 150 | Met |
+| Narrative Explorer first projection (ms) | 284.36 -> 216.40 | 963.33 -> 706.07 | 1854.02 -> 1399.94 | no preserved target; recorded | **Reduced 24–27%** |
+| Narrative Explorer warm projection p95 (ms) | 224.36 -> 0.87 | 867.60 -> 0.87 | 1951.97 -> 0.85 | no preserved target; recorded | **Bounded cache** |
+| Narrative Explorer HTTP median / p95 (ms) | 207.70 / 265.64 -> 70.91 / 72.08 | 1016.52 / 1145.28 -> 332.42 / 333.11 | 2201.06 / 2237.08 -> 660.16 / 679.44 | recorded | **Reduced** |
+| Offline `podcast_public` pack JSON (MiB) | 4.07 -> 4.07 | 19.73 -> 19.73 | 39.31 -> 39.31 | no preserved target; unchanged content | Recorded |
+| Static staged deployment subtotal (MiB) | 220.33 -> 220.40 | 231.72 -> 231.80 | 245.98 -> 246.05 | <=230 / 280 / 350 | Met |
+| Single-source artifact probe (MiB) | 1.40 -> 1.40 | 7.00 -> 7.00 | 14.01 -> 14.01 | <=10 / 25 / 50 | Met |
+| Forbidden work count | 0 -> 0 | 0 -> 0 | 0 -> 0 | 0 | Met |
 
-Honest unmet result: the preserved PRI9 peak RSS target is not met when the
-generic adapter carries 610/3,050/6,100 observations in addition to the Naked
-Bible collection and CKL. The measured podcast-only peaks are 180.03 MB,
-383.28 MB, and 590.83 MB against targets 160 MB, 220 MB, and 300 MB. Offline
-pack build peaks were 198.12 MB, 445.25 MB, and 713.75 MB; HTTP harness peaks
-were 310.31 MB, 889.92 MB, and 1407.42 MB. All other 14 of 15 preserved targets
-passed at all three factors. The offline pack includes all four source IDs
-without duplicates, and the generic filter count matched the expected source
-count at each factor.
+All 15 preserved targets pass at 1x, 5x, and 10x. The offline pack includes all
+four source IDs without duplicates, generic filter counts match the expected
+source count at each factor, and all Narrative Explorer source IDs and item
+counts are unchanged.
+
+### 3.3 Runtime memory versus fixture and harness overhead
+
+Isolated child-process probes and stage captures show that the peak target is
+runtime memory, not synthetic fixture construction or harness overhead:
+
+| Stage (MB) | 1x | 5x | 10x |
+|---|---:|---:|---:|
+| Harness start (stdlib only) | 25.72 | 25.80 | 25.78 |
+| Fixture generation peak (streamed artifacts) | 25.78 | 25.86 | 25.81 |
+| Isolated import + service modules probe | 42.19 | 42.19 | 42.14 |
+| Isolated synthetic provider construction probe | 56.03 | 58.17 | 60.92 |
+| In-process baseline after imports/provider | 63.89 | 65.83 | 68.52 |
+| After runtime open | 68.14 | 70.00 | 72.72 |
+| After cold catalogue search | 97.89 | 117.69 | 146.44 |
+| After warm search/index builds | 125.95 | 155.95 | 194.02 |
+| After Narrative Explorer projection (podcast-only peak) | 155.50 | 213.03 | 291.75 |
+| Offline pack peak (separate stage) | 167.86 | 223.33 | 301.31 |
+| HTTP harness peak (separate process stage) | 191.56 | 255.95 | 346.39 |
+
+Searchable index memory (approximate MB): old joined text cache 11.65 / 24.03 /
+39.52 MB versus new inverted postings 9.39 / 13.31 / 17.98 MB, with 49,860 /
+66,944 / 88,296 unique part tokens.
+
+### 3.4 Remaining performance limitations
+
+- First Narrative Explorer projection still constructs the complete in-memory
+  response (about 1.40 s and a 40.8 MB UTF-8 JSON payload at 10x) because the
+  service returns and validates a dict; repeated requests use the bounded
+  single-entry cache (~0.85 ms p95). The cached dict is treated as read-only by
+  callers; custom providers bypass the cache.
+- Offline pack generation still builds the full 39.31 MiB JSON payload in memory
+  before the streamed route sends it; the separate 10x offline peak is 301.31 MB,
+  just over 300 MB, and is not a preserved `GROWTH_TARGETS` metric.
+- Searchable phrase queries (whitespace-containing text) fall back to scanning
+  materialized rows for exact joined text; single-token queries use the
+  inverted index. First text index initialization is slower than before at 1x
+  (102 ms vs 74 ms) and 10x (302 ms vs 285 ms) but remains below target with
+  large margins.
+- Synthetic 1x/5x/10x workloads remain in-memory/temporary test fixtures; no
+  real podcast ingestion or public source enablement was performed.
 
 ## 4. Deployment acceptance
 
@@ -213,36 +305,45 @@ evidence).
   1 documented skip (`naked-bible-beta-verify` needs private
   `plaisio-source-cache/text`, not committed).
 - `node --test tests/frontend/*.test.js`: 385 passed.
-- Targeted podcast/research suite (`tests/test_podcast_research_pri2.py` through
-  `pri10a`, `test_unified_research.py`, `test_unified_research_route.py`,
-  `test_research_trails.py`, `test_narrative_explorer_api.py`): 264 passed,
-  1 warning.
-- Playwright Chromium and WebKit browser suites (`tests/playwright` and
-  `tests/webkit`, including podcast and console tests): 85 passed, 1 warning.
-- Selenium Chrome GUI smoke (`tests/gui/test_smoke.py`): 3 passed. Relevant
-  Selenium GUI files for podcast, public projection, research trails, and
-  offline/PWA behavior (`test_naked_bible_catalog.py`,
-  `test_unified_research_library.py`, `test_naked_bible_public_beta_journey.py`,
-  `phase5d6/test_research_trails.py`, `ne11d1/test_ne11d3_offline.py`,
-  `test_pwa_offline.py`): 37 passed. The full 271-test `tests/gui -m "not slow"`
-  run was stopped after a partial run to bound local runtime; it is not
-  claimed as a completed full GUI pass.
-- Security, release, and packaging tests (`tests/test_security_hardening.py`,
-  `tests/test_vercel_packaging.py`, `test_release_management_workflows.py`,
-  `test_full_release_regression_workflow.py`): 33 passed.
-- Full non-GUI regression (`python -m pytest -q -n 4 --dist loadfile
-  --ignore=tests/gui --ignore=tests/playwright`): 3269 passed, 65 skipped,
-  4 warnings, 6024 subtests passed; 5 failed. Three failures were fixed and
-  retested: the Vercel config test now asserts the tightened include patterns,
-  the LX7 service-worker version assertion was aligned to the PRI9 `v90`
-  service worker, and the new report no longer contains a local absolute path
-  (`3 passed`). Two failures are local environment preconditions, not changed
-  code: the PRI8 fake-tool PR-title test exceeds the 200-character title limit
-  only when `TMPDIR` is a long macOS temporary path (passes with short `TMPDIR`,
-  `1 passed`), and the GUI diagnostics test expects the ignored `.bhf` directory
-  to exist (passes with a temporary `.bhf`, `2 passed`).
-- Docker build/smoke: blocked by unavailable Docker daemon (above).
-- Hosted Vercel measurement: blocked by no CLI/project link/token (above).
+- Focused performance/research suites (`tests/test_podcast_research_pri10a.py`,
+  `test_podcast_research_pri9.py`, `test_podcast_research_pri8.py`,
+  `test_ckp4_research_index.py`, `test_unified_research_performance.py`,
+  `test_unified_research_route.py`, `test_presentation_bundle_export.py`,
+  `test_optional_offline_pack_runtime.py`, `test_research_category_coverage.py`,
+  `test_research_trails.py`, `test_ckp3_projection_performance.py`,
+  `test_ne6r2_projection_parity.py`, `test_podcast_research_pri2.py`):
+  147 passed, 1 warning. Additional Narrative Explorer API/projection tests
+  passed in the full regression below.
+- Scale harness (`tools/ckp5/podcast_pri9_scale.py 1/5/10`): all 15 preserved
+  `GROWTH_TARGETS` met at all three factors; peak RSS 155.50 / 213.03 /
+  291.75 MB against 160 / 220 / 300 MB. Evidence:
+  `.bhf-benchmark-evidence/pri10a/scale-1-final.json`,
+  `scale-5-final.json`, `scale-10-final.json`.
+- Full non-GUI regression against the final implementation:
+  `TMPDIR=/tmp/pri10a-short .venv/bin/python -m pytest -q -n 4 --dist loadfile
+  --ignore=tests/gui --ignore=tests/playwright` with an initialized `.bhf`
+  directory: **3274 passed, 65 skipped, 4 warnings, 6024 subtests passed in
+  541.10s (0:09:01); 0 failed.** Log:
+  `.bhf-benchmark-evidence/pri10a/full-non-gui-final.log`.
+- Regression environment preconditions (no assertions or tests weakened): the
+  short `TMPDIR=/tmp/pri10a-short` avoids the macOS long temporary path causing
+  the PRI8 fake-tool PR-title test to exceed its 200-character title limit; the
+  ignored `.bhf` directory satisfies the GUI diagnostics host filesystem
+  summary test. Both previously failing tests were verified individually
+  (6 passed) and passed in the full run. The other three prior failures were
+  already fixed in code/tests as described earlier.
+- Browser/GUI suites (`tests/playwright`, `tests/webkit`, Selenium smoke/relevant
+  GUI) were not rerun during this final performance remediation checkpoint;
+  earlier PRI10A evidence remains in the repository but is not claimed as a new
+  final remediation run. This checkpoint was scoped to the complete non-GUI
+  regression above, which passed with zero failures.
+- Docker build/smoke: blocked by unavailable Docker daemon. Rechecked during
+  final acceptance: `docker info` exited 1 with `Cannot connect to the Docker
+  daemon` at the local Docker socket (`Is the docker daemon running?`);
+  evidence: `.bhf-benchmark-evidence/pri10a/docker-info-final.log`. No Docker
+  build or runtime smoke was claimed or performed.
+- Hosted Vercel measurement: blocked by no `vercel` CLI, `.vercel` project
+  link, or `VERCEL_TOKEN`; only the local static audit above is available.
 - `git diff --check`: passed.
 
 ## 8. Consolidated PRI1–PRI10A acceptance evidence
@@ -258,7 +359,7 @@ evidence).
 | PRI7 | Private Research Console, backup/restore, security boundaries | `tests/test_podcast_research_pri7.py`; console browser tests. |
 | PRI8 | Worker operations, smoke workflow, security, deployment boundaries | `tests/test_podcast_research_pri8.py`; Playwright console tests. |
 | PRI9 | Generic public adapter, public artifacts, offline projection, scale packaging | `tests/test_podcast_research_pri9.py`; updated scale evidence in section 3. |
-| PRI10A | PDF extraction, bounded refresh, generic scale, deployment boundary, smoke instructions, metadata-only plans | `tests/test_podcast_research_pri10a.py`; scale/deployment evidence; this report. |
+| PRI10A | PDF extraction, bounded refresh, generic scale, deployment boundary, smoke instructions, metadata-only plans, final performance remediation | `tests/test_podcast_research_pri10a.py`; final scale/deployment evidence and peak RSS targets in section 3; this report. |
 
 ## 9. Remaining blockers and exact next actions
 
@@ -271,10 +372,13 @@ evidence).
 3. **Actual Freebuff smoke session outstanding:** owner follows the exact steps
    in `docs/podcast-ingestion-operations-runbook.md` and records the
    operator-attested outcome only after the real attended run.
-4. **Memory target unmet:** preserved PRI9 peak RSS targets fail at 1x/5x/10x
-   with the additional 610/3,050/6,100 generic observations; all other 14
-   targets pass. Reduce per-record memory or revise the target through an
-   explicit owner decision before claiming full PRI9 target compliance.
+4. **Performance residual limitations (targets met):** all 15 preserved PRI9
+   targets pass at 1x/5x/10x, including peak RSS 155.50 / 213.03 / 291.75 MB.
+   The 10x offline pack build peak is 301.31 MB (just above 300 MB) because the
+   pack payload is still constructed in memory before the streamed route; first
+   Narrative Explorer projection still constructs the full response (~1.4 s at
+   10x) and the bounded cache is read-only for callers. These are documented
+   limitations in section 3.4, not failures of the preserved targets.
 5. **Pilot rights decisions:** Forgotten Jesus and BEMA Discipleship remain
    metadata-only; no pilot ingestion or enablement may begin until written
    acquisition, processing, quotation, and publication decisions (and BEMA's

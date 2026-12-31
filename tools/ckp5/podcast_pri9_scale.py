@@ -21,9 +21,9 @@ from __future__ import annotations
 import argparse
 import base64
 import concurrent.futures
-import copy
 import gc
 import hashlib
+import itertools
 import json
 import os
 import re
@@ -263,50 +263,112 @@ def _synthetic_observation(source_id: str, observation_id: str, index: int) -> d
     }
 
 
+class _StreamingArtifactWriter:
+    """Write UTF-8 text to a binary stream while counting bytes and hashing."""
+
+    def __init__(self, handle: Any = None, *, compute_sha256: bool = True) -> None:
+        self._handle = handle
+        self.total = 0
+        self.sha = hashlib.sha256() if compute_sha256 else None
+
+    def write_text(self, text: str) -> None:
+        data = text.encode("utf-8")
+        self.total += len(data)
+        if self._handle is not None:
+            self._handle.write(data)
+        if self.sha is not None:
+            self.sha.update(data)
+
+
+def _indented_json(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True).replace("\n", "\n  ")
+
+
+def _write_public_artifact_stream(
+    writer: _StreamingArtifactWriter,
+    *,
+    source_id: str,
+    version: str,
+    observations: Any,
+    count: int,
+) -> None:
+    iterator = iter(observations)
+    first = next(iterator)
+    source = {
+        "source_id": source_id,
+        "name": f"{source_id} synthetic podcast",
+        "attribution": f"Synthetic attribution for {source_id}.",
+        "rights_statement": f"Synthetic rights statement for {source_id}.",
+    }
+    dataset = {
+        "registry_revision": 1,
+        "source_artifact_version": version,
+        "builder_version": "pri9-scale-synthetic/1.0",
+    }
+    trails = [{
+        "trail_id": f"{source_id}-trail-1",
+        "title": f"Synthetic {source_id} research trail",
+        "description": "Synthetic PRI9 scale trail.",
+        "status": TRAIL_STATUS,
+        "publication_status": TRAIL_STATUS,
+        "review_status": "draft",
+        "review_label": "Public beta · Synthetic PRI9 trail",
+        "beta_disclosure": f"Synthetic disclosure for {source_id}.",
+        "caveats": ["Synthetic PRI9 trail caveat."],
+        "anchors": {"Genesis 6:1-4": [first["observation_id"]]},
+        "steps": [{
+            "order": 1,
+            "observation_id": first["observation_id"],
+            "linking_rationale": "Synthetic PRI9 trail rationale.",
+            "relationship_type": "primary_passage",
+            "source": first["episode_title"],
+        }],
+    }]
+    writer.write_text(
+        '{\n  "dataset": ' + _indented_json(dataset) + ',\n  "observations": [\n'
+    )
+    written = 0
+    for index, observation in enumerate(itertools.chain((first,), iterator)):
+        if index:
+            writer.write_text(",\n")
+        chunk = json.dumps(observation, ensure_ascii=False, indent=2, sort_keys=True)
+        writer.write_text("    " + chunk.replace("\n", "\n    "))
+        written += 1
+    if written != count:
+        raise RuntimeError(f"synthetic observation count mismatch: {written} != {count}")
+    writer.write_text(
+        '\n  ],\n  "schema_version": "1.0",\n  "source": ' + _indented_json(source)
+        + ',\n  "trails": ' + _indented_json(trails) + '\n}\n'
+    )
+
+
 def _write_synthetic_public_source(
     publication_root: Path,
     source_id: str,
-    observations: list[dict[str, Any]],
+    observations: Any,
     *,
+    count: int,
     version: str,
 ) -> tuple[int, int]:
     directory = publication_root / source_id
     directory.mkdir(parents=True, exist_ok=True)
-    artifact = {
-        "schema_version": "1.0",
-        "source": {
-            "source_id": source_id,
-            "name": f"{source_id} synthetic podcast",
-            "attribution": f"Synthetic attribution for {source_id}.",
-            "rights_statement": f"Synthetic rights statement for {source_id}.",
-        },
-        "dataset": {
-            "registry_revision": 1,
-            "source_artifact_version": version,
-            "builder_version": "pri9-scale-synthetic/1.0",
-        },
-        "observations": observations,
-        "trails": [{
-            "trail_id": f"{source_id}-trail-1",
-            "title": f"Synthetic {source_id} research trail",
-            "description": "Synthetic PRI9 scale trail.",
-            "status": TRAIL_STATUS,
-            "publication_status": TRAIL_STATUS,
-            "review_status": "draft",
-            "review_label": "Public beta · Synthetic PRI9 trail",
-            "beta_disclosure": f"Synthetic disclosure for {source_id}.",
-            "caveats": ["Synthetic PRI9 trail caveat."],
-            "anchors": {"Genesis 6:1-4": [observations[0]["observation_id"]]},
-            "steps": [{
-                "order": 1,
-                "observation_id": observations[0]["observation_id"],
-                "linking_rationale": "Synthetic PRI9 trail rationale.",
-                "relationship_type": "primary_passage",
-                "source": observations[0]["episode_title"],
-            }],
-        }],
+    artifact_path = directory / f"{source_id}.public.json"
+    temp_artifact = directory / f".{source_id}.public.json.tmp"
+    with temp_artifact.open("wb") as handle:
+        writer = _StreamingArtifactWriter(handle)
+        _write_public_artifact_stream(
+            writer,
+            source_id=source_id,
+            version=version,
+            observations=observations,
+            count=count,
+        )
+    os.replace(temp_artifact, artifact_path)
+    dataset = {
+        "registry_revision": 1,
+        "source_artifact_version": version,
+        "builder_version": "pri9-scale-synthetic/1.0",
     }
-    artifact_bytes = (json.dumps(artifact, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode("utf-8")
     manifest = {
         "schema_version": "1.0",
         "manifest_version": "pri9-scale-synthetic/1.0",
@@ -314,19 +376,79 @@ def _write_synthetic_public_source(
         "channel": "public_beta",
         "artifact_filename": f"{source_id}.public.json",
         "manifest_filename": f"{source_id}.manifest.json",
-        "dataset": dict(artifact["dataset"]),
-        "observation_count": len(observations),
+        "dataset": dataset,
+        "observation_count": count,
         "checksums": {
             "algorithm": "sha256",
-            "artifact_sha256": hashlib.sha256(artifact_bytes).hexdigest(),
+            "artifact_sha256": writer.sha.hexdigest() if writer.sha is not None else "",
         },
     }
-    manifest_bytes = (json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode("utf-8")
-    artifact_path = directory / f"{source_id}.public.json"
-    manifest_path = directory / f"{source_id}.manifest.json"
-    artifact_path.write_bytes(artifact_bytes)
-    manifest_path.write_bytes(manifest_bytes)
-    return len(artifact_bytes), len(manifest_bytes)
+    manifest_bytes = (
+        json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+    ).encode("utf-8")
+    temp_manifest = directory / f".{source_id}.manifest.json.tmp"
+    temp_manifest.write_bytes(manifest_bytes)
+    os.replace(temp_manifest, directory / f"{source_id}.manifest.json")
+    return writer.total, len(manifest_bytes)
+
+
+def _isolated_memory_probe(script: str, *, timeout: int = 120) -> dict[str, Any]:
+    """Run one isolated child process and return its peak RSS."""
+    completed = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=str(REPOSITORY_ROOT),
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        env=dict(os.environ),
+    )
+    if completed.returncode != 0:
+        return {
+            "available": False,
+            "error": (completed.stderr or completed.stdout).strip()[-500:],
+        }
+    payload = json.loads(completed.stdout.strip().splitlines()[-1])
+    return {
+        "available": True,
+        "peak_rss_mb": _ru_maxrss_mb(int(payload["ru_maxrss"])),
+        "observations": payload.get("observations"),
+    }
+
+
+def _isolated_memory_probes(factor: int) -> dict[str, Any]:
+    import_probe = _isolated_memory_probe(
+        "import json, os, resource, sys\n"
+        "sys.path.insert(0, os.getcwd())\n"
+        "from bhf_web.services import naked_bible, podcast_public, unified_research\n"
+        "from bhf_web.services.narrative_explorer import NarrativeExplorerService\n"
+        "from bhf_web.services.unified_research import UnifiedResearchService\n"
+        "print(json.dumps({'ru_maxrss': resource.getrusage(resource.RUSAGE_SELF).ru_maxrss}))\n"
+    )
+    provider_probe = _isolated_memory_probe(
+        "import json, os, resource, sys\n"
+        "sys.path.insert(0, os.getcwd())\n"
+        "from bhf_web.services import naked_bible\n"
+        "base = list(naked_bible.public_observations())\n"
+        "items = []\n"
+        f"for repetition in range({factor}):\n"
+        "    for item in base:\n"
+        "        clone = dict(item)\n"
+        "        if repetition:\n"
+        "            clone['id'] = f\"pri9-podcast-{repetition}-{item.get('id')}\"\n"
+        "        items.append(clone)\n"
+        "print(json.dumps({\n"
+        "    'ru_maxrss': resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,\n"
+        "    'observations': len(items),\n"
+        "}))\n"
+    )
+    return {
+        "method": (
+            "Isolated child processes measure interpreter/service import baseline and "
+            "synthetic Naked Bible provider construction separately from the runtime process."
+        ),
+        "import_and_service_modules": import_probe,
+        "synthetic_provider_construction": provider_probe,
+    }
 
 
 def _generic_observations_by_source(total: int) -> dict[str, int]:
@@ -379,30 +501,31 @@ def _write_registry(
     path.write_text(json.dumps(registry, indent=2) + "\n", encoding="utf-8")
 
 
+def _json_byte_size(payload: Any) -> int:
+    """Count compact UTF-8 JSON bytes without building one large string/bytes copy."""
+    encoder = json.JSONEncoder(ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+    total = 0
+    for chunk in encoder.iterencode(payload):
+        total += len(chunk.encode("utf-8"))
+    return total
+
+
 def _size_probe_bytes(factor: int, source_id: str, version: str) -> int:
     """Measure a single generic public artifact with 610*factor observations."""
     count = 610 * factor
-    observations = [
+    observations = (
         _synthetic_observation("size-probe", f"size-probe-{index}", index)
         for index in range(count)
-    ]
-    artifact = {
-        "schema_version": "1.0",
-        "source": {
-            "source_id": "size-probe",
-            "name": "PRI9 size probe synthetic podcast",
-            "attribution": "Synthetic PRI9 size probe attribution.",
-            "rights_statement": "Synthetic PRI9 size probe rights.",
-        },
-        "dataset": {
-            "registry_revision": 1,
-            "source_artifact_version": version,
-            "builder_version": "pri9-scale-synthetic/1.0",
-        },
-        "observations": observations,
-    }
-    payload = json.dumps(artifact, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
-    return len(payload.encode("utf-8"))
+    )
+    writer = _StreamingArtifactWriter(compute_sha256=False)
+    _write_public_artifact_stream(
+        writer,
+        source_id=source_id,
+        version=version,
+        observations=observations,
+        count=count,
+    )
+    return writer.total
 
 
 def _vercel_static_metrics(probe_bytes: int, additional_artifacts_bytes: int) -> dict[str, Any]:
@@ -508,6 +631,7 @@ def main() -> int:
         raise SystemExit(f"CKL SQLite database not found: {ckl_db}")
     if not study_db.is_file():
         raise SystemExit(f"Study SQLite database not found: {study_db}")
+    harness_start_rss = current_rss_mb()
 
     temporary = tempfile.TemporaryDirectory(prefix=f"pri9-scale-{factor}-")
     root = Path(temporary.name)
@@ -518,20 +642,24 @@ def main() -> int:
         observations_by_source = _generic_observations_by_source(generic_observations_total)
         artifact_sizes: dict[str, dict[str, int]] = {}
         for source_id in GENERIC_SOURCE_IDS:
-            observations = [
+            count = observations_by_source[source_id]
+            observations = (
                 _synthetic_observation(source_id, f"{source_id}-obs-{index}", index)
-                for index in range(observations_by_source[source_id])
-            ]
+                for index in range(count)
+            )
             artifact_bytes, manifest_bytes = _write_synthetic_public_source(
                 publication_root,
                 source_id,
                 observations,
+                count=count,
                 version=f"pri10a-scale-{factor}x",
             )
             artifact_sizes[source_id] = {
                 "artifact_bytes": artifact_bytes,
                 "manifest_bytes": manifest_bytes,
             }
+        fixture_generation_rss = current_rss_mb()
+        fixture_generation_peak_rss = peak_rss_mb()
         _write_registry(registry_path)
         os.environ["BHF_PODCAST_PUBLIC_SOURCES_PATH"] = str(registry_path)
         os.environ["BHF_PODCAST_PUBLICATION_ROOT"] = str(publication_root)
@@ -552,7 +680,7 @@ def main() -> int:
         synthetic_observations: list[dict[str, Any]] = []
         for repetition in range(factor):
             for item in base_observations:
-                clone = copy.deepcopy(item)
+                clone = dict(item)
                 if repetition:
                     clone["id"] = f"pri9-podcast-{repetition}-{item.get('id')}"
                 synthetic_observations.append(clone)
@@ -782,9 +910,7 @@ def main() -> int:
         projection_summary, projection_result = timing_summary(
             lambda: narrative.build("Genesis", 6), warmups=1, samples=5
         )
-        projection_bytes = len(
-            json.dumps(projection_result, ensure_ascii=False, separators=(",", ":"))
-        )
+        projection_bytes = _json_byte_size(projection_result)
         projection_coverage = {
             entry.get("domain"): entry.get("query_status")
             for entry in projection_result.get("coverage", [])
@@ -817,9 +943,7 @@ def main() -> int:
                 study_db_path=study_db,
             )
         )
-        offline_pack_json_bytes = len(
-            json.dumps(offline_pack, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-        )
+        offline_pack_json_bytes = _json_byte_size(offline_pack)
         offline_pack_summary = {
             "first_build_ms": offline_first_ms,
             "pack_id": offline_pack.get("pack_id"),
@@ -861,11 +985,18 @@ def main() -> int:
                 )
             if index.searchable_texts_cache is not None:
                 texts = index.searchable_texts_cache
-                index_summary["searchable_texts_approx_mb"] = round(
-                    (sum(len(text.encode("utf-8")) for text in texts) + len(texts) * 49)
-                    / (1024 * 1024),
-                    2,
-                )
+                if hasattr(texts, "estimated_bytes"):
+                    index_summary["searchable_texts_approx_mb"] = round(
+                        int(texts.estimated_bytes()) / (1024 * 1024), 2
+                    )
+                    index_summary["searchable_text_postings"] = len(getattr(texts, "postings", {}))
+                    index_summary["searchable_text_index_kind"] = type(texts).__name__
+                else:
+                    index_summary["searchable_texts_approx_mb"] = round(
+                        (sum(len(text.encode("utf-8")) for text in texts) + len(texts) * 49)
+                        / (1024 * 1024),
+                        2,
+                    )
         # End-to-end local HTTP timing over a real loopback socket, clearly
         # separate from the direct service timings above.
         import fastapi
@@ -906,18 +1037,32 @@ def main() -> int:
                 "narrative_explorer": "/api/narrative-explorer/v1/passages/Genesis/6",
                 "podcast_sources_metadata": "/api/research/podcast-sources",
             }
+            def streamed_get(url: str, timeout: int = 30) -> int:
+                # Consume the response incrementally so the benchmark client
+                # does not retain a second full JSON body for large payloads.
+                response = session.get(url, timeout=timeout, stream=True)
+                try:
+                    if response.status_code == 200:
+                        for _chunk in response.iter_content(64 * 1024):
+                            pass
+                    return response.status_code
+                finally:
+                    response.close()
+
             http_timings: dict[str, Any] = {}
-            session.get(f"{base_url}/api/research/podcast-sources", timeout=10)
+            streamed_get(f"{base_url}/api/research/podcast-sources", timeout=10)
             for name, path in http_endpoints.items():
                 # Warm the route once, then measure with a persistent client.
-                session.get(f"{base_url}{path}", timeout=30)
+                status = streamed_get(f"{base_url}{path}", timeout=30)
+                if status != 200:
+                    raise RuntimeError(f"HTTP benchmark route failed: {name} {status}")
                 timings: list[float] = []
                 for _ in range(8):
                     started = time.perf_counter()
-                    response = session.get(f"{base_url}{path}", timeout=30)
+                    status = streamed_get(f"{base_url}{path}", timeout=30)
                     elapsed = round((time.perf_counter() - started) * 1000, 3)
-                    if response.status_code != 200:
-                        raise RuntimeError(f"HTTP benchmark route failed: {name} {response.status_code}")
+                    if status != 200:
+                        raise RuntimeError(f"HTTP benchmark route failed: {name} {status}")
                     timings.append(elapsed)
                 http_timings[name] = {
                     "path": path,
@@ -938,78 +1083,28 @@ def main() -> int:
         # Cache invalidation: atomically replace one synthetic source with a
         # new dataset version and verify one bounded rebuild, not accumulation.
         invalidation_source = SYNTHETIC_ALPHA
-        updated_observations = [
-            _synthetic_observation(
-                invalidation_source,
-                f"{invalidation_source}-obs-{index}",
-                index,
-            )
-            for index in range(observations_by_source[invalidation_source])
-        ]
-        updated_observations[0]["observation"] = (
-            "Synthetic PRI9 atomically replaced observation with token invalidationv2."
+        invalidation_count = observations_by_source[invalidation_source]
+
+        def invalidation_observations():
+            for index in range(invalidation_count):
+                observation = _synthetic_observation(
+                    invalidation_source,
+                    f"{invalidation_source}-obs-{index}",
+                    index,
+                )
+                if index == 0:
+                    observation["observation"] = (
+                        "Synthetic PRI9 atomically replaced observation with token invalidationv2."
+                    )
+                yield observation
+
+        _write_synthetic_public_source(
+            publication_root,
+            invalidation_source,
+            invalidation_observations(),
+            count=invalidation_count,
+            version=f"pri9-scale-{factor}x-replaced",
         )
-        directory = publication_root / invalidation_source
-        updated_artifact = {
-            "schema_version": "1.0",
-            "source": {
-                "source_id": invalidation_source,
-                "name": f"{invalidation_source} synthetic podcast",
-                "attribution": f"Synthetic attribution for {invalidation_source}.",
-                "rights_statement": f"Synthetic rights statement for {invalidation_source}.",
-            },
-            "dataset": {
-                "registry_revision": 1,
-                "source_artifact_version": f"pri9-scale-{factor}x-replaced",
-                "builder_version": "pri9-scale-synthetic/1.0",
-            },
-            "observations": updated_observations,
-            "trails": [{
-                "trail_id": f"{invalidation_source}-trail-1",
-                "title": f"Synthetic {invalidation_source} research trail",
-                "description": "Synthetic PRI9 scale trail.",
-                "status": TRAIL_STATUS,
-                "publication_status": TRAIL_STATUS,
-                "review_status": "draft",
-                "review_label": "Public beta · Synthetic PRI9 trail",
-                "beta_disclosure": f"Synthetic disclosure for {invalidation_source}.",
-                "caveats": ["Synthetic PRI9 trail caveat."],
-                "anchors": {"Genesis 6:1-4": [updated_observations[0]["observation_id"]]},
-                "steps": [{
-                    "order": 1,
-                    "observation_id": updated_observations[0]["observation_id"],
-                    "linking_rationale": "Synthetic PRI9 trail rationale.",
-                    "relationship_type": "primary_passage",
-                    "source": updated_observations[0]["episode_title"],
-                }],
-            }],
-        }
-        artifact_bytes = (
-            json.dumps(updated_artifact, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
-        ).encode("utf-8")
-        manifest = {
-            "schema_version": "1.0",
-            "manifest_version": "pri9-scale-synthetic/1.0",
-            "source_id": invalidation_source,
-            "channel": "public_beta",
-            "artifact_filename": f"{invalidation_source}.public.json",
-            "manifest_filename": f"{invalidation_source}.manifest.json",
-            "dataset": dict(updated_artifact["dataset"]),
-            "observation_count": len(updated_observations),
-            "checksums": {
-                "algorithm": "sha256",
-                "artifact_sha256": hashlib.sha256(artifact_bytes).hexdigest(),
-            },
-        }
-        manifest_bytes = (
-            json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
-        ).encode("utf-8")
-        temp_artifact = directory / f".{invalidation_source}.public.json.tmp"
-        temp_manifest = directory / f".{invalidation_source}.manifest.json.tmp"
-        temp_artifact.write_bytes(artifact_bytes)
-        temp_manifest.write_bytes(manifest_bytes)
-        os.replace(temp_artifact, directory / f"{invalidation_source}.public.json")
-        os.replace(temp_manifest, directory / f"{invalidation_source}.manifest.json")
         builds_before = podcast_public.cache_build_count()
         invalidation_ms, invalidation_payload = measure_ms(
             lambda: service.search(scope="all", source=invalidation_source, limit=10)
@@ -1042,6 +1137,8 @@ def main() -> int:
         del runtime
         gc.collect()
         rss_after_close = current_rss_mb()
+
+        isolated_memory_probes = _isolated_memory_probes(factor)
 
         probe_bytes = _size_probe_bytes(factor, "pri9-size-probe", f"pri9-scale-{factor}x")
         additional_artifacts_bytes = sum(
@@ -1095,7 +1192,11 @@ def main() -> int:
                 "study_database_bytes": study_db.stat().st_size,
             },
             "memory": {
+                "harness_start_rss_mb": harness_start_rss,
+                "fixture_generation_rss_mb": fixture_generation_rss,
+                "fixture_generation_peak_rss_mb": fixture_generation_peak_rss,
                 "baseline_rss_mb": baseline_rss,
+                "isolated_probes": isolated_memory_probes,
                 "rss_after_open_mb": rss_after_open,
                 "rss_after_cold_research_mb": rss_after_cold,
                 "rss_after_warm_research_mb": rss_after_warm,

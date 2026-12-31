@@ -387,7 +387,7 @@ def _validate_observation(observation: Any, *, source_id: str) -> dict[str, Any]
     proposal = provenance.get("proposal_sha256")
     if not isinstance(proposal, str) or not re.fullmatch(r"[0-9a-f]{64}", proposal):
         raise PublicSourceError("PUBLICATION_OBSERVATION_INVALID", "Provenance proposal_sha256 is invalid.")
-    return dict(observation)
+    return observation if type(observation) is dict else dict(observation)
 
 
 def _validate_trails(value: Any, *, observation_ids: set[str]) -> tuple[dict[str, Any], ...]:
@@ -505,11 +505,14 @@ def _validate_generic_source(
         raise PublicSourceError("PUBLICATION_ARTIFACT_INVALID", "Artifact exceeds size limit.")
     actual_sha = _sha256_bytes(artifact_bytes)
     if actual_sha != expected_sha:
+        del artifact_bytes
         raise PublicSourceError("PUBLICATION_INTEGRITY_INVALID", "Artifact checksum does not match its manifest.")
     try:
-        artifact = json.loads(artifact_bytes.decode("utf-8"))
+        artifact = json.loads(artifact_bytes)
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        del artifact_bytes
         raise PublicSourceError("PUBLICATION_ARTIFACT_INVALID", "Artifact JSON is invalid.") from exc
+    del artifact_bytes
     if not isinstance(artifact, dict):
         raise PublicSourceError("PUBLICATION_ARTIFACT_INVALID", "Artifact must be a JSON object.")
     if artifact.get("schema_version") != SCHEMA_VERSION:

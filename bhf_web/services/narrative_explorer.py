@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import logging
 import sys
+import threading
+from collections import OrderedDict
 from collections.abc import Callable, Mapping
 from functools import wraps
 from pathlib import Path
@@ -17,7 +19,7 @@ from bhf_agent.presentation.narrative_explorer import (
     project_narrative_explorer,
     validate_projection,
 )
-from bhf_agent.study_db import require_current_study_database
+from bhf_agent.study_db import require_current_study_database, study_database_signature
 from framework.canonical_library import CKLRepositoryConfig
 from framework.canonical_library.json_repository import JsonCanonicalRepository
 from framework.canonical_library.repository import (
@@ -32,9 +34,11 @@ from framework.canonical_library.sqlite_repository import (
 
 from ..cold_start_diagnostics import diagnostic_stage
 from ..map_service import get_map_routes_for_passage, resolve_places_for_passage
+from . import naked_bible as naked_bible_service
 from . import podcast_public
 from .map_matching import PassageTextMatcher
 from .naked_bible import passage_observations as public_passage_observations
+from .naked_bible import public_beta_signature
 from .research_subjects import naked_bible_subjects, narrative_section_ids
 
 
@@ -89,6 +93,9 @@ class NarrativeExplorerService:
         self.naked_bible_lookup_provider = naked_bible_lookup_provider
         self.podcast_public_lookup_provider = podcast_public_lookup_provider
         self._canonical_library: Any | None = None
+        self._last_canonical_library: Any | None = None
+        self._projection_cache_lock = threading.RLock()
+        self._projection_cache: OrderedDict[tuple[Any, ...], dict[str, Any]] = OrderedDict()
 
     @staticmethod
     def _default_canonical_library() -> Any:
@@ -162,6 +169,12 @@ class NarrativeExplorerService:
         # CKL is authoritative for the exploration. If this lookup cannot run,
         # do not hide the failure behind a projection with empty CKL coverage.
         canonical_lookup = self._lookup_canonical(reference)
+        cache_key = self._projection_cache_key(passage, verse_start, verse_end)
+        if cache_key is not None:
+            with self._projection_cache_lock:
+                cached = self._projection_cache.get(cache_key)
+            if cached is not None:
+                return cached
         lookup_arguments = {
             "book": str(passage["book"]),
             "chapter": int(passage["chapter"]),
@@ -201,7 +214,7 @@ class NarrativeExplorerService:
                 )
 
         with diagnostic_stage("narrative_projection_building"):
-            result = project_narrative_explorer(
+            projection = project_narrative_explorer(
                 reference,
                 canonical_lookup=canonical_lookup,
                 map_lookup=map_lookup,
@@ -209,10 +222,78 @@ class NarrativeExplorerService:
                 naked_bible_lookup=naked_bible_lookup,
                 podcast_public_lookup=podcast_public_lookup,
                 source_resolver=self._lookup_bridge_source,
-            ).to_dict()
+            )
+            # Release lookup containers before the JSON-compatible conversion so
+            # only the projected item graph stays live during serialization.
+            del canonical_lookup, map_lookup, archaeology_lookup
+            del naked_bible_lookup, podcast_public_lookup, lookup_arguments
+            result = projection.to_dict(copy=False)
+            del projection
         with diagnostic_stage("narrative_projection_validation"):
             validate_projection(result)
+        if cache_key is not None:
+            with self._projection_cache_lock:
+                self._projection_cache.clear()
+                self._projection_cache[cache_key] = result
         return result
+
+    def _projection_cache_key(
+        self,
+        passage: Mapping[str, Any],
+        verse_start: int | None,
+        verse_end: int | None,
+    ) -> tuple[Any, ...] | None:
+        if any(
+            provider is not None
+            for provider in (
+                self.maps_lookup_provider,
+                self.archaeology_lookup_provider,
+                self.naked_bible_lookup_provider,
+                self.podcast_public_lookup_provider,
+            )
+        ):
+            return None
+        library = self._last_canonical_library
+        if library is None:
+            return None
+        try:
+            inventory = ""
+            inventory_fingerprint = getattr(library, "inventory_fingerprint", None)
+            if callable(inventory_fingerprint):
+                inventory = str(inventory_fingerprint() or "")
+            study_path, _ = study_database_signature(self.study_db_path)
+            repository = getattr(library, "repository", None)
+            ckl_path = getattr(repository, "path", None)
+
+            def path_signature(value: Any) -> tuple[Any, ...] | None:
+                if not value:
+                    return None
+                parts: list[Any] = []
+                for suffix in ("", "-wal", "-shm"):
+                    try:
+                        stat = Path(f"{value}{suffix}").stat()
+                        parts.append((stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns))
+                    except OSError:
+                        parts.append(None)
+                return tuple(parts)
+
+            return (
+                str(passage.get("reference") or ""),
+                str(passage.get("scope") or ""),
+                verse_start,
+                verse_end,
+                id(library),
+                inventory,
+                str(study_path),
+                path_signature(study_path),
+                path_signature(ckl_path),
+                public_beta_signature(),
+                id(naked_bible_service.public_observations),
+                podcast_public.public_source_signature(),
+                id(public_passage_observations),
+            )
+        except Exception:  # noqa: BLE001 - cache is an optimization only
+            return None
 
     @staticmethod
     def _resolve_passage(
@@ -258,6 +339,7 @@ class NarrativeExplorerService:
                 with diagnostic_stage("ckl_repository_initialization"):
                     self._canonical_library = provider()
                 library = self._canonical_library
+            self._last_canonical_library = library
             lookup = getattr(library, "retrieve_by_scripture_reference", None)
             if not callable(lookup):
                 raise TypeError("canonical Scripture retrieval is unavailable")
@@ -375,10 +457,20 @@ class NarrativeExplorerService:
                     "url": observation.get("official_source_url"),
                     "source_type": "podcast_episode",
                 }]
-                subjects = [str(value) for value in observation.get("research_subjects") or []]
-                relationships = list(observation.get("scripture_relationships") or [])
+                subjects = observation.get("research_subjects")
+                if not isinstance(subjects, list):
+                    subjects = [str(value) for value in subjects or []]
+                relationships = observation.get("scripture_relationships")
+                if not isinstance(relationships, list):
+                    relationships = list(relationships or [])
                 disclosure = str(source.disclosure or observation.get("ai_disclosure") or "")
                 publication_status = str(observation.get("publication_status") or "eligible").strip().casefold()
+                qualifications = observation.get("interpretive_qualifications")
+                if not isinstance(qualifications, list):
+                    qualifications = list(qualifications or [])
+                competing = observation.get("competing_interpretations")
+                if not isinstance(competing, list):
+                    competing = list(competing or [])
                 record = {
                     "id": f"{source_id}:{observation_id}",
                     "observation_id": observation_id,
@@ -396,9 +488,6 @@ class NarrativeExplorerService:
                     "evidence_category": (observation.get("evidence_classifications") or [""])[0],
                     "evidence_type": (observation.get("evidence_classifications") or [""])[0],
                     "scripture_relationships": relationships,
-                    "scripture_references": relationships,
-                    "primary_scripture_references": list(observation.get("primary_scripture_references") or []),
-                    "related_scripture_references": list(observation.get("related_scripture_references") or []),
                     "sources": sources,
                     "source_ids": [source["id"] for source in sources],
                     "subject_ids": subjects,
@@ -408,32 +497,8 @@ class NarrativeExplorerService:
                     "review_status": "draft" if publication_status in {"public_beta", "community_beta", "community_review"} else "reviewed",
                     "review_label": observation.get("review_label") or "",
                     "beta_disclosure": disclosure,
-                    "interpretive_qualifications": list(observation.get("interpretive_qualifications") or []),
-                    "competing_interpretations": list(observation.get("competing_interpretations") or []),
-                    "source_metadata": {
-                        "source_id": source_id,
-                        "source_label": source.label,
-                        "source_name": source.source.get("name"),
-                        "source_attribution": source.source.get("attribution"),
-                        "source_disclosure": disclosure,
-                        "beta_disclosure": disclosure,
-                        "episode_id": episode_id,
-                        "episode_title": episode_title,
-                        "episode": {"id": episode_id, "title": episode_title},
-                        "speaker": speaker,
-                        "official_source_url": observation.get("official_source_url"),
-                        "source_locators": list(observation.get("source_locators") or []),
-                        "scripture_relationships": relationships,
-                        "speaker_argument_summary": observation.get("speaker_argument_summary"),
-                        "evidence_boundary_note": observation.get("evidence_boundary_note"),
-                        "interpretive_qualifications": list(observation.get("interpretive_qualifications") or []),
-                        "competing_interpretations": list(observation.get("competing_interpretations") or []),
-                        "ai_assisted": bool(observation.get("ai_assisted")),
-                        "ai_disclosure": observation.get("ai_disclosure"),
-                        "provenance": observation.get("provenance") or {},
-                        "publication_status": publication_status,
-                        "review_label": observation.get("review_label") or "",
-                    },
+                    "interpretive_qualifications": qualifications,
+                    "competing_interpretations": competing,
                 }
                 records.append(record)
         return DomainLookup(

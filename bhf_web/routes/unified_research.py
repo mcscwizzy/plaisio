@@ -7,9 +7,10 @@ from typing import Any
 
 from fastapi import FastAPI, Query
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 
 from ..offline import build_public_podcast_projection
+from ..streaming_json import stream_json_response
 from ..services import podcast_public
 from ..services.research_trails import ResearchTrailError
 from ..services.unified_research import UnifiedResearchError, UnifiedResearchService
@@ -195,13 +196,13 @@ def register_unified_research_routes(
             headers=PUBLIC_HEADERS,
         )
 
-    @app.get("/api/research/podcast-sources/offline", response_class=JSONResponse)
-    async def podcast_public_offline_projection() -> JSONResponse:
+    @app.get("/api/research/podcast-sources/offline", response_class=StreamingResponse)
+    async def podcast_public_offline_projection() -> StreamingResponse:
         try:
             projection = await run_in_threadpool(build_public_podcast_projection)
         except Exception:  # noqa: BLE001 - offline projection never exposes private detail
             return JSONResponse({"error": "podcast_offline_projection_unavailable"}, status_code=503, headers=PREVIEW_HEADERS)
-        return JSONResponse(projection, headers=PUBLIC_HEADERS)
+        return stream_json_response(projection, headers=PUBLIC_HEADERS)
 
     @app.get("/api/research/podcast-sources/{source_id}", response_class=JSONResponse)
     async def podcast_public_source(source_id: str) -> JSONResponse:

@@ -163,7 +163,7 @@ class DomainLookup:
         object.__setattr__(self, "reason_code", normalized_reason or None)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class PassageProjection:
     reference: str
     book: str
@@ -183,7 +183,7 @@ class PassageProjection:
         }
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class DomainCoverage:
     domain: Domain
     source_domain: str
@@ -195,7 +195,7 @@ class DomainCoverage:
     missing_subdomains: tuple[str, ...] = ()
     description: str = ""
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self, *, copy: bool = True) -> dict[str, Any]:
         return _jsonable({
             "domain": self.domain,
             "source_domain": self.source_domain,
@@ -206,10 +206,10 @@ class DomainCoverage:
             "reason_code": self.reason_code,
             "missing_subdomains": self.missing_subdomains,
             "description": self.description,
-        })
+        }, copy=copy)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class ProjectionSection:
     id: str
     state: CoverageState
@@ -217,17 +217,17 @@ class ProjectionSection:
     source_domains: tuple[str, ...]
     description: str
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self, *, copy: bool = True) -> dict[str, Any]:
         return _jsonable({
             "id": self.id,
             "state": self.state,
             "item_ids": self.item_ids,
             "source_domains": self.source_domains,
             "description": self.description,
-        })
+        }, copy=copy)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class NavigationDestination:
     id: str
     kind: str
@@ -235,7 +235,7 @@ class NavigationDestination:
     href: str
     selection_required: bool = False
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self, *, copy: bool = True) -> dict[str, Any]:
         result: dict[str, Any] = {
             "id": self.id,
             "kind": self.kind,
@@ -244,29 +244,29 @@ class NavigationDestination:
         }
         if self.selection_required:
             result["selection_required"] = self.selection_required
-        return _jsonable(result)
+        return _jsonable(result, copy=copy)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class ProjectedSource:
     id: str
     details_available: bool
     bibliographic_details: Mapping[str, Any] | None = None
     unavailable_reason: str | None = None
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self, *, copy: bool = True) -> dict[str, Any]:
         result: dict[str, Any] = {
             "id": self.id,
             "details_available": self.details_available,
         }
         if self.bibliographic_details:
-            result["bibliographic_details"] = _jsonable(self.bibliographic_details)
+            result["bibliographic_details"] = _jsonable(self.bibliographic_details, copy=copy)
         if self.unavailable_reason:
             result["unavailable_reason"] = self.unavailable_reason
         return result
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class ProjectedItem:
     id: str
     domain: str
@@ -314,7 +314,7 @@ class ProjectedItem:
     section_ids: tuple[str, ...] = ()
     navigation: NavigationDestination | None = None
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self, *, copy: bool = True) -> dict[str, Any]:
         result: dict[str, Any] = {
             "id": self.id,
             "domain": self.domain,
@@ -360,12 +360,12 @@ class ProjectedItem:
             "geometry_displayable": self.geometry_displayable,
             "geometry_display_reason": self.geometry_display_reason,
             "section_ids": self.section_ids,
-            "navigation": self.navigation.to_dict() if self.navigation is not None else None,
+            "navigation": self.navigation.to_dict(copy=copy) if self.navigation is not None else None,
         }
-        return _jsonable(result)
+        return _jsonable(result, copy=copy)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class ProjectionConnection:
     id: str
     source_id: str
@@ -380,7 +380,7 @@ class ProjectionConnection:
     curation: Mapping[str, Any] | None = None
     _authored_notes: Any = field(default=None, repr=False, compare=False)
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self, *, copy: bool = True) -> dict[str, Any]:
         return _jsonable({
             "id": self.id,
             "source_id": self.source_id,
@@ -393,10 +393,10 @@ class ProjectionConnection:
             "temporal_layer": self.temporal_layer,
             "basis": self.basis,
             "curation": self.curation,
-        })
+        }, copy=copy)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class NarrativeExplorerProjection:
     schema_version: str
     passage: PassageProjection
@@ -407,16 +407,16 @@ class NarrativeExplorerProjection:
     navigation: tuple[NavigationDestination, ...] = ()
     related_passages: Mapping[str, Any] = field(default_factory=dict)
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self, *, copy: bool = True) -> dict[str, Any]:
         result = {
             "schema_version": self.schema_version,
             "passage": self.passage.to_dict(),
-            "coverage": [entry.to_dict() for entry in self.coverage],
-            "sections": [entry.to_dict() for entry in self.sections],
-            "items": [item.to_dict() for item in self.items],
-            "connections": [edge.to_dict() for edge in self.connections],
-            "navigation": [destination.to_dict() for destination in self.navigation],
-            "related_passages": _jsonable(self.related_passages),
+            "coverage": [entry.to_dict(copy=copy) for entry in self.coverage],
+            "sections": [entry.to_dict(copy=copy) for entry in self.sections],
+            "items": [item.to_dict(copy=copy) for item in self.items],
+            "connections": [edge.to_dict(copy=copy) for edge in self.connections],
+            "navigation": [destination.to_dict(copy=copy) for destination in self.navigation],
+            "related_passages": _jsonable(self.related_passages, copy=copy),
         }
         validate_projection(result)
         return result
@@ -1139,7 +1139,7 @@ def _project_external_lookup(
             "description",
         )
         temporal_relations = tuple(
-            deepcopy(anchor["temporal_relation"])
+            anchor["temporal_relation"]
             for anchor in applicable
             if anchor.get("temporal_relation") not in (None, "")
         )
@@ -1172,9 +1172,9 @@ def _project_external_lookup(
             assertion_type=_optional_text(record.get("assertion_type")),
             source_ids=source_ids,
             sources=source_records,
-            passage_anchors=tuple(deepcopy(dict(anchor)) for anchor in anchors),
+            passage_anchors=tuple(dict(anchor) for anchor in anchors),
             applicable_passage_anchors=tuple(
-                deepcopy(dict(anchor)) for anchor in applicable
+                dict(anchor) for anchor in applicable
             ),
             related_passages=tuple(_text(anchor.get("reference")) for anchor in applicable),
             original_relationship_types=tuple(
@@ -1182,22 +1182,22 @@ def _project_external_lookup(
                 for relationship in (_optional_text(anchor.get("relationship")) for anchor in anchors)
                 if relationship
             ),
-            confidence=deepcopy(record.get("confidence")),
-            certainty=deepcopy(record.get("certainty")),
-            dispute_status=deepcopy(record.get("dispute_status")),
+            confidence=record.get("confidence"),
+            certainty=record.get("certainty"),
+            dispute_status=record.get("dispute_status"),
             interpretation_state=_interpretation_state(record),
-            review_status=deepcopy(record.get("review_status")),
-            content_status=deepcopy(record.get("content_status")),
-            human_review_required=deepcopy(record.get("human_review_required")),
-            temporal_relation=deepcopy(temporal_relation),
+            review_status=record.get("review_status"),
+            content_status=record.get("content_status"),
+            human_review_required=record.get("human_review_required"),
+            temporal_relation=temporal_relation,
             temporal_relations=temporal_relations,
-            temporal_scope=deepcopy(record.get("temporal_scope")),
+            temporal_scope=record.get("temporal_scope"),
             rationale=_external_rationale(record),
             source_metadata=source_data,
             geography_kind=geography_kind,
             physical_identification_status=_physical_identification_status(record),
-            place_identification_confidence=deepcopy(
-                record.get("place_identification_confidence", record.get("identification_confidence", "unknown"))
+            place_identification_confidence=record.get(
+                "place_identification_confidence", record.get("identification_confidence", "unknown")
             ),
             stored_coordinates=stored_coordinates,
             coordinates_displayable=coordinates_displayable,
@@ -1230,7 +1230,7 @@ def _project_external_lookup(
                         "kind": f"{lookup.domain}_scripture_anchor",
                         "record_id": original_id,
                         "reference": _text(anchor.get("reference")),
-                        "anchor_metadata": deepcopy(dict(anchor)),
+                        "anchor_metadata": dict(anchor),
                     },
                 ),
             )
@@ -1294,17 +1294,17 @@ def _external_anchor_entries(record: Mapping[str, Any], domain: Domain) -> list[
                 anchor: dict[str, Any] = {
                     "reference": reference,
                     "source_field": key,
-                    "source_anchor": deepcopy(dict(data) if data else raw),
+                    "source_anchor": dict(data) if data else raw,
                 }
                 if relationship:
                     anchor["relationship"] = relationship
                 if data:
                     temporal = data.get("temporal_relation")
                     if temporal not in (None, ""):
-                        anchor["temporal_relation"] = deepcopy(temporal)
+                        anchor["temporal_relation"] = temporal
                     notes = data.get("notes") or data.get("relationship_notes")
                     if notes not in (None, ""):
-                        anchor["notes"] = deepcopy(notes)
+                        anchor["notes"] = notes
                     for metadata_key in (
                         "weight",
                         "relevance_rationale",
@@ -1318,7 +1318,7 @@ def _external_anchor_entries(record: Mapping[str, Any], domain: Domain) -> list[
                         "role",
                     ):
                         if data.get(metadata_key) not in (None, ""):
-                            anchor[metadata_key] = deepcopy(data[metadata_key])
+                            anchor[metadata_key] = data[metadata_key]
                 seen.add(signature)
                 result.append(anchor)
     return result
@@ -1586,11 +1586,11 @@ def _external_source_index(
     if top_level_source_id:
         fallback = dict(sources.get(top_level_source_id, {}))
         for key, value in primary.items():
-            fallback.setdefault(key, deepcopy(value))
+            fallback.setdefault(key, value)
         fallback.setdefault("id", top_level_source_id)
         for source_key in ("source_name", "source_url", "license", "notes"):
             if record.get(source_key) not in (None, ""):
-                fallback.setdefault(source_key, deepcopy(record[source_key]))
+                fallback.setdefault(source_key, record[source_key])
         sources[top_level_source_id] = fallback
     return tuple(source_ids), sources
 
@@ -1622,7 +1622,7 @@ def _project_external_source(
         "source_url",
     )
     details = {
-        key: deepcopy(source[key])
+        key: source[key]
         for key in fields
         if key in source and source[key] not in (None, "", [])
     }
@@ -1706,7 +1706,7 @@ def _external_source_metadata(record: Mapping[str, Any], domain: Domain) -> dict
     result: dict[str, Any] = {"record_kind": _external_record_kind(record, domain)}
     for key in keys:
         if key in record and record[key] not in (None, "", []):
-            result[key] = deepcopy(record[key])
+            result[key] = record[key]
     return result
 
 
@@ -1730,7 +1730,7 @@ def _external_rationale(record: Mapping[str, Any]) -> dict[str, Any]:
         "beta_disclosure",
     )
     return {
-        key: deepcopy(record[key])
+        key: record[key]
         for key in keys
         if key in record and record[key] not in (None, "", [])
     }
@@ -2570,17 +2570,38 @@ def _string_values(value: Any) -> tuple[str, ...]:
     return tuple(result)
 
 
-def _jsonable(value: Any) -> Any:
+def _jsonable(value: Any, *, copy: bool = True) -> Any:
     if isinstance(value, Mapping):
+        if not copy and type(value) is dict:
+            clean = True
+            for key, item in value.items():
+                if type(key) is not str or _is_personal_data_key(key):
+                    clean = False
+                    break
+                converted = _jsonable(item, copy=False)
+                if converted is not item:
+                    clean = False
+                    break
+            if clean:
+                return value
         return {
-            str(key): _jsonable(item)
+            str(key): _jsonable(item, copy=copy)
             for key, item in value.items()
             if not _is_personal_data_key(key)
         }
+    if not copy and type(value) is list:
+        clean = True
+        for item in value:
+            converted = _jsonable(item, copy=False)
+            if converted is not item:
+                clean = False
+                break
+        if clean:
+            return value
     if isinstance(value, (list, tuple)):
-        return [_jsonable(item) for item in value]
+        return [_jsonable(item, copy=copy) for item in value]
     if isinstance(value, set):
-        return [_jsonable(item) for item in sorted(value, key=lambda item: str(item))]
+        return [_jsonable(item, copy=copy) for item in sorted(value, key=lambda item: str(item))]
     if value is None or isinstance(value, (str, int, float, bool)):
         return value
     return deepcopy(value)
