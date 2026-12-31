@@ -178,7 +178,7 @@
       if (state.scope !== "passage") {
         const catalogueNote = document.createElement("p");
         catalogueNote.className = "unified-research-catalogue-note";
-        catalogueNote.textContent = "Naked Bible episode catalogue entries do not imply a research observation; passage research includes separately reviewed, publication-eligible observations and clearly labeled AI-assisted community beta research from the public beta and community review collections (not formally reviewed scholarship). Catalogue-only episodes have no public research observations.";
+        catalogueNote.textContent = "Podcast episode catalogue entries do not imply a research observation; source metadata is separate. Passage research includes separately reviewed, publication-eligible observations and clearly labeled AI-assisted public beta or community review observations from each explicitly enabled public source. Each source keeps its own label, attribution, disclosure, and official episode links. Catalogue-only episodes have no public research observations.";
         root.append(catalogueNote);
       }
     }
@@ -390,6 +390,10 @@
     }
 
     function associationStatusLabel(reference) {
+      const basis = String(reference?.relationship_basis || "").trim().toLowerCase();
+      if (basis === "explicit" || basis === "inferred") {
+        return `${basis === "explicit" ? "Explicit" : "Inferred"} Scripture relationship`;
+      }
       const label = String(reference?.review_label || "").trim();
       if (label) return label;
       const status = String(reference?.association_status || "").trim().toLowerCase();
@@ -416,6 +420,11 @@
       if (record.source_id === "naked_bible_podcast") {
         if (review === "reviewed") return "Reviewed Naked Bible research";
         return review ? `Naked Bible research · ${review}` : "";
+      }
+      if (record.source_id) {
+        const label = String(record.source_label || "Podcast").trim() || "Podcast";
+        if (review === "reviewed") return `Reviewed ${label} research`;
+        return review ? `${label} research · ${review}` : "";
       }
       return "";
     }
@@ -445,6 +454,13 @@
         article.append(note);
       }
       const metadata = record.source_metadata || {};
+      const sourceDisclosure = String(metadata.source_disclosure || record.source_disclosure || "").trim();
+      if (sourceDisclosure) {
+        const note = document.createElement("p");
+        note.className = "unified-research-disclosure";
+        note.textContent = sourceDisclosure;
+        article.append(note);
+      }
       const competing = Array.isArray(metadata.competing_interpretations) ? metadata.competing_interpretations : [];
       if (competing.length) {
         const note = document.createElement("p");
@@ -465,6 +481,7 @@
         references.textContent = record.references.map((entry) => [
           entry.reference,
           entry.relationship ? entry.relationship.replaceAll("_", " ") : "",
+          entry.reference_role && entry.reference_role !== "related" ? String(entry.reference_role).replaceAll("_", " ") : "",
           associationStatusLabel(entry),
         ].filter(Boolean).join(" · ")).join("; ");
         article.append(references);

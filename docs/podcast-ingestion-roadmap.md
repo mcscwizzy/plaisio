@@ -1,7 +1,7 @@
 # PLAISIO podcast research ingestion roadmap
 
 Status: PRI1 roadmap with implementation status for PRI2, PRI3, PRI4, PRI5,
-PRI6, PRI7, and PRI8. PRI9-PRI10 remain unstarted.
+PRI6, PRI7, PRI8, and PRI9. PRI10 remains unstarted.
 
 The roadmap has ten phases (PRI1-PRI10). A phase cannot be skipped. Worker
 orchestration (PRI4) comes before research extraction (PRI5). The private,
@@ -449,7 +449,8 @@ synthetic fixtures and fake Git/GitHub executables only; see the
 [operational runbook](podcast-ingestion-operations-runbook.md). The PR remains
 draft. No real podcast material or research was ingested or published, no real
 GitHub publication action was performed, actual operator-attended Freebuff
-synthetic smoke execution remains outstanding, and PRI9 has not started.
+synthetic smoke execution remains outstanding. PRI9 is implemented for review;
+see the [PRI9 report](podcast-ingestion-pri9-report.md). PRI10 has not started.
 
 Entry condition: PRI7 console core accepted. Operator workflow and security
 review are approved.
@@ -504,6 +505,13 @@ Acceptance criteria:
    weakened.
 
 ## PRI9 - Source-independent runtime adapters, CKP protection, scale, and packaging acceptance
+
+Status: implemented for review on the existing draft PR to `preview` with
+synthetic sources only; see the [PRI9 report](podcast-ingestion-pri9-report.md).
+No new production source was enabled, no synthetic research was published to
+the live application, and the PR remains draft. Production Docker and hosted
+Vercel size confirmation remain blocked in the local environment as documented
+in the report. PRI10 has not started.
 
 Entry condition: PRI8 console accepted. No new source is publicly enabled
 unless its publication gates are approved.

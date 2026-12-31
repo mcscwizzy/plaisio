@@ -1,7 +1,7 @@
 # PLAISIO podcast research ingestion architecture
 
-Status: PRI1 architecture design with PRI2, PRI3, PRI4, PRI5, PRI6, PRI7, and
-PRI8 implementation notes. Later phases remain target design. No podcast transcripts, audio,
+Status: PRI1 architecture design with PRI2, PRI3, PRI4, PRI5, PRI6, PRI7,
+PRI8, and PRI9 implementation notes. Later phases remain target design. No podcast transcripts, audio,
 observations, or source records were acquired from real sources for these
 phases. The delivery
 roadmap has ten phases (PRI1-PRI10) and includes the PLAISIO Research Console as
@@ -53,6 +53,11 @@ honest worker states/recovery and synthetic smoke status, hardened backup
 dry-run/rollback, and deployment exclusion coverage. See the
 [PRI8 report](podcast-ingestion-pri8-report.md) and
 [operational runbook](podcast-ingestion-operations-runbook.md).
+PRI9 implements the read-only, registry-driven public podcast runtime adapter
+(`bhf_web/services/podcast_public.py`), generic Research Library, Narrative
+Explorer, trails, frontend source labels, and offline/PWA projection, plus
+publication artifact validation and synthetic scale/packaging acceptance. See
+the [PRI9 report](podcast-ingestion-pri9-report.md). PRI10 remains unstarted.
 
 ## Purpose and constraints
 
@@ -732,8 +737,9 @@ exclusion tests. See the [PRI7 report](podcast-ingestion-pri7-report.md),
 [PRI8 report](podcast-ingestion-pri8-report.md), and
 [operational runbook](podcast-ingestion-operations-runbook.md) for implemented
 pages, startup, screenshots, operations, and limitations. Actual
-operator-attended Freebuff smoke execution remains outstanding; PRI9 has not
-started.
+operator-attended Freebuff smoke execution remains outstanding. PRI9 is
+implemented with a read-only public runtime adapter and acceptance evidence;
+see the [PRI9 report](podcast-ingestion-pri9-report.md). PRI10 has not started.
 
 ### Purpose and stack
 

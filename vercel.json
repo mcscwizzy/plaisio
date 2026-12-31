@@ -13,7 +13,7 @@
     "bhf_web/app.py": {
       "maxDuration": 60,
       "excludeFiles": "{.bhf-data/**,build/**}",
-      "includeFiles": "{framework/canonical_library/**,framework/lexical/**,framework/commentary/data/tyndale.sqlite,bhf_web/data/naked_bible_public.json,bhf_web/data/naked_bible_public_beta.json,bhf_web/data/naked_bible_community_beta.json}"
+      "includeFiles": "{framework/canonical_library/**,framework/lexical/**,framework/commentary/data/tyndale.sqlite,bhf_web/data/naked_bible_public.json,bhf_web/data/naked_bible_public_beta.json,bhf_web/data/naked_bible_community_beta.json,bhf_web/data/podcast_public_sources.json,bhf_web/data/podcast-publication/**}"
     }
   }
 }

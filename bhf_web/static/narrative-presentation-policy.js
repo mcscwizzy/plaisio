@@ -56,7 +56,7 @@
     if (AUDITED_RECORDS[id]) return AUDITED_RECORDS[id].tier;
     if (String(item?.domain || "").toLowerCase() === "maps"
       || String(item?.domain || "").toLowerCase() === "archaeology") return "available_on_demand";
-    if (String(item?.domain || "").toLowerCase() === "naked_bible") {
+    if (["naked_bible", "podcast_public"].includes(String(item?.domain || "").toLowerCase())) {
       return hasDirectPassageAnchor(item) && hasUsefulBibliography(item)
         ? "available_on_demand"
         : "withheld_from_reader_promotion";
@@ -85,6 +85,13 @@
     if (String(item?.domain || "").toLowerCase() === "maps") return "The location and its map source are described below.";
     if (String(item?.domain || "").toLowerCase() === "archaeology") return "This identifies a linked archaeology source; the source alone does not establish how it relates to the passage.";
     if (String(item?.domain || "").toLowerCase() === "naked_bible") return "AI-assisted community beta research from the Naked Bible Podcast; not formally reviewed scholarship. The episode source is cited and recorded qualifications remain part of this record.";
+    if (String(item?.domain || "").toLowerCase() === "podcast_public") {
+      const metadata = item?.source_metadata && typeof item.source_metadata === "object" ? item.source_metadata : {};
+      const disclosure = String(metadata.source_disclosure || metadata.beta_disclosure || item?.beta_disclosure || "").trim();
+      const label = String(metadata.source_label || item?.source_label || "published podcast source").trim();
+      if (disclosure) return `${label}: ${disclosure}`;
+      return `Published podcast research from ${label}; not formally reviewed scholarship. The episode source is cited and recorded qualifications remain part of this record.`;
+    }
     const audit = AUDITED_RECORDS[recordId(item)];
     if (!audit) return "The source is cited, but its support for this claim was not independently checked.";
     if (!audit.source_checked) return "The cited source could not be checked well enough to confirm this claim.";

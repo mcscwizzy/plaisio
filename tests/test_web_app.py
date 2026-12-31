@@ -1346,12 +1346,12 @@ class WebAppTests(unittest.TestCase):
         self.assertIn('src="/static/lexicon-alignment.js?v=20261227lx4final1"', response["body"])
         self.assertIn('src="/static/companion-context.js?v=20261218discoveryfix1"', response["body"])
         self.assertIn('src="/static/companion-context-controller.js?v=20261219research2"', response["body"])
-        self.assertIn('src="/static/companion-discoveries.js?v=20261224phase6f1"', response["body"])
-        self.assertIn('src="/static/resource-router.js?v=20261227lx6"', response["body"])
+        self.assertIn('src="/static/companion-discoveries.js?v=20261230pri9"', response["body"])
+        self.assertIn('src="/static/resource-router.js?v=20261230pri9"', response["body"])
         self.assertIn('src="/static/companion-history.js?v=20261224safari1"', response["body"])
-        self.assertIn('src="/static/study-companion.js?v=20261228reader1"', response["body"])
-        self.assertIn('src="/static/unified-research-library.js?v=20261224phase6f1"', response["body"])
-        self.assertIn('src="/static/research-trail-reader.js?v=20261224safari1"', response["body"])
+        self.assertIn('src="/static/study-companion.js?v=20261230pri9"', response["body"])
+        self.assertIn('src="/static/unified-research-library.js?v=20261230pri9"', response["body"])
+        self.assertIn('src="/static/research-trail-reader.js?v=20261230pri9"', response["body"])
         self.assertIn('href="/static/vendor/leaflet/leaflet.css"', response["body"])
         self.assertNotIn("http://bhf.thewalkerclan.synology.me/static/", response["body"])
 
@@ -1413,7 +1413,7 @@ class WebAppTests(unittest.TestCase):
         self.assertIn('/static/styles/lexicon.css?v=20261227lx7', service_worker["body"])
         self.assertIn('/static/lexicon-alignment.js?v=20261227lx4final1', service_worker["body"])
         self.assertIn('/static/styles/companion.css?v=20261228reader1', service_worker["body"])
-        self.assertIn('/static/research-trail-reader.js?v=20261224safari1', service_worker["body"])
+        self.assertIn('/static/research-trail-reader.js?v=20261230pri9', service_worker["body"])
         self.assertIn('/static/htmx-study-panels.js?v=20261219personalstudy1', service_worker["body"])
         self.assertIn('/static/htmx-lite.js?v=20261228reader1', service_worker["body"])
         self.assertIn('/static/companion-context.js', service_worker["body"])
@@ -1447,7 +1447,7 @@ class WebAppTests(unittest.TestCase):
         self.assertIn("installed_translations", offline_data["offline_boundary"]["available"])
         self.assertEqual(
             [pack["id"] for pack in offline_data["packs"]],
-            ["core", "study", "maps", "sources", "archaeology", "lexicon"],
+            ["core", "study", "maps", "sources", "archaeology", "lexicon", "podcast_public"],
         )
         self.assertTrue(offline_data["packs"][0]["required"])
         self.assertIn("mutationQueue", offline_data["client_stores"])
@@ -1474,7 +1474,7 @@ class WebAppTests(unittest.TestCase):
         for path, version in sorted(versioned):
             self.assertIn(f'"/static{path}?v={version}"', service_worker)
 
-        self.assertIn('const CACHE_VERSION = "v89"', service_worker)
+        self.assertIn('const CACHE_VERSION = "v90"', service_worker)
         for obsolete in (
             "phase5d5",
             "/static/style.css?v=20261221nav1",
@@ -1520,6 +1520,7 @@ class WebAppTests(unittest.TestCase):
         self.assertIn("data-offline-pack=\"study\"", index["body"])
         self.assertIn("data-offline-pack=\"maps\"", index["body"])
         self.assertIn("data-offline-pack=\"sources\"", index["body"])
+        self.assertIn("data-offline-pack=\"podcast_public\"", index["body"])
         self.assertIn("data-offline-sync-retry", index["body"])
         self.assertIn("data-offline-sync-list", index["body"])
         self.assertIn("data-pwa-install", index["body"])

@@ -64,7 +64,7 @@ reading result.
 
 ## Cache and offline changes
 
-- Shell cache version: `v89` (`bhf-shell-v89`, `bhf-static-v89`).
+- Shell cache version: `v90` (`bhf-shell-v90`, `bhf-static-v90`).
 - Versioned reader asset key: `20261228reader1` for `style.css`,
   `styles/fonts.css`, `styles/reader.css`, `styles/companion.css`,
   `styles/utilities.css`, `reader-appearance.js`, `htmx-lite.js`, and

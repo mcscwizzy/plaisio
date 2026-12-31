@@ -93,6 +93,8 @@ def category(path: str) -> str:
         return "bundled Bible/agent data"
     if path.startswith("bhf_web/static/"):
         return "web static assets"
+    if path == "bhf_web/data/podcast_public_sources.json" or path.startswith("bhf_web/data/podcast-publication/"):
+        return "public podcast registry and artifacts"
     if path.startswith("bhf_web/data/"):
         return "Naked Bible public data"
     if path.startswith("bhf_web/"):
@@ -154,6 +156,22 @@ def main() -> int:
             "object_ceiling": round(687 * total_ckl_factor) if total_ckl_factor else None,
         }
 
+    registry_path = ROOT / "bhf_web/data/podcast_public_sources.json"
+    publication_root = ROOT / "bhf_web/data/podcast-publication"
+    publication_files: list[dict[str, Any]] = []
+    if publication_root.is_dir():
+        for artifact_path in sorted(publication_root.rglob("*")):
+            if not artifact_path.is_file():
+                continue
+            relative = artifact_path.relative_to(ROOT).as_posix()
+            size = artifact_path.stat().st_size
+            publication_files.append({
+                "path": relative,
+                "bytes": size,
+                "mib": round(size / (1024 * 1024), 3),
+                "within_current_10_mib_budget": size <= 10 * 1024 * 1024,
+                "excluded_by_vercelignore": is_excluded(relative),
+            })
     report = {
         "method": "local static audit: tracked files minus .vercelignore plus generated Vercel CKL/Tyndale artifacts",
         "included_source": {
@@ -176,6 +194,18 @@ def main() -> int:
             "mib": round(staged_bytes / (1024 * 1024), 2),
             "mb_decimal": round(staged_bytes / 1_000_000, 2),
             "excludes": "Python runtime, installed Python dependencies, bytecode, and Vercel build output",
+        },
+        "podcast_public": {
+            "registry_path": "bhf_web/data/podcast_public_sources.json",
+            "registry_bytes": registry_path.stat().st_size if registry_path.is_file() else None,
+            "publication_files": publication_files,
+            "publication_total_bytes": sum(item["bytes"] for item in publication_files),
+            "single_source_artifact_budgets_bytes": {
+                "1x": 10 * 1024 * 1024,
+                "5x": 25 * 1024 * 1024,
+                "10x": 50 * 1024 * 1024,
+            },
+            "synthetic_growth_artifacts_are_temporary": True,
         },
         "documented_limits": {
             "standard_python_bundle_bytes": STANDARD_BUNDLE_BYTES,

@@ -700,7 +700,7 @@ test("companion and router wire the trail reader, history, passage return, and p
   assert.match(serviceWorkerSource, /requestUrl\.pathname\.startsWith\("\/api\/research\/trails\/"\)/);
   assert.match(serviceWorkerSource, /requestUrl\.pathname\.startsWith\("\/api\/research\/naked-bible\/observations\/"\)/);
   assert.match(serviceWorkerSource, /requestUrl\.pathname\.startsWith\("\/api\/research\/naked-bible\/collections\/"\)/);
-  assert.match(serviceWorkerSource, /\/static\/research-trail-reader\.js\?v=20261224safari1/);
+  assert.match(serviceWorkerSource, /\/static\/research-trail-reader\.js\?v=20261230pri9/);
   assert.match(templateSource, /research-trail-reader\.js/);
   assert.match(templateSource, /runtime_config\.publicResearchTrailsAvailable or runtime_config\.editorialPreviewEnabled/);
   assert.match(templateSource, /data-companion-trail-discovery/);

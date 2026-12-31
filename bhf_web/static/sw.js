@@ -1,4 +1,4 @@
-const CACHE_VERSION = "v89";
+const CACHE_VERSION = "v90";
 const SHELL_CACHE = `bhf-shell-${CACHE_VERSION}`;
 const STATIC_CACHE = `bhf-static-${CACHE_VERSION}`;
 // Shell-only release. Keep the existing offline API and pack responses.
@@ -65,15 +65,15 @@ const STATIC_ASSETS = [
   "/static/companion-history.js?v=20261224safari1",
   "/static/companion-viewport.js?v=20260811c",
   "/static/companion-sheet.js?v=20260811c",
-  "/static/narrative-presentation-policy.js?v=20261225researchcat1",
-  "/static/narrative-explorer.js?v=20261225researchcat1",
-  "/static/unified-research-library.js?v=20261224phase6f1",
-  "/static/research-trail-reader.js?v=20261224safari1",
-  "/static/resource-router.js?v=20261227lx6",
-  "/static/companion-discoveries.js?v=20261224phase6f1",
+  "/static/narrative-presentation-policy.js?v=20261230pri9",
+  "/static/narrative-explorer.js?v=20261230pri9",
+  "/static/unified-research-library.js?v=20261230pri9",
+  "/static/research-trail-reader.js?v=20261230pri9",
+  "/static/resource-router.js?v=20261230pri9",
+  "/static/companion-discoveries.js?v=20261230pri9",
   "/static/companion-locations.js?v=20261026a",
   "/static/companion-places-locations.js?v=20261221nav1",
-  "/static/study-companion.js?v=20261228reader1",
+  "/static/study-companion.js?v=20261230pri9",
   "/static/commentary.js?v=20261030a",
   "/static/pwa.js?v=20261227lx6",
   "/static/maps/MapPanel.js?v=20261225reader2",
@@ -510,6 +510,10 @@ function isLiveBackendJobRequest(url) {
 function isCacheableApiRequest(url) {
   if (isAiOnlyApiRequest(url)) {
     return false;
+  }
+  if (url.pathname === "/api/research/podcast-sources"
+    || url.pathname === "/api/research/podcast-sources/offline") {
+    return true;
   }
   return [
     "/api/offline/manifest",

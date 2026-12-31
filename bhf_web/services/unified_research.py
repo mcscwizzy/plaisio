@@ -26,6 +26,7 @@ from framework.canonical_library.scripture import scripture_reference_overlaps
 from ..map_service import get_biblical_place_markers, get_map_routes
 from .naked_bible import passage_observations as public_passage_observations
 from .naked_bible import public_beta_signature, public_observations
+from . import podcast_public
 from .naked_bible_editorial_preview import (
     COLLECTIONS,
     collection_observations,
@@ -52,6 +53,20 @@ SOURCE_LABELS = {
     "biblical_geography": "Biblical Geography",
     "naked_bible_podcast": "Naked Bible Podcast",
 }
+
+
+def _source_label_map() -> dict[str, str]:
+    labels = dict(SOURCE_LABELS)
+    try:
+        for descriptor in podcast_public.snapshot().descriptors:
+            labels[descriptor.source_id] = descriptor.label
+    except Exception:  # noqa: BLE001 - keep static labels if public source metadata is unavailable
+        pass
+    return labels
+
+
+def _source_label(source_id: str) -> str:
+    return _source_label_map().get(source_id, source_id)
 _SECTION_TO_SUBJECT = {subject_id: subject_id for subject_id, _label in SUBJECTS}
 _LANGUAGE_TYPES = LANGUAGE_TYPES
 _canonical_subjects = canonical_subjects
@@ -314,6 +329,7 @@ def _clone_facets(facets: dict[str, list[dict[str, Any]]]) -> dict[str, list[dic
 
 
 def _facets_for_indices(records: list[dict[str, Any]], indices: Any) -> dict[str, list[dict[str, Any]]]:
+    labels = _source_label_map()
     subjects: Counter[str] = Counter()
     sources: Counter[str] = Counter()
     evidence: Counter[str] = Counter()
@@ -331,7 +347,7 @@ def _facets_for_indices(records: list[dict[str, Any]], indices: Any) -> dict[str
             for key, _ in SUBJECTS if subjects[key]
         ],
         "sources": [
-            {"id": key, "label": SOURCE_LABELS[key], "count": sources[key]}
+            {"id": key, "label": labels.get(key, key), "count": sources[key]}
             for key in sorted(sources)
         ],
         "evidence_classifications": [
@@ -561,6 +577,46 @@ class UnifiedResearchService:
                 source_results["naked_bible_podcast"] = _source_result(
                     "naked_bible_podcast", [], complete=False, failed=True, reason=type(exc).__name__
                 )
+            passage_reference = _passage_reference(normalized)
+            try:
+                generic_snapshot = podcast_public.snapshot()
+            except Exception:  # noqa: BLE001 - public podcast config must not hide Naked Bible
+                generic_snapshot = None
+            if generic_snapshot is not None:
+                for descriptor in generic_snapshot.descriptors:
+                    if descriptor.adapter != podcast_public.GENERIC_ADAPTER:
+                        continue
+                    loaded = generic_snapshot.source(descriptor.source_id)
+                    if loaded is None:
+                        status = next(
+                            (entry for entry in generic_snapshot.statuses if entry.source_id == descriptor.source_id),
+                            None,
+                        )
+                        source_results[descriptor.source_id] = _source_result(
+                            descriptor.source_id, [], complete=False, failed=True,
+                            reason=status.reason if status else "PUBLICATION_SOURCE_UNAVAILABLE",
+                            label=descriptor.label,
+                        )
+                        continue
+                    try:
+                        generic_rows = []
+                        for item in loaded.observations:
+                            row = _from_podcast_public(item, source=loaded)
+                            if not _matches_reference_filter(row, passage_reference):
+                                continue
+                            if not _matches_selected_verses(row, normalized, selected_spans=selected_spans):
+                                continue
+                            generic_rows.append(row)
+                        source_results[descriptor.source_id] = _source_result(
+                            descriptor.source_id, generic_rows, complete=True,
+                            label=descriptor.label,
+                        )
+                        records.extend(generic_rows)
+                    except Exception as exc:  # noqa: BLE001 - one public podcast source stays isolated
+                        source_results[descriptor.source_id] = _source_result(
+                            descriptor.source_id, [], complete=False, failed=True,
+                            reason=type(exc).__name__, label=descriptor.label,
+                        )
         else:
             records, source_results = self._load_catalogue_sources()
         if scope in COLLECTIONS and scope not in PUBLIC_COLLECTIONS and not preview:
@@ -756,6 +812,42 @@ class UnifiedResearchService:
             source_results["naked_bible_podcast"] = _source_result(
                 "naked_bible_podcast", [], complete=False, failed=True, reason=type(exc).__name__
             )
+
+        try:
+            generic_snapshot = podcast_public.snapshot()
+        except Exception as exc:  # noqa: BLE001 - keep other library adapters available
+            generic_snapshot = None
+        if generic_snapshot is not None:
+            for descriptor in generic_snapshot.descriptors:
+                if descriptor.adapter != podcast_public.GENERIC_ADAPTER:
+                    continue
+                loaded = generic_snapshot.source(descriptor.source_id)
+                if loaded is None:
+                    status = next(
+                        (entry for entry in generic_snapshot.statuses if entry.source_id == descriptor.source_id),
+                        None,
+                    )
+                    source_results[descriptor.source_id] = _source_result(
+                        descriptor.source_id, [], complete=False, failed=True,
+                        reason=status.reason if status else "PUBLICATION_SOURCE_UNAVAILABLE",
+                        label=descriptor.label,
+                    )
+                    continue
+                try:
+                    generic_rows = [
+                        _from_podcast_public(item, source=loaded)
+                        for item in loaded.observations
+                    ]
+                    source_results[descriptor.source_id] = _source_result(
+                        descriptor.source_id, generic_rows, complete=True,
+                        label=descriptor.label,
+                    )
+                    records.extend(generic_rows)
+                except Exception as exc:  # noqa: BLE001 - one public podcast source stays isolated
+                    source_results[descriptor.source_id] = _source_result(
+                        descriptor.source_id, [], complete=False, failed=True,
+                        reason=type(exc).__name__, label=descriptor.label,
+                    )
         return records, source_results
 
     def _catalogue_dataset_signature(self, library: Any) -> tuple[Any, ...]:
@@ -776,6 +868,7 @@ class UnifiedResearchService:
             _sqlite_path_signature(study_path),
             _sqlite_path_signature(ckl_path),
             public_beta_signature(),
+            podcast_public.public_source_signature(),
             id(public_observations),
             id(get_biblical_place_markers),
             id(get_map_routes),
@@ -808,7 +901,11 @@ class UnifiedResearchService:
             finally:
                 if gc_was_enabled:
                     gc.enable()
-            if not any(template.get("status") == "failed" for template in templates.values()):
+            generic_ids = {source.source_id for source in podcast_public.snapshot().generic_sources}
+            if not any(
+                template.get("status") == "failed" and source_id not in generic_ids
+                for source_id, template in templates.items()
+            ):
                 self._catalogue_index = new_index
                 self._catalogue_index_signature = signature
             return new_index
@@ -1030,13 +1127,14 @@ def _source_result(
     reason: Any = None,
     reported_total: Any = None,
     draft_only: bool = False,
+    label: str | None = None,
 ) -> dict[str, Any]:
     status = "failed" if failed else "unavailable" if unavailable else "empty" if not records else "success"
     if not complete and not unavailable and not failed:
         status = "partial"
     return {
         "id": source_id,
-        "label": SOURCE_LABELS[source_id],
+        "label": label or SOURCE_LABELS.get(source_id, source_id),
         "status": status,
         "completeness": "complete" if complete else "unknown" if unavailable or failed else "partial",
         "total_matching_records": int(reported_total) if reported_total is not None and complete else len(records) if complete else None,
@@ -1356,6 +1454,118 @@ def _from_naked_bible(item: Mapping[str, Any], *, editorial: bool) -> dict[str, 
     return record
 
 
+def _from_podcast_public(item: Mapping[str, Any], *, source: Any) -> dict[str, Any]:
+    speaker = item.get("speaker") if isinstance(item.get("speaker"), Mapping) else {}
+    locators = item.get("source_locators") if isinstance(item.get("source_locators"), list) else []
+    relationships = item.get("scripture_relationships") if isinstance(item.get("scripture_relationships"), list) else []
+    references: list[dict[str, Any]] = []
+    for relationship in relationships:
+        if not isinstance(relationship, Mapping):
+            continue
+        references.append({
+            "reference": str(relationship.get("reference") or ""),
+            "relationship": str(relationship.get("relationship_type") or ""),
+            "relationship_basis": str(relationship.get("relationship_basis") or ""),
+            "reference_role": str(relationship.get("role") or ""),
+        })
+    if not references:
+        for role_key, relationship_type in (
+            ("primary_scripture_references", "primary_passage"),
+            ("related_scripture_references", "supporting_scripture"),
+        ):
+            for reference in item.get(role_key) or []:
+                if isinstance(reference, str) and reference.strip():
+                    references.append({
+                        "reference": reference.strip(),
+                        "relationship": relationship_type,
+                    })
+    locator_text = podcast_public.locator_text(locators)
+    observation_id = str(item.get("observation_id") or "")
+    episode_id = str(item.get("episode_id") or "")
+    episode_title = str(item.get("episode_title") or "Podcast observation")
+    publication_status = str(item.get("publication_status") or "eligible").strip().casefold()
+    community_review = publication_status == "community_review"
+    public_beta = publication_status in {"public_beta", "community_beta", "community_review"}
+    source_id = str(source.source_id)
+    source_label = str(source.label or source.source.get("name") or source_id)
+    disclosure = str(source.disclosure or item.get("ai_disclosure") or "")
+    record = _record(
+        source_id,
+        observation_id,
+        title=episode_title,
+        summary=item.get("observation") or "",
+        evidence=(item.get("evidence_classifications") or [""])[0],
+        references=references,
+        sources=[{
+            "id": f"{source_id}:episode:{episode_id}",
+            "title": episode_title,
+            "author": speaker.get("display_name"),
+            "publisher": source.source.get("name"),
+            "locator": locator_text,
+            "url": item.get("official_source_url"),
+            "source_type": "podcast_episode",
+        }],
+        subjects=item.get("research_subjects") or [],
+        record_kind="research_observation",
+        navigation={
+            "kind": "podcast_public_observation",
+            "target_id": observation_id,
+            "source_id": source_id,
+        },
+        relationship_basis=(
+            "recorded Scripture relationship" if references
+            else "general research without a supported passage anchor"
+        ),
+        review_status="draft" if public_beta else "reviewed",
+        content_status=(
+            publication_status if public_beta else "publication_eligible"
+        ),
+        qualifications=item.get("interpretive_qualifications") or [],
+        source_metadata={
+            "source_id": source_id,
+            "source_label": source_label,
+            "source_name": source.source.get("name"),
+            "source_attribution": source.source.get("attribution"),
+            "source_rights_statement": source.source.get("rights_statement"),
+            "source_disclosure": disclosure,
+            "speaker": speaker,
+            "episode_id": episode_id,
+            "episode_title": episode_title,
+            "official_source_url": item.get("official_source_url"),
+            "source_locators": locators,
+            "scripture_relationships": relationships,
+            "speaker_argument_summary": item.get("speaker_argument_summary"),
+            "evidence_boundary_note": item.get("evidence_boundary_note"),
+            "competing_interpretations": item.get("competing_interpretations") or [],
+            "interpretive_qualifications": item.get("interpretive_qualifications") or [],
+            "original_language_observations": item.get("original_language_observations") or [],
+            "ai_assisted": bool(item.get("ai_assisted")),
+            "ai_disclosure": item.get("ai_disclosure"),
+            "provenance": item.get("provenance") or {},
+            "publication_status": publication_status,
+            "review_label": item.get("review_label"),
+            "beta_disclosure": disclosure,
+            "rights_statement": item.get("rights_statement"),
+            "source_artifact_version": source.dataset.get("source_artifact_version"),
+            "source_artifact_sha256": source.artifact_sha256,
+        },
+        collection="",
+        draft_only=False,
+        raw_domain=source_label,
+        source_label=source_label,
+    )
+    record["publication_status"] = publication_status
+    record["review_label"] = item.get("review_label") or ""
+    record["beta_disclosure"] = disclosure
+    if public_beta:
+        record["public_beta"] = True
+        record["community_beta"] = True
+        record["community_review"] = community_review
+    if community_review:
+        record["community_review_collection"] = "community_review"
+    return record
+
+
 def _record(
     source_id: str,
     raw_id: str,
@@ -1380,6 +1590,7 @@ def _record(
     draft_only: bool = False,
     search_extra: Any = "",
     raw_domain: Any = "",
+    source_label: str | None = None,
     _normalized_references: list[dict[str, Any]] | None = None,
     _normalized_sources: list[dict[str, Any]] | None = None,
     _subject_ids: list[str] | None = None,
@@ -1396,7 +1607,7 @@ def _record(
         "record_identity": f"{source_id}|{raw_id}",
         "id": raw_id,
         "source_id": source_id,
-        "source_label": SOURCE_LABELS[source_id],
+        "source_label": source_label or SOURCE_LABELS.get(source_id, source_id),
         "title": str(title or "Research observation"),
         "summary": str(summary or ""),
         "record_kind": str(record_kind or "research_observation"),
@@ -1467,6 +1678,12 @@ def _normalize_references(values: Any) -> list[dict[str, Any]]:
             grounding_status = data.get("grounding_status")
             if grounding_status:
                 entry["grounding_status"] = grounding_status
+            relationship_basis = data.get("relationship_basis")
+            if relationship_basis:
+                entry["relationship_basis"] = relationship_basis
+            reference_role = data.get("reference_role")
+            if reference_role:
+                entry["reference_role"] = reference_role
         result.append(entry)
     return result
 
@@ -1633,12 +1850,16 @@ def _matches_text(
 
 
 def _facets(records: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+    labels = _source_label_map()
     subjects = Counter(subject for record in records for subject in record["subject_ids"])
     sources = Counter(record["source_id"] for record in records)
     evidence = Counter(record["evidence_classification"] for record in records if record.get("evidence_classification"))
     return {
         "subjects": [{"id": key, "label": SUBJECT_LABELS[key], "count": subjects[key]} for key, _ in SUBJECTS if subjects[key]],
-        "sources": [{"id": key, "label": SOURCE_LABELS[key], "count": sources[key]} for key in sorted(sources)],
+        "sources": [
+            {"id": key, "label": labels.get(key, key), "count": sources[key]}
+            for key in sorted(sources)
+        ],
         "evidence_classifications": [{"id": key, "label": key.replace("_", " "), "count": evidence[key]} for key in sorted(evidence)],
     }
 

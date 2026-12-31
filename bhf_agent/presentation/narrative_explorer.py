@@ -36,7 +36,7 @@ SCHEMA_VERSION = "1.0"
 SECTION_ASSIGNMENT_POLICY_VERSION = "nea2-1"
 CONNECTION_MAPPING_POLICY_VERSION = "nea2-1"
 
-Domain = Literal["ckl", "maps", "archaeology", "naked_bible"]
+Domain = Literal["ckl", "maps", "archaeology", "naked_bible", "podcast_public"]
 QueryStatus = Literal["complete", "partial", "failed", "not_run"]
 CoverageState = Literal["available", "partial", "not_represented", "unknown"]
 CosmicGeographyRole = Literal[
@@ -53,10 +53,11 @@ _SOURCE_DOMAIN = {
     "maps": "passage_maps",
     "archaeology": "archaeology_passage_resolver",
     "naked_bible": "naked_bible_podcast",
+    "podcast_public": "podcast_public",
 }
 _CANONICAL_LOCAL_ID_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 _DOMAIN_ORDER: tuple[Domain, ...] = ("ckl", "maps", "archaeology")
-_OPTIONAL_DOMAIN_ORDER: tuple[Domain, ...] = ("naked_bible",)
+_OPTIONAL_DOMAIN_ORDER: tuple[Domain, ...] = ("naked_bible", "podcast_public")
 _REQUIRED_COVERAGE_DOMAINS = frozenset(_DOMAIN_ORDER)
 _SUPPORTED_COVERAGE_DOMAINS = frozenset((*_DOMAIN_ORDER, *_OPTIONAL_DOMAIN_ORDER))
 _SECTION_DOMAINS: tuple[tuple[str, tuple[Domain, ...]], ...] = (
@@ -438,6 +439,7 @@ def project_narrative_explorer(
     map_lookup: DomainLookup | None = None,
     archaeology_lookup: DomainLookup | None = None,
     naked_bible_lookup: DomainLookup | None = None,
+    podcast_public_lookup: DomainLookup | None = None,
     source_resolver: Callable[[str], Any] | None = None,
     passage_bridge_records: Sequence[Mapping[str, Any]] | None = None,
 ) -> NarrativeExplorerProjection:
@@ -450,9 +452,14 @@ def project_narrative_explorer(
         "archaeology": _optional_lookup(archaeology_lookup, "archaeology"),
     }
     active_domains: tuple[Domain, ...] = _DOMAIN_ORDER
+    active_domains_list: list[Domain] = list(_DOMAIN_ORDER)
     if naked_bible_lookup is not None:
         lookups["naked_bible"] = _require_lookup(naked_bible_lookup, "naked_bible")
-        active_domains = (*_DOMAIN_ORDER, "naked_bible")
+        active_domains_list.append("naked_bible")
+    if podcast_public_lookup is not None:
+        lookups["podcast_public"] = _require_lookup(podcast_public_lookup, "podcast_public")
+        active_domains_list.append("podcast_public")
+    active_domains: tuple[Domain, ...] = tuple(active_domains_list)
 
     source_objects: dict[str, Any] = {}
     canonical_items, raw_connections = _project_ckl_lookup(
@@ -472,6 +479,13 @@ def project_narrative_explorer(
             passage,
             lookups["naked_bible"],
         )
+    podcast_public_items: list[ProjectedItem] = []
+    podcast_public_connections: list[ProjectionConnection] = []
+    if "podcast_public" in lookups:
+        podcast_public_items, podcast_public_connections = _project_external_lookup(
+            passage,
+            lookups["podcast_public"],
+        )
     item_groups: dict[Domain, list[ProjectedItem]] = {
         "ckl": canonical_items,
         "maps": map_items,
@@ -479,6 +493,8 @@ def project_narrative_explorer(
     }
     if "naked_bible" in lookups:
         item_groups["naked_bible"] = naked_bible_items
+    if "podcast_public" in lookups:
+        item_groups["podcast_public"] = podcast_public_items
     all_items = tuple(sorted(
         (item for domain in active_domains for item in item_groups[domain]),
         key=lambda item: item.id,
@@ -493,8 +509,8 @@ def project_narrative_explorer(
         for section_id in item.section_ids:
             if section_id in section_items:
                 section_items[section_id].append(item.id)
-    optional_section_domains: tuple[Domain, ...] = (
-        ("naked_bible",) if "naked_bible" in lookups else ()
+    optional_section_domains: tuple[Domain, ...] = tuple(
+        domain for domain in ("naked_bible", "podcast_public") if domain in lookups
     )
     sections = tuple(
         ProjectionSection(
@@ -521,7 +537,11 @@ def project_narrative_explorer(
     connections = tuple(
         curate_connection(connection, passage.reference)
         for connection in _reciprocal_edges(
-            raw_connections + map_connections + archaeology_connections + naked_bible_connections
+            raw_connections
+            + map_connections
+            + archaeology_connections
+            + naked_bible_connections
+            + podcast_public_connections
         )
     )
     bridge_source_resolver = source_resolver or source_objects.get
@@ -1225,6 +1245,7 @@ def _unwrap_external_records(domain: Domain, records: Sequence[Any]) -> tuple[An
         "maps": ("markers", "places", "routes", "layers", "items"),
         "archaeology": ("archaeological_items", "markers", "items"),
         "naked_bible": ("observations", "items"),
+        "podcast_public": ("observations", "items"),
     }[domain]
     if len(records) == 1:
         wrapper = mapping(records[0])
@@ -1239,7 +1260,7 @@ def _unwrap_external_records(domain: Domain, records: Sequence[Any]) -> tuple[An
 def _external_anchor_entries(record: Mapping[str, Any], domain: Domain) -> list[Mapping[str, Any]]:
     if domain == "maps":
         keys = ("scripture_links", "related_references", "scripture_references", "passage_anchors")
-    elif domain == "naked_bible":
+    elif domain in {"naked_bible", "podcast_public"}:
         keys = (
             "applicable_passage_anchors",
             "scripture_relationships",
@@ -1293,6 +1314,8 @@ def _external_anchor_entries(record: Mapping[str, Any], domain: Domain) -> list[
                         "association_status",
                         "review_label",
                         "grounding_status",
+                        "relationship_basis",
+                        "role",
                     ):
                         if data.get(metadata_key) not in (None, ""):
                             anchor[metadata_key] = deepcopy(data[metadata_key])
@@ -1322,7 +1345,7 @@ def _external_reference_text(anchor: Mapping[str, Any]) -> str:
 
 
 def _external_object_type(record: Mapping[str, Any], domain: Domain) -> str:
-    if domain == "naked_bible":
+    if domain in {"naked_bible", "podcast_public"}:
         return _text(record.get("object_type") or record.get("record_kind") or "research_observation")
     if domain == "maps":
         return _text(record.get("object_type") or record.get("marker_kind") or record.get("type") or record.get("layer_type"))
@@ -1330,7 +1353,7 @@ def _external_object_type(record: Mapping[str, Any], domain: Domain) -> str:
 
 
 def _external_record_kind(record: Mapping[str, Any], domain: Domain) -> str:
-    if domain == "naked_bible":
+    if domain in {"naked_bible", "podcast_public"}:
         return "research_observation"
     if domain == "archaeology":
         return "archaeology_item"
@@ -1539,7 +1562,7 @@ def _external_source_index(
     for index, raw_source in enumerate(_sequence(record.get("sources"))):
         source = mapping(raw_source)
         source_id = _text(source.get("id"))
-        if not source_id and domain == "naked_bible" and record_id:
+        if not source_id and domain in {"naked_bible", "podcast_public"} and record_id:
             source_id = f"{record_id}:source:{index}"
             source = {**source, "id": source_id}
         if source_id:
@@ -1557,7 +1580,7 @@ def _external_source_index(
         source_id = _text(value)
         if source_id and source_id not in source_ids:
             source_ids.append(source_id)
-    if not source_ids and domain == "naked_bible":
+    if not source_ids and domain in {"naked_bible", "podcast_public"}:
         source_ids = list(sources)
     top_level_source_id = _text(record.get("source_id"))
     if top_level_source_id:
@@ -1667,7 +1690,18 @@ def _external_source_metadata(record: Mapping[str, Any], domain: Domain) -> dict
         "comparative_literature",
         "placeholder",
         "source_locator",
+        "source_locators",
         "official_source_url",
+        "source_label",
+        "source_name",
+        "source_attribution",
+        "source_disclosure",
+        "scripture_relationships",
+        "speaker_argument_summary",
+        "evidence_boundary_note",
+        "ai_disclosure",
+        "provenance",
+        "research_subjects",
     )
     result: dict[str, Any] = {"record_kind": _external_record_kind(record, domain)}
     for key in keys:
@@ -1703,7 +1737,7 @@ def _external_rationale(record: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _external_sections(domain: Domain, record: Mapping[str, Any], geography_kind: str) -> tuple[str, ...]:
-    if domain == "naked_bible":
+    if domain in {"naked_bible", "podcast_public"}:
         recorded = record.get("narrative_section_ids")
         if not isinstance(recorded, (list, tuple, set)):
             return ()
@@ -1728,6 +1762,21 @@ def _external_navigation(domain: Domain, record: Mapping[str, Any], item_id: str
     selection_required = False
     if domain == "naked_bible":
         kind, href = "naked_bible_observation", f"/api/research/naked-bible/observations/{quoted_id}"
+    elif domain == "podcast_public":
+        source_id = _text(record.get("source_id")) or "unknown"
+        observation_id = _text(record.get("observation_id")) or item_id
+        kind = "podcast_public_observation"
+        href = (
+            f"/api/research/podcast-sources/{quote(source_id, safe='-._~')}"
+            f"/observations/{quote(observation_id, safe='-._~')}"
+        )
+        return NavigationDestination(
+            id=f"navigation:{domain}:{item_id}",
+            kind=kind,
+            target_id=observation_id,
+            href=href,
+            selection_required=selection_required,
+        )
     elif domain == "archaeology":
         kind, href = "archaeology_item", f"/api/archaeology/items/{quoted_id}"
     else:
@@ -1775,7 +1824,7 @@ def _eligible_anchor_entries(
     # which requires an authored Scripture relationship overlapping the request.
     # Their book-level broad-context relationships stay eligible with their
     # recorded broader scope and proposed/book-mention labels preserved.
-    if source_kind != "naked_bible_record" and not is_canonical_object_passage_eligible(passage_ref, probe):
+    if source_kind not in {"naked_bible_record", "podcast_public_record"} and not is_canonical_object_passage_eligible(passage_ref, probe):
         return []
     matching = passage_matching_scripture_anchors(passage_ref, probe)
     if not matching:

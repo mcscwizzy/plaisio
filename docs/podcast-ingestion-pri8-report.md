@@ -2,7 +2,8 @@
 
 Status: implemented for review on the existing draft PR to `preview` from
 worktree `plaisio-podcast-ingestion`, branch `feature/podcast-research-ingestion`
-(draft PR #143). The PR remains draft. PRI9 has not started.
+(draft PR #143). The PR remains draft. PRI9 was implemented later; see the
+[PRI9 report](podcast-ingestion-pri9-report.md).
 
 This phase hardens the private, local-only Research Console under
 `tools/research_console/`. It adds request and path security guards, an
@@ -293,14 +294,16 @@ panel, `execution verified: no`, and state legend.
   promotion was performed. Tests use fake executables and isolated local
   repositories only.
 - No real podcast material was ingested and no real research was published.
-- PRI9 (source-independent public runtime adapters and deployment) has not
-  started.
+- PRI9 (source-independent public runtime adapters and deployment) was
+  implemented after this PRI8 report; see the
+  [PRI9 report](podcast-ingestion-pri9-report.md).
 - The console remains a local single-operator/reviewer tool authenticated by
   local tokens; it is not an internet-facing service and must not be exposed
   publicly.
-- Authoritative wheel/sdist building is deferred to the existing CI packaging
-  jobs; local verification inspected setuptools/MANIFEST configuration because
-  the worktree `.venv` lacks build tooling.
+- Authoritative wheel/sdist building was deferred to CI in this PRI8 work
+  because the worktree `.venv` lacked build tooling; PRI9 later resolved this
+  with an isolated `uv build` and extracted-wheel smoke test. See the
+  [PRI9 report](podcast-ingestion-pri9-report.md).
 
 ## Reproduction commands
 

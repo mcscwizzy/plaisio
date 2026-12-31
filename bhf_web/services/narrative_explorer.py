@@ -32,6 +32,7 @@ from framework.canonical_library.sqlite_repository import (
 
 from ..cold_start_diagnostics import diagnostic_stage
 from ..map_service import get_map_routes_for_passage, resolve_places_for_passage
+from . import podcast_public
 from .map_matching import PassageTextMatcher
 from .naked_bible import passage_observations as public_passage_observations
 from .research_subjects import naked_bible_subjects, narrative_section_ids
@@ -74,6 +75,7 @@ class NarrativeExplorerService:
         maps_lookup_provider: Callable[..., DomainLookup] | None = None,
         archaeology_lookup_provider: Callable[..., DomainLookup] | None = None,
         naked_bible_lookup_provider: Callable[..., DomainLookup] | None = None,
+        podcast_public_lookup_provider: Callable[..., DomainLookup] | None = None,
     ) -> None:
         self.study_db_path = Path(study_db_path)
         self.canonical_library_provider = (
@@ -85,6 +87,7 @@ class NarrativeExplorerService:
         self.maps_lookup_provider = maps_lookup_provider
         self.archaeology_lookup_provider = archaeology_lookup_provider
         self.naked_bible_lookup_provider = naked_bible_lookup_provider
+        self.podcast_public_lookup_provider = podcast_public_lookup_provider
         self._canonical_library: Any | None = None
 
     @staticmethod
@@ -184,6 +187,18 @@ class NarrativeExplorerService:
                 provider=self.naked_bible_lookup_provider or self._lookup_naked_bible,
                 arguments={**lookup_arguments, "reference": reference},
             )
+        podcast_public_lookup = None
+        try:
+            has_generic_sources = bool(podcast_public.enabled_generic_sources())
+        except Exception:  # noqa: BLE001 - keep the Naked Bible compatibility projection
+            has_generic_sources = False
+        if self.podcast_public_lookup_provider is not None or has_generic_sources:
+            with diagnostic_stage("narrative_podcast_public_lookup"):
+                podcast_public_lookup = self._lookup_domain(
+                    domain="podcast_public",
+                    provider=self.podcast_public_lookup_provider or self._lookup_podcast_public,
+                    arguments={**lookup_arguments, "reference": reference},
+                )
 
         with diagnostic_stage("narrative_projection_building"):
             result = project_narrative_explorer(
@@ -192,6 +207,7 @@ class NarrativeExplorerService:
                 map_lookup=map_lookup,
                 archaeology_lookup=archaeology_lookup,
                 naked_bible_lookup=naked_bible_lookup,
+                podcast_public_lookup=podcast_public_lookup,
                 source_resolver=self._lookup_bridge_source,
             ).to_dict()
         with diagnostic_stage("narrative_projection_validation"):
@@ -293,6 +309,138 @@ class NarrativeExplorerService:
             domain="naked_bible",
             records=tuple(records),
             query_status="complete",
+        )
+
+    @staticmethod
+    def _podcast_observation_overlaps_reference(observation: Mapping[str, Any], reference: str) -> bool:
+        from bhf_agent.presentation.references import references_overlap
+
+        candidates: list[str] = []
+        for relationship in observation.get("scripture_relationships") or []:
+            if isinstance(relationship, Mapping) and relationship.get("reference"):
+                candidates.append(str(relationship["reference"]))
+        if not candidates:
+            candidates.extend(str(value) for value in observation.get("primary_scripture_references") or [])
+            candidates.extend(str(value) for value in observation.get("related_scripture_references") or [])
+        for candidate in candidates:
+            try:
+                if references_overlap(reference, candidate):
+                    return True
+            except (TypeError, ValueError):
+                continue
+        return False
+
+    @staticmethod
+    def _podcast_locator_text(locators: Any) -> str:
+        return podcast_public.locator_text(locators)
+
+    def _lookup_podcast_public(
+        self,
+        *,
+        book: str,
+        chapter: int,
+        verse_start: int | None,
+        verse_end: int | None,
+        passage_text: str,
+        reference: str,
+    ) -> DomainLookup:
+        """Project verified generic public podcast observations for a passage."""
+
+        snapshot = podcast_public.snapshot()
+        records: list[dict[str, Any]] = []
+        failed_generic = [
+            status for status in snapshot.statuses
+            if status.status == "failed"
+            and any(
+                descriptor.source_id == status.source_id
+                and descriptor.adapter == podcast_public.GENERIC_ADAPTER
+                for descriptor in snapshot.descriptors
+            )
+        ]
+        for source in snapshot.generic_sources:
+            for observation in source.observations:
+                if not self._podcast_observation_overlaps_reference(observation, reference):
+                    continue
+                observation_id = str(observation.get("observation_id") or "")
+                source_id = source.source_id
+                episode_id = str(observation.get("episode_id") or "")
+                episode_title = str(observation.get("episode_title") or "Podcast observation")
+                speaker = observation.get("speaker") if isinstance(observation.get("speaker"), Mapping) else {}
+                sources = [{
+                    "id": f"{source_id}:episode:{episode_id}",
+                    "title": episode_title,
+                    "author": speaker.get("display_name"),
+                    "publisher": source.source.get("name"),
+                    "locator": self._podcast_locator_text(observation.get("source_locators")),
+                    "url": observation.get("official_source_url"),
+                    "source_type": "podcast_episode",
+                }]
+                subjects = [str(value) for value in observation.get("research_subjects") or []]
+                relationships = list(observation.get("scripture_relationships") or [])
+                disclosure = str(source.disclosure or observation.get("ai_disclosure") or "")
+                publication_status = str(observation.get("publication_status") or "eligible").strip().casefold()
+                record = {
+                    "id": f"{source_id}:{observation_id}",
+                    "observation_id": observation_id,
+                    "source_id": source_id,
+                    "source_label": source.label,
+                    "source_name": source.source.get("name"),
+                    "source_attribution": source.source.get("attribution"),
+                    "source_disclosure": disclosure,
+                    "official_source_url": observation.get("official_source_url"),
+                    "research_subjects": subjects,
+                    "title": episode_title,
+                    "summary": observation.get("observation") or "",
+                    "description": observation.get("observation") or "",
+                    "claim": observation.get("observation") or "",
+                    "evidence_category": (observation.get("evidence_classifications") or [""])[0],
+                    "evidence_type": (observation.get("evidence_classifications") or [""])[0],
+                    "scripture_relationships": relationships,
+                    "scripture_references": relationships,
+                    "primary_scripture_references": list(observation.get("primary_scripture_references") or []),
+                    "related_scripture_references": list(observation.get("related_scripture_references") or []),
+                    "sources": sources,
+                    "source_ids": [source["id"] for source in sources],
+                    "subject_ids": subjects,
+                    "narrative_section_ids": list(narrative_section_ids(subjects)),
+                    "publication_status": publication_status,
+                    "content_status": publication_status,
+                    "review_status": "draft" if publication_status in {"public_beta", "community_beta", "community_review"} else "reviewed",
+                    "review_label": observation.get("review_label") or "",
+                    "beta_disclosure": disclosure,
+                    "interpretive_qualifications": list(observation.get("interpretive_qualifications") or []),
+                    "competing_interpretations": list(observation.get("competing_interpretations") or []),
+                    "source_metadata": {
+                        "source_id": source_id,
+                        "source_label": source.label,
+                        "source_name": source.source.get("name"),
+                        "source_attribution": source.source.get("attribution"),
+                        "source_disclosure": disclosure,
+                        "beta_disclosure": disclosure,
+                        "episode_id": episode_id,
+                        "episode_title": episode_title,
+                        "episode": {"id": episode_id, "title": episode_title},
+                        "speaker": speaker,
+                        "official_source_url": observation.get("official_source_url"),
+                        "source_locators": list(observation.get("source_locators") or []),
+                        "scripture_relationships": relationships,
+                        "speaker_argument_summary": observation.get("speaker_argument_summary"),
+                        "evidence_boundary_note": observation.get("evidence_boundary_note"),
+                        "interpretive_qualifications": list(observation.get("interpretive_qualifications") or []),
+                        "competing_interpretations": list(observation.get("competing_interpretations") or []),
+                        "ai_assisted": bool(observation.get("ai_assisted")),
+                        "ai_disclosure": observation.get("ai_disclosure"),
+                        "provenance": observation.get("provenance") or {},
+                        "publication_status": publication_status,
+                        "review_label": observation.get("review_label") or "",
+                    },
+                }
+                records.append(record)
+        return DomainLookup(
+            domain="podcast_public",
+            records=tuple(records),
+            query_status="partial" if failed_generic else "complete",
+            reason_code="public_source_unavailable" if failed_generic else None,
         )
 
     def _lookup_bridge_source(self, object_id: str) -> Any | None:
