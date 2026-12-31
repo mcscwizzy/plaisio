@@ -772,9 +772,13 @@ def test_no_production_runtime_imports_or_deployment_input_changes():
     include_files = vercel["functions"]["bhf_web/app.py"]["includeFiles"]
     assert "framework/research/podcasts" not in include_files
     assert "tools/podcast_research" not in include_files
-    assert "bhf_web/data/naked_bible_public.json" in include_files
-    assert "bhf_web/data/naked_bible_public_beta.json" in include_files
-    assert "bhf_web/data/naked_bible_community_beta.json" in include_files
+    assert "bhf_web/data/**" in include_files
+    for required in (
+        "naked_bible_public.json",
+        "naked_bible_public_beta.json",
+        "naked_bible_community_beta.json",
+    ):
+        assert (ROOT / "bhf_web/data" / required).is_file()
 
     manifest = (ROOT / "MANIFEST.in").read_text(encoding="utf-8")
     assert "research/podcasts" not in manifest

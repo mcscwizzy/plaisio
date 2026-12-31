@@ -238,19 +238,19 @@ production source. The browser run passed in 14.61 s and wrote
   `205,529,651` bytes (`196.01 MiB`), 1360 included files, 0 missing files,
   `140,526,131` tracked source bytes, 484-byte public registry, no publication
   files, and `74.95%` of the runtime temporary-storage budget used (`125.24 MiB`
-  headroom). `vercel.json` includes
-  `bhf_web/data/podcast_public_sources.json` and
-  `bhf_web/data/podcast-publication/**`, and excludes only
-  `{.bhf-data/**,build/**}`; ingestion tools, console, tests, docs, transcripts,
-  and private state remain excluded.
+  headroom). `vercel.json` includes `bhf_web/data/**` (covering the public
+  registry, Naked Bible public data, and any verified publication artifacts; a
+  compact pattern stays within Vercel's 256-character `includeFiles` schema
+  limit) and excludes only `{.bhf-data/**,build/**}`; ingestion tools, console,
+  tests, docs, transcripts, and private state remain excluded.
   Hosted Vercel bundle/function size was **not measured**: no Vercel CLI,
   authenticated project link, or token was available in this environment, so
   hosted confirmation remains blocked and must be recorded from authorized
   build logs when available.
 - **Docker:** `docker info` and `docker build` were attempted and both failed
-  because the local Docker daemon is unavailable (`Cannot connect to the Docker
-  daemon at unix:///Users/johnwalker/.docker/run/docker.sock. Is the docker
-  daemon running?`). Fresh production Docker acceptance is therefore **blocked
+  because the local Docker daemon is unavailable (the Docker socket could not
+  be reached: `Cannot connect to the Docker daemon`). Fresh production Docker
+  acceptance is therefore **blocked
   and not claimed** here; it remains required by repository policy and must run
   where the daemon is available. No Docker configuration or CI gate was
   weakened.

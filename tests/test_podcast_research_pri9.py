@@ -824,8 +824,12 @@ def test_deployment_boundaries_include_public_registry_and_exclude_private_state
         if include_pattern.startswith("{") and include_pattern.endswith("}")
         else [include_pattern]
     )
-    assert "bhf_web/data/podcast_public_sources.json" in patterns
-    assert "bhf_web/data/podcast-publication/**" in patterns
+    assert len(include_pattern) <= 256
+    assert "bhf_web/data/**" in patterns
+    assert (ROOT / "bhf_web/data/podcast_public_sources.json").is_file()
+    assert (ROOT / "bhf_web/data/podcast-publication").resolve().is_relative_to(
+        (ROOT / "bhf_web/data").resolve()
+    )
     vercelignore = (ROOT / ".vercelignore").read_text(encoding="utf-8")
     assert ".bhf-data/podcast-research/**" in vercelignore
     assert "tools/research_console/**" in vercelignore
