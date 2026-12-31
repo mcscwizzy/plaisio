@@ -179,37 +179,84 @@ contains no prompt text, transcripts, or credentials.
 
 Purpose: validate the prompt/inbox workflow with synthetic fixtures before any
 real source onboarding. Use only synthetic demo fixtures and an isolated state
-root.
+root. **Actual attended execution remains outstanding until the owner runs the
+manual synthetic session and records completion.** Do not record completion
+without executing the manual run.
 
-1. Start a dedicated marked synthetic demo workspace, for example:
+#### Owner instructions
+
+1. Start a dedicated marked synthetic demo workspace in a terminal from the
+   repository root. Use a fresh ignored state path if the old one is stale:
 
    ```sh
    .venv/bin/python -m tools.research_console.server \
      --demo --state-dir .bhf-data/podcast-research-smoke
    ```
 
-2. Sign in as operator, open **Worker Manager**, and in **Synthetic Freebuff
-   smoke test** confirm **Prepare synthetic smoke job**. This creates one
-   isolated synthetic `freebuff-interactive` job (`pri5-workshop:ep-inferred`)
-   and its prompt. This control is available only in a marked synthetic demo
-   workspace.
-3. Copy the generated prompt and run Freebuff manually as an operator-attended
-   session on the synthetic-only episode. Write one atomic JSON proposal to the
-   job inbox; never use real podcast material.
-4. Ingest/detect proposals in the console and confirm the resulting observation
-   stays draft/pending/publication-ineligible and cannot grant review, rights,
-   or publication.
-5. Record the operator-attested outcome in the **Synthetic Freebuff smoke test**
-   panel (`outstanding`, `in_progress`, or `completed` with a required note).
-   The console did not execute Freebuff; status is stored at
+   Keep the printed `operator` token private. Open the printed URL
+   (`http://127.0.0.1:8790/` by default) in a local browser and sign in as
+   operator.
+
+2. Open **Worker Manager** (`/worker`). In the **Synthetic Freebuff smoke test**
+   card, enter your operator identity, tick the confirmation checkbox, and
+   click **Prepare synthetic smoke job**. This creates one isolated synthetic
+   `freebuff-interactive` job for `pri5-workshop:ep-inferred` (45 minute budget)
+   and its first prompt. Select that job in Worker Manager. This control is
+   available only in a marked synthetic demo workspace.
+
+3. Read the **Generated prompt** textarea or click **Copy Prompt**. It contains
+   the synthetic assignment, prompt hash, output contract, and inbox location
+   (`<state-dir>/inbox/<job-id>/`). Also note the **Prompt file** path shown in
+   the active session details. Do not paste real podcast material into Freebuff
+   or into the console.
+
+4. Open Freebuff manually in your own terminal or browser as an operator-attended
+   session. Paste the generated prompt. Tell Freebuff to write exactly one
+   complete atomic JSON proposal file for the assigned synthetic episode into
+   the job inbox shown in the prompt. The file must match the prompt's
+   `proposal.schema.json` contract and include `prompt_sha256`,
+   `assignment`, `chunk_coverage`, and synthetic observation data. Do not accept
+   terminal conversation text as the proposal. Do not edit review, rights, or
+   publication status in the file.
+
+5. Return to **Worker Manager** for the same job. Under **Proposal inbox**, check
+   that one proposal JSON file appears. Click **Detect and ingest proposals**.
+   Confirm the ingest summary shows `accepted 1`, `quarantined 0`, `rejected 0`,
+   and `errors 0`. If the console quarantines the file, read the displayed
+   reason, correct the proposal with Freebuff, and ingest again; ingestion is
+   idempotent for already accepted files.
+
+6. Confirm the resulting observation stays draft, pending, and
+   publication-ineligible. It must not grant human review, quotation/rights, or
+   publication. Optionally verify from a second terminal:
+
+   ```sh
+   .venv/bin/python tools/podcast_research.py queue status \
+     --state-dir .bhf-data/podcast-research-smoke --job <job-id> --json
+   .venv/bin/python tools/podcast_research.py queue coverage \
+     --state-dir .bhf-data/podcast-research-smoke --job <job-id> --json
+   .venv/bin/python tools/podcast_research.py queue validate \
+     --state-dir .bhf-data/podcast-research-smoke --job <job-id> --json
+   ```
+
+   Check that validation reports `reviewed: false` and
+   `publication_eligibility_granted: false`, with coverage only for the assigned
+   synthetic chunks.
+
+7. In the **Synthetic Freebuff smoke test** card, record the operator-attested
+   outcome. Enter your operator identity and a short note that describes the
+   manual run and validation result. Select `completed` only after steps 4–6
+   succeeded. Tick the confirmation checkbox and click **Record smoke-test
+   outcome**. The console did not execute Freebuff; status is stored at
    `<console_dir>/synthetic-smoke-test.json` with
    `console_executed_attended_session: false`.
 
 For a private non-demo workspace, smoke preparation is refused in the console
 (`SMOKE_SYNTHETIC_WORKSPACE_REQUIRED`); use a separate marked synthetic demo
-workspace as above. **Actual attended execution remains outstanding** until the
-owner runs the manual synthetic session and records completion. Do not record
-completion without executing the manual run.
+workspace as above. The console does not execute Freebuff, does not simulate a
+session, and does not mark the manual test complete on its own. Keep the
+ignored smoke state local, or remove that specific synthetic smoke directory
+when finished.
 
 ## Backup and restore
 

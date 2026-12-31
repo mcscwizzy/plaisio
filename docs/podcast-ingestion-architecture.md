@@ -371,8 +371,8 @@ when its input fingerprint is unchanged.
 |---|---|---|---|
 | 1. Episode discovery | Registry source feed and archive page | Episode candidates with stable IDs, URLs, dates, duration, transcript/media links, source fingerprint, `discovery` checkpoint | Retry bounded batch; record parse failures; preserve prior records. |
 | 2. Metadata verification | Discovery output and official episode pages/feed | Verified/partially verified metadata with observable fields, verification sources, timestamps, no inferred speakers | Fetch only official origins; failures are checkpointed and skipped; retry explicit. |
-| 3. Authorized source acquisition | Verified episode metadata, rights/acquisition decision, official transcript references | Local authorized source files and checksum manifest in ignored cache; `acquisition` decision recorded | Never download when acquisition is not authorized or reference is not official. Record reason codes. |
-| 4. Transcript normalization | Authorized local source files | Normalized text with stable page/chunk/timestamp anchors, source hash, parser version, quality flags, no transcript committed | Quarantine unreadable/partial files with an error log. Preserve source file checksum. |
+| 3. Authorized source acquisition | Verified episode metadata, rights/acquisition decision, official transcript references | Local authorized source files and checksum manifest in ignored cache; `acquisition` decision recorded; bounded same-URL `refresh` revalidates cache checksum and preserves old revisions | Never download when acquisition is not authorized or reference is not official. Record reason codes. Changed refresh bytes create a new acquisition revision; unchanged bytes write nothing. |
+| 4. Transcript normalization | Authorized local source files (`text/plain`, HTML, VTT, SRT, raw PDF) | Normalized text with stable page/chunk/timestamp anchors, source hash, parser version, quality flags, no transcript committed; raw PDF extraction preserves page order/locators | Quarantine unreadable/partial/encrypted/truncated files with an error log. Preserve source file checksum. Interrupted extraction leaves no partial checkpoint. |
 | 5. AI-assisted research extraction | Normalized transcript, prompt package, assigned episode IDs | Structured proposal files in the inbox with worker/session metadata and input fingerprint | Worker proposal validated per episode; malformed or out-of-scope proposals quarantined; bounded retries. |
 | 6. Scripture reference validation | Proposals and observation drafts | Normalized references using `framework/canonical_library/scripture.py`; explicit vs inferred relationship checks; invalid references rejected or returned for review | Reject unnormalized references; never repair by guessing. |
 | 7. Research classification | Validated proposals | Research subjects, evidence classifications, context/language fields, primary and related Scripture separation | Unknown or unsupported classification remains draft with a validation error. |
@@ -689,17 +689,26 @@ Compatibility requirements:
   independent of full catalogue scans.
 - **Offline architecture**: public podcast projections remain static assets or
   deterministic JSON served read-only. No live ingestion in the offline path.
-- **Vercel deployment size**: keep pipeline tools, transcript caches, and
-  private state out of the deployment through `.vercelignore` and explicit
-  `includeFiles`. Audit package size before adding each new public source file.
-  Prefer deduplicating identical public projections instead of shipping
-  duplicate files.
+- **Vercel deployment size and publication boundary**: keep pipeline tools,
+  transcript caches, and private state out of the deployment through
+  `.vercelignore` and explicit `includeFiles`. `includeFiles` uses
+  `bhf_web/data/naked_bible_*.json`, `bhf_web/data/podcast_public_sources.json`,
+  and only `bhf_web/data/podcast-publication/*/*.{public,manifest}.json`; it does
+  not use the broad `bhf_web/data/**` glob. `.vercelignore` and `.dockerignore`
+  whitelist only those two publication artifact suffixes under the publication
+  directory. `tools/ckp5/vercel_package.py` audits tracked matches and rejects
+  publication artifacts whose source is not enabled in the public registry.
+  Audit package size before adding each new public source file. Prefer
+  deduplicating identical public projections instead of shipping duplicate
+  files.
 
 Measurable acceptance targets use the CKP5 isolated podcast growth scenario
-(610 -> 3,050 -> 6,100 synthetic public Naked Bible observations, CKL and study
-database fixed at 1x) plus a multi-source synthetic fixture that adds at least
-two other registered sources. Unless noted, targets are p95 values on the same
-host and harness as CKP5.
+with the PRI10A extension: the synthetic Naked Bible collection (610 -> 3,050 ->
+6,100 observations) and the generic multi-podcast adapter (610 -> 3,050 ->
+6,100 synthetic observations distributed across three temporary sources) are
+both loaded while CKL and the study database stay fixed at 1x. The original PRI9
+targets are preserved; any unmet target is reported explicitly. Unless noted,
+targets are p95 values on the same host and harness as CKP5.
 
 | Metric | 1x (610 obs) | 5x (3,050 obs) | 10x (6,100 obs) |
 |---|---:|---:|---:|

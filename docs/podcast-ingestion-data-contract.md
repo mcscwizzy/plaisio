@@ -317,6 +317,43 @@ no transcript quotation, so quotation permission is not applicable). Decisions
 are per source by default and may be overridden per episode with explicit
 provenance.
 
+## Normalized transcript document and refresh
+
+- Supported authorized source content types: `text/plain`, `text/html`,
+  `application/xhtml+xml`, `text/vtt`, `application/x-subrip`,
+  `application/pdf`, and `application/x-pdf`. `application/x-pdf` normalizes to
+  `application/pdf`.
+- The normalizer version is `transcript-normalizer/1.1`. Raw PDF bytes use the
+  deterministic extractor `pdf-transcript/1.0`. It preserves PDF page order,
+  creates page locators (`start_page`), keeps an empty page entry in `page_count`
+  when a real blank page exists, and records the `pdf_text_extracted` quality
+  flag. Extraction fails closed with `TRANSCRIPT_MALFORMED`,
+  `TRANSCRIPT_UNSUPPORTED` (encrypted PDFs, unsupported filters), or
+  `TRANSCRIPT_EMPTY` for malformed, unsupported, or textless PDFs. Truncated
+  streams, bad stream lengths, malformed Flate streams, and interrupted writes
+  never create a completed normalization checkpoint.
+- Page locator `basis_note` is "Page index from source page boundaries in the
+  authorized source."
+- `run_refresh` and CLI `refresh` re-fetch an acquired episode's same official
+  transcript URL within the configured bound. Before comparing bytes, the
+  existing cached blob is revalidated against its manifest checksum. A missing
+  blob returns `CACHE_BLOB_MISSING`; a modified blob returns
+  `CACHE_INTEGRITY_ERROR` with zero writes and no checkpoint changes.
+- Refresh with identical bytes performs zero writes and creates no new
+  acquisition or normalization revision.
+- Refresh with changed bytes stores the new cache blob and manifest entry while
+  keeping old blobs and entries, writes a new acquisition checkpoint revision
+  (with `refresh: true`, new checksum, and `previous_checksum_sha256`), and keeps
+  all earlier acquisition checkpoints. Normalization then creates a new revision
+  and normalized document while preserving older normalized documents. The
+  source registry revision is never modified.
+- Refresh respects the acquisition authorization decision, pause state,
+  `--limit`, `--offset`, `--only-episode`, and dry-run (zero writes and zero
+  network requests).
+- Cache manifest entries keep requested/final URL, redirects, retrieval time,
+  HTTP status, content type, byte size, checksum, cache path, rights decision
+  reference, and retrieval provenance.
+
 ## Worker proposal envelope
 
 Workers do not edit the archive or public files. They write one complete JSON

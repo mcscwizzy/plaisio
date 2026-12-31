@@ -204,11 +204,17 @@ remain passing. No CKL JSON, CKL SQLite input, NE-9C, or NE-10 record changed.
 - PRI3 normalizes UTF-8 text extracted from form-feed PDF-like text, plain text,
   HTML, SRT/VTT-style timed markers, and bracketed timestamp markers. It does not
   parse raw PDF binary streams; a future phase can add extraction while keeping
-  the same deterministic locator contract.
+  the same deterministic locator contract. **PRI10A update:** raw PDF extraction
+  with page locators is now implemented in `pdf_transcript.py` and
+  `transcript-normalizer/1.1`; see `docs/podcast-ingestion-pri10a-report.md`.
 - Acquisition skips unchanged metadata and transcript URL without a network
   request. To detect changed bytes at the same URL, use changed metadata/URL or
   an explicit `--force` acquisition refresh; changed bytes then create a new
   revision and new normalized document while preserving older revisions.
+  **PRI10A update:** bounded same-URL `refresh` with cache checksum revalidation
+  is now implemented; unchanged refresh performs zero writes and changed refresh
+  preserves history and source registry revisions. See
+  `docs/podcast-ingestion-pri10a-report.md`.
 - Authentication or usage-limit pauses require an operator to address the cause
   and call `retry ... --reset-pause`; calls without reset make zero requests.
 - The Naked Bible public beta verify command remains dependent on the private

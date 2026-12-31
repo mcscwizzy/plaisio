@@ -39,3 +39,8 @@ tools/research_console/**
 requirements-gui.txt
 Dockerfile
 docker-compose*.yml
+
+# Only reviewed public podcast publication artifacts may enter deployment inputs.
+bhf_web/data/podcast-publication/**
+!bhf_web/data/podcast-publication/*/*.public.json
+!bhf_web/data/podcast-publication/*/*.manifest.json

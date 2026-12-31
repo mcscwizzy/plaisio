@@ -587,18 +587,26 @@ available. Each source has a recorded rights review covering acquisition,
 processing, quotation, and publication. No source is onboarded by bypassing a
 missing decision.
 
-Pilot-readiness carry-forward requirements from PRI3:
+Pilot-readiness carry-forward requirements from PRI3 (resolved by PRI10A):
 
-- Raw PDF binary extraction is not implemented. PRI3 normalizes UTF-8 text
-  extracted from PDF/form-feed pages, plain text, HTML, and timed markers.
-  Before a pilot depends on source PDFs, either add deterministic PDF text
-  extraction with the existing locator contract or require an operator-provided
-  pre-extracted text artifact and record that procedure.
-- Same-URL transcript content refresh is not detected automatically. Unchanged
-  metadata and URL skip acquisition with zero network requests; changed bytes at
-  the same URL require changed metadata/URL or an explicit `--force` acquisition
-  refresh. Before a pilot, document and test the operator refresh procedure or
-  add a deterministic checksum revalidation path.
+- **Raw PDF binary extraction:** resolved in PRI10A. `framework/research/podcasts/pdf_transcript.py`
+  (`pdf-transcript/1.0`) extracts deterministic page text from authorized raw
+  PDF bytes and preserves page locators and blank-page counts. Malformed,
+  truncated, encrypted, or unsupported PDFs fail closed, and interrupted
+  extraction leaves no partial normalization checkpoint. Metadata-only pilot
+  plans in [podcast-ingestion-pri10a-pilot-plans.md](podcast-ingestion-pri10a-pilot-plans.md)
+  keep real source acquisition blocked until owner authorization.
+- **Same-URL transcript refresh:** resolved in PRI10A. `run_refresh` and the CLI
+  `refresh` stage revalidate cached blob checksums, make zero writes for
+  unchanged bytes, and create new acquisition/normalization revisions for
+  changed bytes while preserving earlier revisions and the source registry
+  revision. Tests cover unchanged refresh, changed refresh history, corrupt
+  cache detection, dry-run, bounds, and authorization gating.
+- **PRI10A status:** implementation and pilot-readiness verification are
+  complete, but PRI10 onboarding is not started. Forgotten Jesus and BEMA
+  Discipleship remain metadata-only plans; no registry entry, source enablement,
+  or real transcript processing occurs before recorded rights decisions and
+  owner approval. See [podcast-ingestion-pri10a-report.md](podcast-ingestion-pri10a-report.md).
 
 Deliverables:
 

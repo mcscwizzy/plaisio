@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import fnmatch
 import json
+import re
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -57,6 +58,9 @@ def _matches_ignore(path: str, entry: str) -> bool:
         )
     if pattern.endswith("*"):
         return fnmatch.fnmatchcase(normalized, pattern) or normalized.startswith(pattern[:-1])
+    if any(char in pattern for char in "*?["):
+        regex = re.escape(pattern).replace(r"\*\*", ".*").replace(r"\*", "[^/]*").replace(r"\?", "[^/]")
+        return re.fullmatch(regex, normalized) is not None
     return normalized == pattern or normalized.startswith(pattern + "/")
 
 
@@ -78,6 +82,175 @@ def tracked_included_files() -> list[str]:
         ["git", "ls-files", "-z"], cwd=ROOT
     ).decode("utf-8").split("\0")
     return [path for path in output if path and not is_excluded(path)]
+
+
+def include_files_value() -> str:
+    project = json.loads((ROOT / "vercel.json").read_text(encoding="utf-8"))
+    return str(project["functions"]["bhf_web/app.py"]["includeFiles"])
+
+
+def _split_top_level(value: str) -> list[str]:
+    parts: list[str] = []
+    depth = 0
+    current: list[str] = []
+    for char in value:
+        if char == "{":
+            depth += 1
+            current.append(char)
+        elif char == "}":
+            depth -= 1
+            current.append(char)
+        elif char == "," and depth == 0:
+            if current:
+                parts.append("".join(current))
+                current = []
+        else:
+            current.append(char)
+    if current:
+        parts.append("".join(current))
+    return parts
+
+
+def _expand_braces(pattern: str) -> list[str]:
+    match = re.search(r"\{([^{}]+)\}", pattern)
+    if match is None:
+        return [pattern]
+    results: list[str] = []
+    for option in match.group(1).split(","):
+        results.extend(_expand_braces(pattern[:match.start()] + option + pattern[match.end():]))
+    return results
+
+
+def include_patterns() -> list[str]:
+    raw = include_files_value()
+    items = _split_top_level(raw[1:-1]) if raw.startswith("{") and raw.endswith("}") else [raw]
+    expanded: list[str] = []
+    for item in items:
+        expanded.extend(_expand_braces(item))
+    return [item for item in expanded if item]
+
+
+def _glob_to_regex(pattern: str) -> re.Pattern[str]:
+    output = ["^"]
+    index = 0
+    while index < len(pattern):
+        char = pattern[index]
+        if char == "*":
+            if index + 1 < len(pattern) and pattern[index + 1] == "*":
+                index += 2
+                if index < len(pattern) and pattern[index] == "/":
+                    index += 1
+                    output.append("(?:.*/)?")
+                else:
+                    output.append(".*")
+                continue
+            output.append("[^/]*")
+        elif char == "?":
+            output.append("[^/]")
+        else:
+            output.append(re.escape(char))
+        index += 1
+    output.append("$")
+    return re.compile("".join(output))
+
+
+def matches_vercel_include(path: str) -> bool:
+    normalized = path.strip("/")
+    return any(_glob_to_regex(pattern).match(normalized) for pattern in include_patterns())
+
+
+TOP_LEVEL_PUBLIC_DATA_FILES = {
+    "bhf_web/data/naked_bible_public.json",
+    "bhf_web/data/naked_bible_public_beta.json",
+    "bhf_web/data/naked_bible_community_beta.json",
+    "bhf_web/data/podcast_public_sources.json",
+}
+PUBLICATION_PATH_RE = re.compile(
+    r"^bhf_web/data/podcast-publication/([a-z0-9][a-z0-9_-]*)/([a-z0-9][a-z0-9_-]*)\.(public|manifest)\.json$"
+)
+
+
+def classify_vercel_data_path(path: str, enabled_source_ids: set[str]) -> tuple[str, str | None]:
+    """Classify a bhf_web/data path against the safe Vercel inclusion contract.
+
+    Returns ``(kind, reason)`` where kind is ``safe_top_level``,
+    ``safe_publication``, or ``violation``.
+    """
+
+    normalized = path.strip("/")
+    if normalized in TOP_LEVEL_PUBLIC_DATA_FILES:
+        return "safe_top_level", None
+    match = PUBLICATION_PATH_RE.match(normalized)
+    if match:
+        source_id, filename_source, _kind = match.groups()
+        if filename_source != source_id:
+            return "violation", "publication artifact filename does not match its source directory"
+        if source_id not in enabled_source_ids:
+            return "violation", "publication artifact source is not enabled in the public registry"
+        return "safe_publication", None
+    if normalized.startswith("bhf_web/data/podcast-publication/"):
+        return "violation", "publication path is not an allowed .public.json or .manifest.json artifact"
+    if normalized.startswith("bhf_web/data/"):
+        return "violation", "data path is not an allowed top-level public JSON file"
+    return "not_data", None
+
+
+def audit_vercel_include_boundary(
+    tracked_files: list[str] | None = None,
+    *,
+    enabled_source_ids: set[str] | None = None,
+) -> dict[str, Any]:
+    if tracked_files is None:
+        output = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT).decode("utf-8").split("\0")
+        tracked_files = [path for path in output if path]
+    if enabled_source_ids is None:
+        enabled_source_ids = set()
+        registry_path = ROOT / "bhf_web/data/podcast_public_sources.json"
+        if registry_path.is_file():
+            registry = json.loads(registry_path.read_text(encoding="utf-8"))
+            for source in registry.get("sources") or []:
+                if isinstance(source, dict) and source.get("enabled") is True and source.get("source_id"):
+                    enabled_source_ids.add(str(source["source_id"]))
+    included_data_files: list[str] = []
+    violations: list[dict[str, str]] = []
+    excluded_unsafe_data_files: list[str] = []
+    for path in sorted(tracked_files):
+        if not path.startswith("bhf_web/data/"):
+            continue
+        included = matches_vercel_include(path)
+        if not included:
+            if path not in TOP_LEVEL_PUBLIC_DATA_FILES and path.startswith("bhf_web/data/"):
+                excluded_unsafe_data_files.append(path)
+            continue
+        included_data_files.append(path)
+        kind, reason = classify_vercel_data_path(path, enabled_source_ids)
+        if kind == "violation":
+            violations.append({"path": path, "reason": reason or "unsafe data path"})
+    raw = include_files_value()
+    return {
+        "include_files_value": raw,
+        "include_files_length": len(raw),
+        "include_files_within_256_chars": len(raw) <= 256,
+        "patterns": include_patterns(),
+        "broad_data_glob_present": "bhf_web/data/**" in include_patterns(),
+        "publication_patterns_explicit": (
+            "bhf_web/data/podcast-publication/*/*.public.json" in include_patterns()
+            and "bhf_web/data/podcast-publication/*/*.manifest.json" in include_patterns()
+        ),
+        "enabled_registry_source_ids": sorted(enabled_source_ids),
+        "matched_tracked_data_files": included_data_files,
+        "excluded_unsafe_data_files": excluded_unsafe_data_files,
+        "violations": violations,
+        "safe_for_private_or_unpublished_research": bool(
+            len(raw) <= 256
+            and "bhf_web/data/**" not in include_patterns()
+            and not violations
+        ),
+        "method": (
+            "Local static glob audit of vercel.json includeFiles against tracked files and the "
+            "public registry; not a hosted Vercel bundle inspection."
+        ),
+    }
 
 
 def category(path: str) -> str:
@@ -207,6 +380,7 @@ def main() -> int:
             },
             "synthetic_growth_artifacts_are_temporary": True,
         },
+        "vercel_include_boundary": audit_vercel_include_boundary(),
         "documented_limits": {
             "standard_python_bundle_bytes": STANDARD_BUNDLE_BYTES,
             "tmp_budget_bytes": TMP_BUDGET_BYTES,

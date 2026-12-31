@@ -1,14 +1,19 @@
-"""Isolated PRI9 podcast growth and multi-source acceptance harness.
+"""Isolated podcast growth and multi-source acceptance harness.
+
+PRI10A extends the PRI9 harness so the generic multi-podcast adapter itself is
+loaded with 610 -> 3,050 -> 6,100 synthetic public observations distributed
+across three temporary sources, while the synthetic Naked Bible collection and
+CKL are retained. The original PRI9 acceptance targets are preserved.
 
 Usage:
   python tools/ckp5/podcast_pri9_scale.py <1|5|10> \
       [--ckl-db PATH] [--study-db PATH] [--json-output PATH]
 
 The Naked Bible podcast corpus is replicated in memory only for the CKP5
-growth factors (610 -> 3,050 -> 6,100 observations). Two additional synthetic
-public podcast sources are written to a temporary publication root and enabled
-only through a temporary source registry. Synthetic data is never written to
-the repository or to a live deployment.
+growth factors (610 -> 3,050 -> 6,100 observations). Three additional
+synthetic public podcast sources are written to a temporary publication root
+and enabled only through a temporary source registry. Synthetic data is never
+written to the repository or to a live deployment.
 """
 
 from __future__ import annotations
@@ -93,7 +98,9 @@ GROWTH_TARGETS: dict[int, dict[str, float]] = {
 
 SYNTHETIC_ALPHA = "pri9-synthetic-alpha"
 SYNTHETIC_BETA = "pri9-synthetic-beta"
-GENERIC_OBSERVATIONS_PER_SOURCE_AT_1X = 4
+SYNTHETIC_GAMMA = "pri9-synthetic-gamma"
+GENERIC_SOURCE_IDS = (SYNTHETIC_ALPHA, SYNTHETIC_BETA, SYNTHETIC_GAMMA)
+GENERIC_OBSERVATIONS_TOTAL_AT_1X = 610
 TRAIL_STATUS = "public_beta"
 NAKED_SOURCE_ID = "naked_bible_podcast"
 # CKP5 documented generated Tyndale database size. Used only as a conservative
@@ -322,7 +329,20 @@ def _write_synthetic_public_source(
     return len(artifact_bytes), len(manifest_bytes)
 
 
-def _write_registry(path: Path, alpha_enabled: bool = True, beta_enabled: bool = True) -> None:
+def _generic_observations_by_source(total: int) -> dict[str, int]:
+    base, remainder = divmod(total, len(GENERIC_SOURCE_IDS))
+    return {
+        source_id: base + (1 if index < remainder else 0)
+        for index, source_id in enumerate(GENERIC_SOURCE_IDS)
+    }
+
+
+def _write_registry(
+    path: Path,
+    alpha_enabled: bool = True,
+    beta_enabled: bool = True,
+    gamma_enabled: bool = True,
+) -> None:
     registry = {
         "schema_version": "1.0",
         "sources": [
@@ -337,15 +357,22 @@ def _write_registry(path: Path, alpha_enabled: bool = True, beta_enabled: bool =
                 "source_id": SYNTHETIC_ALPHA,
                 "enabled": alpha_enabled,
                 "adapter": "podcast_public_v1",
-                "label": "PRI9 Synthetic Alpha Podcast",
-                "disclosure": "Synthetic PRI9 Alpha disclosure for benchmark data only.",
+                "label": "PRI10A Synthetic Alpha Podcast",
+                "disclosure": "Synthetic PRI10A Alpha disclosure for benchmark data only.",
             },
             {
                 "source_id": SYNTHETIC_BETA,
                 "enabled": beta_enabled,
                 "adapter": "podcast_public_v1",
-                "label": "PRI9 Synthetic Beta Podcast",
-                "disclosure": "Synthetic PRI9 Beta disclosure for benchmark data only.",
+                "label": "PRI10A Synthetic Beta Podcast",
+                "disclosure": "Synthetic PRI10A Beta disclosure for benchmark data only.",
+            },
+            {
+                "source_id": SYNTHETIC_GAMMA,
+                "enabled": gamma_enabled,
+                "adapter": "podcast_public_v1",
+                "label": "PRI10A Synthetic Gamma Podcast",
+                "disclosure": "Synthetic PRI10A Gamma disclosure for benchmark data only.",
             },
         ],
     }
@@ -487,18 +514,19 @@ def main() -> int:
     publication_root = root / "publication"
     registry_path = root / "podcast_public_sources.json"
     try:
-        observations_per_source = GENERIC_OBSERVATIONS_PER_SOURCE_AT_1X * factor
+        generic_observations_total = GENERIC_OBSERVATIONS_TOTAL_AT_1X * factor
+        observations_by_source = _generic_observations_by_source(generic_observations_total)
         artifact_sizes: dict[str, dict[str, int]] = {}
-        for source_id in (SYNTHETIC_ALPHA, SYNTHETIC_BETA):
+        for source_id in GENERIC_SOURCE_IDS:
             observations = [
                 _synthetic_observation(source_id, f"{source_id}-obs-{index}", index)
-                for index in range(observations_per_source)
+                for index in range(observations_by_source[source_id])
             ]
             artifact_bytes, manifest_bytes = _write_synthetic_public_source(
                 publication_root,
                 source_id,
                 observations,
-                version=f"pri9-scale-{factor}x",
+                version=f"pri10a-scale-{factor}x",
             )
             artifact_sizes[source_id] = {
                 "artifact_bytes": artifact_bytes,
@@ -556,7 +584,12 @@ def main() -> int:
         rss_after_open = current_rss_mb()
         snapshot = podcast_public.snapshot()
         generic_source_ids = [source.source_id for source in snapshot.generic_sources]
-        assert generic_source_ids == [SYNTHETIC_ALPHA, SYNTHETIC_BETA], generic_source_ids
+        assert generic_source_ids == list(GENERIC_SOURCE_IDS), generic_source_ids
+        generic_source_counts = {
+            source.source_id: len(source.observations) for source in snapshot.generic_sources
+        }
+        assert generic_source_counts == observations_by_source, generic_source_counts
+        assert sum(generic_source_counts.values()) == generic_observations_total
 
         cold_ms, base_payload = measure_ms(lambda: service.search(scope="all", limit=20))
         total_records = int(
@@ -766,6 +799,48 @@ def main() -> int:
             domain = str(item.get("domain") or "unknown")
             projection_item_counts[domain] = projection_item_counts.get(domain, 0) + 1
         rss_after_projection = current_rss_mb()
+        # Capture the podcast-only isolated memory peak before importing the
+        # offline-pack helper and HTTP server/client dependencies. This keeps
+        # the PRI9 memory acceptance measurement comparable; offline pack
+        # memory is reported separately below.
+        podcast_only_peak_rss = peak_rss_mb()
+        podcast_only_current_rss = current_rss_mb()
+
+        # Measure the installable offline podcast_public pack with both the
+        # synthetic Naked Bible collection and all generic synthetic sources.
+        from bhf_web import offline as offline_module
+
+        offline_module.naked_bible_public_observations = synthetic_provider
+        offline_first_ms, offline_pack = measure_ms(
+            lambda: offline_module.build_offline_pack(
+                "podcast_public",
+                study_db_path=study_db,
+            )
+        )
+        offline_pack_json_bytes = len(
+            json.dumps(offline_pack, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        )
+        offline_pack_summary = {
+            "first_build_ms": offline_first_ms,
+            "pack_id": offline_pack.get("pack_id"),
+            "source_ids": offline_pack.get("source_ids"),
+            "observation_count": offline_pack.get("observation_count"),
+            "trail_count": offline_pack.get("trail_count"),
+            "json_bytes": offline_pack_json_bytes,
+            "json_mib": round(offline_pack_json_bytes / (1024 * 1024), 2),
+            "includes_generic_sources": all(
+                source_id in (offline_pack.get("source_ids") or [])
+                for source_id in GENERIC_SOURCE_IDS
+            ),
+            "method": (
+                "Serialized JSON byte size of build_offline_pack('podcast_public') "
+                "with synthetic Naked Bible and generic sources in temporary state."
+            ),
+        }
+        del offline_pack
+        gc.collect()
+        offline_pack_peak_rss_mb = peak_rss_mb()
+        rss_after_offline_pack = current_rss_mb()
         index = getattr(service, "_catalogue_index", None)
         index_summary: dict[str, Any] = {}
         if index is not None:
@@ -791,11 +866,6 @@ def main() -> int:
                     / (1024 * 1024),
                     2,
                 )
-        # Capture the podcast-only isolated memory peak before importing HTTP
-        # server/client dependencies for the separate end-to-end HTTP check.
-        podcast_only_peak_rss = peak_rss_mb()
-        podcast_only_current_rss = current_rss_mb()
-
         # End-to-end local HTTP timing over a real loopback socket, clearly
         # separate from the direct service timings above.
         import fastapi
@@ -874,7 +944,7 @@ def main() -> int:
                 f"{invalidation_source}-obs-{index}",
                 index,
             )
-            for index in range(observations_per_source)
+            for index in range(observations_by_source[invalidation_source])
         ]
         updated_observations[0]["observation"] = (
             "Synthetic PRI9 atomically replaced observation with token invalidationv2."
@@ -980,10 +1050,11 @@ def main() -> int:
         )
         deployment = _vercel_static_metrics(probe_bytes, additional_artifacts_bytes)
         deployment["registered_synthetic_sources"] = {
-            source_id: {**sizes, "enabled": True}
+            source_id: {**sizes, "enabled": True, "observations": observations_by_source[source_id]}
             for source_id, sizes in sorted(artifact_sizes.items())
         }
-        deployment["synthetic_artifact_version"] = f"pri9-scale-{factor}x"
+        deployment["synthetic_artifact_version"] = f"pri10a-scale-{factor}x"
+        deployment["offline_pack"] = offline_pack_summary
         deployment["hosted_vercel"] = {
             "measured": False,
             "reason": (
@@ -1005,14 +1076,15 @@ def main() -> int:
         }
 
         report = {
-            "schema": "pri9-podcast-scale-v1",
+            "schema": "pri10a-podcast-scale-v1",
+            "extends": "pri9-podcast-scale-v1",
             "factor": factor,
             "synthetic_growth": {
                 "base_public_observations": len(base_observations),
                 "synthetic_naked_observations": len(synthetic_observations),
                 "generic_sources": generic_source_ids,
-                "generic_observations_per_source": observations_per_source,
-                "generic_observations_total": observations_per_source * len(generic_source_ids),
+                "generic_observations_per_source": generic_source_counts,
+                "generic_observations_total": generic_observations_total,
                 "in_memory_only": True,
                 "temporary_multi_source_fixture": True,
             },
@@ -1029,6 +1101,8 @@ def main() -> int:
                 "rss_after_warm_research_mb": rss_after_warm,
                 "rss_after_concurrency_mb": rss_after_concurrency,
                 "rss_after_projection_mb": rss_after_projection,
+                "rss_after_offline_pack_mb": rss_after_offline_pack,
+                "offline_pack_peak_rss_mb": offline_pack_peak_rss_mb,
                 "rss_after_http_mb": rss_after_http,
                 "podcast_only_peak_rss_mb": podcast_only_peak_rss,
                 "podcast_only_rss_after_projection_mb": podcast_only_current_rss,
@@ -1063,6 +1137,12 @@ def main() -> int:
                 "generic_filter_init_ms": generic_filter_init_ms,
                 "warm_generic_filter": warm_generic_filter,
                 "generic_filter_known": generic_filter_payload.get("known_matching_records"),
+                "generic_filter_source": SYNTHETIC_ALPHA,
+                "generic_filter_expected_known": observations_by_source[SYNTHETIC_ALPHA],
+                "generic_filter_matches_expected": (
+                    generic_filter_payload.get("known_matching_records") == observations_by_source[SYNTHETIC_ALPHA]
+                ),
+                "generic_offline_pack": offline_pack_summary,
                 "warm_subject_filter": warm_subject_filter,
                 "warm_combined_filter": warm_combined,
                 "deep_pagination": deep_pagination,

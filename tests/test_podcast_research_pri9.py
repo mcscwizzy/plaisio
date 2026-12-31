@@ -800,6 +800,9 @@ def test_public_podcast_routes_offline_projection_and_pack_are_public_and_safe(t
     }
     assert built_pack["responses"][0]["payload"]["live_ingestion_required"] is False
     assert built_pack["responses"][0]["payload"]["schema_version"] == "1.0"
+    projection_sources = built_pack["responses"][0]["payload"]["sources"]
+    projection_source_ids = [item["source_id"] for item in projection_sources]
+    assert len(projection_source_ids) == len(set(projection_source_ids))
     assert "Synthetic Alpha source disclosure label for published research." in json.dumps(built_pack)
 
     manifest = build_offline_manifest()
@@ -819,13 +822,11 @@ def test_deployment_boundaries_include_public_registry_and_exclude_private_state
     function = project["functions"]["bhf_web/app.py"]
     assert function["excludeFiles"] == "{.bhf-data/**,build/**}"
     include_pattern = function["includeFiles"]
-    patterns = (
-        include_pattern[1:-1].split(",")
-        if include_pattern.startswith("{") and include_pattern.endswith("}")
-        else [include_pattern]
-    )
     assert len(include_pattern) <= 256
-    assert "bhf_web/data/**" in patterns
+    assert "bhf_web/data/**" not in include_pattern
+    assert "bhf_web/data/naked_bible_*.json" in include_pattern
+    assert "bhf_web/data/podcast_public_sources.json" in include_pattern
+    assert "bhf_web/data/podcast-publication/*/*.{public,manifest}.json" in include_pattern
     assert (ROOT / "bhf_web/data/podcast_public_sources.json").is_file()
     assert (ROOT / "bhf_web/data/podcast-publication").resolve().is_relative_to(
         (ROOT / "bhf_web/data").resolve()

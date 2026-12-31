@@ -451,10 +451,6 @@ def build_public_podcast_projection() -> dict[str, Any]:
         entry["source_id"]: entry for entry in podcast_public.enabled_public_sources()
         if entry.get("status") == "available"
     }
-    for entry in enabled_metadata.values():
-        if entry.get("adapter") == podcast_public.NAKED_BIBLE_ADAPTER:
-            continue
-        sources.append(entry)
     naked_descriptor = snapshot.descriptor(podcast_public.NAKED_BIBLE_SOURCE_ID)
     if naked_descriptor is not None and naked_descriptor.enabled:
         sources.insert(0, {

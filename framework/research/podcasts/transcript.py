@@ -15,10 +15,12 @@ import re
 from typing import Any, Mapping
 
 from .fingerprints import canonical_json, canonical_sha256, sha256_bytes
+from .pdf_transcript import PDF_EXTRACTOR_VERSION, PDFExtractionError, extract_pdf_pages
 from .security import validate_url
 from .validators import parse_timestamp, validate_locator
 
-NORMALIZATION_VERSION = "transcript-normalizer/1.0"
+NORMALIZATION_VERSION = "transcript-normalizer/1.1"
+PDF_CONTENT_TYPES = {"application/pdf", "application/x-pdf"}
 DEFAULT_MAX_TRANSCRIPT_BYTES = 5_000_000
 CHUNK_MAX_WORDS = 120
 CHUNK_MAX_CHARS = 800
@@ -238,6 +240,7 @@ def _build_document(
     paragraphs_by_page: list[tuple[int | None, list[_Paragraph]]],
     segments: list[dict[str, Any]],
     has_pages: bool,
+    extra_quality_flags: tuple[str, ...] = (),
 ) -> dict[str, Any]:
     normalized_parts: list[str] = []
     paragraph_records: list[dict[str, Any]] = []
@@ -346,7 +349,7 @@ def _build_document(
             add_locator({
                 "type": "page",
                 "start_page": page_number,
-                "basis_note": "Page index from form-feed page breaks in the authorized source.",
+                "basis_note": "Page index from source page boundaries in the authorized source.",
             })
     for segment in segments:
         payload: dict[str, Any] = {"type": "timestamp", "start": segment["start"]}
@@ -375,6 +378,14 @@ def _build_document(
         updated_segment = dict(segment)
         updated_segment["segment_index"] = index
         normalized_segments.append(updated_segment)
+    quality_flags: list[str] = []
+    if has_pages:
+        quality_flags.append("page_breaks_present")
+    if segments:
+        quality_flags.append("timestamps_present")
+    for extra_flag in extra_quality_flags:
+        if extra_flag not in quality_flags:
+            quality_flags.append(extra_flag)
     document: dict[str, Any] = {
         "schema_version": "1.0",
         "normalization_version": parser_version,
@@ -392,14 +403,7 @@ def _build_document(
         "chunks": chunks,
         "segments": normalized_segments,
         "locators": locators,
-        "quality_flags": [
-            flag
-            for flag in (
-                "page_breaks_present" if has_pages else "",
-                "timestamps_present" if segments else "",
-            )
-            if flag
-        ],
+        "quality_flags": quality_flags,
     }
     document["normalized_document_sha256"] = canonical_sha256(document)
     return document
@@ -429,7 +433,36 @@ def normalize_transcript(
     if source is not None:
         validate_url(source_origin_url, list(source.get("official_hosts") or []))
     normalized_content_type = str(content_type or "text/plain").split(";", 1)[0].strip().lower()
-    if normalized_content_type in {"text/html", "application/xhtml+xml"}:
+    pdf_pages: list[str] | None = None
+    if normalized_content_type in PDF_CONTENT_TYPES:
+        if not isinstance(data, (bytes, bytearray)):
+            raise TranscriptError("TRANSCRIPT_MALFORMED", "Transcript input must be bytes.")
+        if len(data) > DEFAULT_MAX_TRANSCRIPT_BYTES:
+            raise TranscriptError(
+                "FETCH_RESPONSE_TOO_LARGE",
+                "Transcript exceeds the normalization byte limit.",
+                byte_size=len(data),
+                max_bytes=DEFAULT_MAX_TRANSCRIPT_BYTES,
+            )
+        try:
+            pdf_pages = extract_pdf_pages(bytes(data))
+        except PDFExtractionError as exc:
+            error_code = {
+                "PDF_MALFORMED": "TRANSCRIPT_MALFORMED",
+                "PDF_UNSUPPORTED": "TRANSCRIPT_UNSUPPORTED",
+                "PDF_EMPTY": "TRANSCRIPT_EMPTY",
+            }.get(exc.code, "TRANSCRIPT_MALFORMED")
+            raise TranscriptError(
+                error_code,
+                exc.message,
+                pdf_code=exc.code,
+                extractor_version=PDF_EXTRACTOR_VERSION,
+                **exc.details,
+            ) from exc
+        if normalized_content_type == "application/x-pdf":
+            normalized_content_type = "application/pdf"
+        text = ""
+    elif normalized_content_type in {"text/html", "application/xhtml+xml"}:
         text = _strip_html(data)
     elif normalized_content_type in {"text/plain", "text/vtt", "application/x-subrip"}:
         text = _normalize_source_text(data)
@@ -439,34 +472,40 @@ def normalize_transcript(
             "Transcript content type is not supported by the normalizer.",
             content_type=normalized_content_type,
         )
-    if normalized_content_type in {"text/html", "application/xhtml+xml"}:
+    if pdf_pages is None and normalized_content_type in {"text/html", "application/xhtml+xml"}:
         # Validate byte-level size/UTF-8/control rules before using stripped HTML text.
         _validate_source_bytes(bytes(data))
         text = text.replace("\r\n", "\n").replace("\r", "\n")
         if not text.strip():
             raise TranscriptError("TRANSCRIPT_EMPTY", "HTML transcript has no readable text.")
-    else:
+    elif pdf_pages is None:
         text = _normalize_source_text(text.encode("utf-8"))
-    text = text.strip("\n")
+    if pdf_pages is None:
+        text = text.strip("\n")
     raw_transcript_sha256 = sha256_bytes(bytes(data))
 
-    has_form_feed = "\f" in text
-    if has_form_feed:
-        raw_pages = text.split("\f")
-        if raw_pages and raw_pages[-1].strip() == "":
-            raw_pages = raw_pages[:-1]
-        if not raw_pages:
-            raise TranscriptError("TRANSCRIPT_MALFORMED", "Transcript has no pages after page splitting.")
-        page_texts: list[tuple[int, str]] = [(index + 1, page) for index, page in enumerate(raw_pages)]
+    has_pages = pdf_pages is not None
+    if pdf_pages is not None:
+        page_texts = [(index + 1, page) for index, page in enumerate(pdf_pages)]
     else:
-        page_texts = [(None, text)]
+        has_form_feed = "\f" in text
+        has_pages = has_form_feed
+        if has_form_feed:
+            raw_pages = text.split("\f")
+            if raw_pages and raw_pages[-1].strip() == "":
+                raw_pages = raw_pages[:-1]
+            if not raw_pages:
+                raise TranscriptError("TRANSCRIPT_MALFORMED", "Transcript has no pages after page splitting.")
+            page_texts = [(index + 1, page) for index, page in enumerate(raw_pages)]
+        else:
+            page_texts = [(None, text)]
 
     paragraphs_by_page: list[tuple[int | None, list[_Paragraph]]] = []
     all_segments: list[dict[str, Any]] = []
     for page_number, page_text in page_texts:
         if not page_text.strip():
-            # Preserve real blank pages only when they had form-feed markers.
-            if has_form_feed:
+            # Preserve real blank pages when the source has page boundaries.
+            if has_pages:
                 paragraphs_by_page.append((page_number, []))
             continue
         timed = _parse_timed_lines(page_text, page_number)
@@ -491,7 +530,8 @@ def normalize_transcript(
         parser_version=parser_version,
         paragraphs_by_page=paragraphs_by_page,
         segments=all_segments,
-        has_pages=has_form_feed,
+        has_pages=has_pages,
+        extra_quality_flags=("pdf_text_extracted",) if pdf_pages is not None else (),
     )
 
     if source is not None and episode is not None:
@@ -525,6 +565,8 @@ __all__ = [
     "CHUNK_MAX_WORDS",
     "DEFAULT_MAX_TRANSCRIPT_BYTES",
     "NORMALIZATION_VERSION",
+    "PDF_CONTENT_TYPES",
+    "PDF_EXTRACTOR_VERSION",
     "TranscriptError",
     "normalize_transcript",
     "normalized_document_bytes",

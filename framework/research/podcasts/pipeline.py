@@ -45,6 +45,8 @@ ACQUISITION_CONTENT_TYPES = {
     "application/xhtml+xml",
     "text/vtt",
     "application/x-subrip",
+    "application/pdf",
+    "application/x-pdf",
 }
 
 
@@ -1652,6 +1654,424 @@ def run_acquisition(
 
 
 # ---------------------------------------------------------------------------
+# Bounded same-URL refresh and checksum revalidation
+
+
+def run_refresh(
+    source: Mapping[str, Any],
+    *,
+    store: StateStore,
+    fetcher: SafeFetcher | None = None,
+    adapter: SourceAdapter | None = None,
+    clock: Callable[[], Any] | None = None,
+    limit: int | None = None,
+    offset: int = 0,
+    batch_size: int | None = None,
+    dry_run: bool = False,
+    force: bool = False,
+    reset_pause: bool = False,
+    only_episode: str | None = None,
+    base_dir: Path = ROOT,
+) -> dict[str, Any]:
+    """Bounded same-URL transcript refresh with checksum revalidation.
+
+    Existing acquisition checkpoints are re-fetched within the configured
+    batch bound. Unchanged bytes perform zero writes and create no new
+    revision. Changed bytes create a new acquisition checkpoint revision, keep
+    all earlier revisions and normalized documents, keep earlier cache
+    entries/blobs, and never alter the source registry revision. Cached blob
+    checksums are revalidated against the manifest before any state change.
+    """
+
+    if dry_run:
+        store = StateStore(store.root, dry_run=True)
+    source_id = str(source.get("source_id"))
+    effective_limit = _effective_limit(limit, batch_size)
+    paused_state, reset_info = _check_paused(store, source_id, reset_pause=reset_pause, dry_run=dry_run)
+    if paused_state is not None:
+        return {
+            "stage": "refresh",
+            "source_id": source_id,
+            "dry_run": dry_run,
+            "status": "paused",
+            "writes": 0,
+            "network_requests": 0,
+            "paused": paused_state,
+            "limit": effective_limit,
+            "offset": offset,
+            "processed_count": 0,
+            "changed_count": 0,
+            "unchanged_count": 0,
+            "skipped_count": 0,
+            "has_more": False,
+            "results": [],
+        }
+    try:
+        adapter = adapter or get_adapter(source)
+    except AdapterError as exc:
+        error = exc.as_dict()
+        return {
+            "stage": "refresh",
+            "source_id": source_id,
+            "dry_run": dry_run,
+            "status": "error",
+            "error": error,
+            "limit": effective_limit,
+            "offset": offset,
+            "processed_count": 0,
+            "changed_count": 0,
+            "unchanged_count": 0,
+            "skipped_count": 0,
+            "has_more": False,
+            "results": [],
+            "errors": [error],
+        }
+    base_episodes = _base_episodes(source, store, base_dir=base_dir, include_verification=True, only_episode=only_episode)
+    auth_blocker = _authorization_blocker(source, dimension="acquisition")
+    prepared: list[dict[str, Any]] = []
+    for episode_id in sorted(base_episodes):
+        episode = base_episodes[episode_id]
+        latest_acquisition = store.latest_checkpoint(source_id, "acquisition", episode_id, status="complete")
+        if latest_acquisition is None:
+            continue
+        fp = _acquisition_fingerprint(episode, source=source, adapter=adapter)
+        latest_entry, _manifest = _read_manifest_entry_for_checkpoint(
+            store, source_id, latest_acquisition, episode_id
+        )
+        prepared.append({
+            "episode": episode,
+            "episode_id": episode_id,
+            "fingerprint": fp,
+            "acquisition": latest_acquisition,
+            "entry": latest_entry,
+        })
+    pending = prepared
+    selected = pending[offset:offset + effective_limit]
+    if dry_run:
+        planned = []
+        for item in selected:
+            transcript = item["episode"].get("transcript") if isinstance(item["episode"].get("transcript"), Mapping) else {}
+            if auth_blocker:
+                action = "blocked_acquisition_not_authorized"
+                error = auth_blocker
+            elif not transcript.get("official_url"):
+                action = "blocked_no_official_transcript_reference"
+                error = _stage_error("NO_OFFICIAL_TRANSCRIPT_REFERENCE", "Episode has no official transcript reference.")
+            else:
+                action = "would_refresh_transcript"
+                error = None
+            plan_entry: dict[str, Any] = {
+                "episode_id": item["episode_id"],
+                "action": action,
+                "transcript_url": transcript.get("official_url"),
+                "revision": int(item["acquisition"].get("revision") or 1),
+                "expected_checksum_sha256": (item["entry"] or {}).get("checksum_sha256")
+                or (item["acquisition"].get("details") or {}).get("checksum_sha256"),
+            }
+            if error:
+                plan_entry["error"] = error
+            planned.append(plan_entry)
+        return _dry_run_summary(
+            stage="refresh",
+            source_id=source_id,
+            limit=effective_limit,
+            offset=offset,
+            planned=planned,
+            extra={
+                "status": "blocked" if auth_blocker else "dry_run",
+                "blocked_reason": auth_blocker,
+                "changed_count": 0,
+                "unchanged_count": 0,
+                "skipped_count": len(prepared) - len(pending),
+                "has_more": len(pending) > offset + effective_limit,
+            },
+        )
+    summary = _summary_base(
+        stage="refresh",
+        source_id=source_id,
+        limit=effective_limit,
+        offset=offset,
+        dry_run=False,
+        pending_total=len(pending),
+    )
+    summary["changed_count"] = 0
+    summary["unchanged_count"] = 0
+    summary["skipped_count"] = len(prepared) - len(pending)
+    summary["target_count"] = len(prepared)
+    summary["has_more"] = len(pending) > offset + effective_limit
+    if reset_info:
+        summary["pause_reset"] = reset_info
+    if auth_blocker is not None:
+        summary["status"] = "blocked"
+        summary["blocked_reason"] = auth_blocker
+        summary["errors"].append(auth_blocker)
+        summary["network_requests"] = 0
+        return summary
+    if fetcher is None:
+        fetcher = SafeFetcher(clock=clock)
+    parser_version = f"{adapter.adapter_id}/{adapter.version}"
+    fetch_calls_before = fetcher.call_count
+    stopped_paused = False
+    for item in selected:
+        episode_id = item["episode_id"]
+        base_episode = item["episode"]
+        latest_acquisition = item["acquisition"]
+        old_checksum = str(
+            (latest_acquisition.get("details") or {}).get("checksum_sha256")
+            or (item["entry"] or {}).get("checksum_sha256")
+            or ""
+        )
+        transcript = base_episode.get("transcript") if isinstance(base_episode.get("transcript"), Mapping) else {}
+        transcript_url = transcript.get("official_url")
+        if not transcript_url:
+            error = _stage_error(
+                "NO_OFFICIAL_TRANSCRIPT_REFERENCE",
+                "Episode has no official transcript reference; no request is made.",
+            )
+            summary["failed_count"] += 1
+            summary["errors"].append(error)
+            summary["results"].append({
+                "episode_id": episode_id,
+                "status": "failed",
+                "error": error,
+            })
+            continue
+        try:
+            validated_url = validate_url(transcript_url, list(source.get("official_hosts") or []))
+        except SecurityError as exc:
+            error = _error_from_exception(exc)
+            summary["failed_count"] += 1
+            summary["errors"].append(error)
+            summary["results"].append({
+                "episode_id": episode_id,
+                "status": "failed",
+                "error": error,
+            })
+            continue
+        # Revalidate the existing cached blob against its manifest checksum
+        # before comparing the newly fetched bytes. This detects local cache
+        # corruption as a distinct revalidation failure.
+        if old_checksum:
+            blob_path = store.cache_blob_path(source_id, old_checksum)
+            if not blob_path.is_file():
+                error = _stage_error(
+                    "CACHE_BLOB_MISSING",
+                    "Cached transcript blob is missing during checksum revalidation.",
+                    expected=old_checksum,
+                )
+                summary["failed_count"] += 1
+                summary["errors"].append(error)
+                summary["results"].append({
+                    "episode_id": episode_id,
+                    "status": "failed",
+                    "error": error,
+                })
+                continue
+            cached_bytes = blob_path.read_bytes()
+            actual_cached = sha256_bytes(cached_bytes)
+            if actual_cached != old_checksum:
+                error = _stage_error(
+                    "CACHE_INTEGRITY_ERROR",
+                    "Cached transcript checksum does not match the manifest during revalidation.",
+                    expected=old_checksum,
+                    actual=actual_cached,
+                )
+                summary["failed_count"] += 1
+                summary["errors"].append(error)
+                summary["results"].append({
+                    "episode_id": episode_id,
+                    "status": "failed",
+                    "error": error,
+                })
+                continue
+        try:
+            fetch_result = fetcher.fetch(
+                validated_url,
+                allowed_hosts=list(source.get("official_hosts") or []),
+                allowed_content_types=ACQUISITION_CONTENT_TYPES,
+            )
+        except (FetchError, SecurityError, AdapterError) as exc:
+            if isinstance(exc, FetchError):
+                error = exc.as_dict()
+                error_kind = exc.kind
+            else:
+                error = _error_from_exception(exc)
+                error_kind = "unsafe" if isinstance(exc, SecurityError) else "parse"
+            status = "paused" if error_kind in {"auth", "usage_limit"} else "failed"
+            summary["failed_count"] += 1
+            summary["errors"].append(error)
+            summary["results"].append({
+                "episode_id": episode_id,
+                "status": status,
+                "error": error,
+            })
+            if status == "paused":
+                paused = _pause_source(store, source, "refresh", error, clock)
+                summary["paused"] = paused
+                summary["status"] = "paused"
+                stopped_paused = True
+                break
+            continue
+        if not fetch_result.body:
+            error = _stage_error("TRANSCRIPT_EMPTY", "Downloaded transcript is empty.")
+            summary["failed_count"] += 1
+            summary["errors"].append(error)
+            summary["results"].append({
+                "episode_id": episode_id,
+                "status": "failed",
+                "error": error,
+            })
+            continue
+        new_checksum = sha256_bytes(fetch_result.body)
+        if old_checksum and new_checksum == old_checksum:
+            summary["unchanged_count"] += 1
+            summary["processed_count"] += 1
+            summary["results"].append({
+                "episode_id": episode_id,
+                "status": "unchanged",
+                "revision": int(latest_acquisition.get("revision") or 1),
+                "checksum_sha256": new_checksum,
+                "transcript_sha256": new_checksum,
+                "network_requests": 1,
+                "writes": 0,
+            })
+            continue
+        cache_entry = {
+            "entry_id": canonical_sha256({
+                "source_id": source_id,
+                "episode_id": episode_id,
+                "origin_url": fetch_result.final_url,
+                "checksum_sha256": new_checksum,
+            }),
+            "source_id": source_id,
+            "episode_id": episode_id,
+            "requested_url": fetch_result.requested_url,
+            "origin_url": fetch_result.final_url,
+            "final_url": fetch_result.final_url,
+            "redirects": list(fetch_result.redirects),
+            "retrieval_time": fetch_result.retrieval_time,
+            "http_status": fetch_result.status,
+            "content_type": fetch_result.content_type,
+            "byte_size": fetch_result.byte_size,
+            "checksum_sha256": new_checksum,
+            "cache_relpath": f"cache/{source_id}/blobs/{new_checksum}.bin",
+            "rights_decision_reference": _rights_snapshot(source, "acquisition"),
+            "retrieval_provenance": {
+                "requested_url": fetch_result.requested_url,
+                "final_url": fetch_result.final_url,
+                "redirects": list(fetch_result.redirects),
+                "retrieved_at": fetch_result.retrieval_time,
+                "http_status": fetch_result.status,
+                "content_type": fetch_result.content_type,
+                "byte_size": fetch_result.byte_size,
+                "checksum_sha256": new_checksum,
+                "adapter": parser_version,
+                "fetcher": "SafeFetcher/1.0",
+                "refresh": True,
+            },
+        }
+        blob_path = store.write_cache_blob(source_id, new_checksum, fetch_result.body)
+        manifest = store.load_cache_manifest(source_id)
+        entries = [dict(entry) for entry in manifest.get("entries") or [] if isinstance(entry, Mapping)]
+        replaced = False
+        for index, entry in enumerate(entries):
+            if entry.get("entry_id") == cache_entry["entry_id"]:
+                entries[index] = cache_entry
+                replaced = True
+                break
+        if not replaced:
+            entries.append(cache_entry)
+        manifest.update({
+            "schema_version": STATE_SCHEMA_VERSION,
+            "source_id": source_id,
+            "entries": entries,
+            "updated_at": _clock_iso(clock),
+        })
+        store.save_cache_manifest(source_id, manifest)
+        old_output = latest_acquisition.get("output")
+        updated_episode = dict(old_output) if isinstance(old_output, Mapping) else dict(base_episode)
+        updated_transcript = dict(updated_episode.get("transcript") or {})
+        changed = updated_transcript.get("availability") != "accessible"
+        updated_transcript["availability"] = "accessible"
+        updated_episode["transcript"] = updated_transcript
+        if changed:
+            updated_episode["revision"] = int(updated_episode.get("revision") or 1) + 1
+        updated_episode["source_record_sha256"] = episode_fingerprint(updated_episode)
+        validation_errors = validate_episode(updated_episode, source=source)
+        if validation_errors:
+            error = _stage_error(
+                "EPISODE_VALIDATION_FAILED",
+                "Refreshed episode failed structural validation.",
+                errors=validation_errors,
+            )
+            summary["failed_count"] += 1
+            summary["errors"].append(error)
+            summary["results"].append({
+                "episode_id": episode_id,
+                "status": "failed",
+                "error": error,
+            })
+            continue
+        new_revision = int(latest_acquisition.get("revision") or 1) + 1
+        details = {
+            "cache_entry_id": cache_entry["entry_id"],
+            "checksum_sha256": new_checksum,
+            "transcript_sha256": new_checksum,
+            "previous_checksum_sha256": old_checksum or None,
+            "transcript_url": validated_url,
+            "origin_url": cache_entry["origin_url"],
+            "requested_url": cache_entry["requested_url"],
+            "final_url": cache_entry["final_url"],
+            "redirects": cache_entry["redirects"],
+            "retrieval_time": cache_entry["retrieval_time"],
+            "http_status": cache_entry["http_status"],
+            "content_type": cache_entry["content_type"],
+            "byte_size": cache_entry["byte_size"],
+            "cache_relpath": cache_entry["cache_relpath"],
+            "rights_decision_reference": cache_entry["rights_decision_reference"],
+            "refresh": True,
+        }
+        checkpoint = _checkpoint_payload(
+            stage="acquisition",
+            source_id=source_id,
+            episode_id=episode_id,
+            revision=new_revision,
+            input_fingerprint=item["fingerprint"],
+            parser_version=parser_version,
+            status="complete",
+            output=updated_episode,
+            details=details,
+            error=None,
+            prior_attempts=[],
+            prior_created_at=None,
+            clock=clock,
+            source_revision=source.get("revision"),
+        )
+        path = store.write_checkpoint(checkpoint)
+        summary["writes"] += 3
+        summary["changed_count"] += 1
+        summary["processed_count"] += 1
+        summary["results"].append({
+            "episode_id": episode_id,
+            "status": "changed",
+            "revision": new_revision,
+            "previous_revision": int(latest_acquisition.get("revision") or 1),
+            "checkpoint": _relative_path(store, path),
+            "blob": _relative_path(store, blob_path),
+            "checksum_sha256": new_checksum,
+            "previous_checksum_sha256": old_checksum or None,
+            "transcript_sha256": new_checksum,
+            "source_revision": source.get("revision"),
+        })
+    summary["network_requests"] = fetcher.call_count - fetch_calls_before
+    if summary["failed_count"] and not stopped_paused:
+        summary["status"] = "error"
+    if summary["changed_count"] > 0 and not summary["failed_count"]:
+        _clear_previous_error(store, source_id)
+    return summary
+
+
+# ---------------------------------------------------------------------------
 # Stage 4: transcript normalization
 
 
@@ -2137,5 +2557,6 @@ __all__ = [
     "run_acquisition",
     "run_discovery",
     "run_normalization",
+    "run_refresh",
     "run_verification",
 ]

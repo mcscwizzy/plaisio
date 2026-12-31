@@ -1358,7 +1358,7 @@ def test_normalization_rejects_malformed_or_unsupported_content():
         (b"   \n\n", "text/plain", "TRANSCRIPT_EMPTY"),
         (b"\xff\xfe\x00bad", "text/plain", "TRANSCRIPT_MALFORMED"),
         (b"bad\x00bytes", "text/plain", "TRANSCRIPT_MALFORMED"),
-        (b"%PDF-1.4 binary", "application/pdf", "TRANSCRIPT_UNSUPPORTED"),
+        (b"%PDF-1.4 binary", "application/pdf", "TRANSCRIPT_MALFORMED"),
     ):
         with pytest.raises(TranscriptError) as excinfo:
             normalize_transcript(

@@ -51,6 +51,11 @@ profiles/
 requirements-gui.txt
 docker-compose*.yml
 
+# Only reviewed public podcast publication artifacts may enter the image build context.
+bhf_web/data/podcast-publication/**
+!bhf_web/data/podcast-publication/*/*.public.json
+!bhf_web/data/podcast-publication/*/*.manifest.json
+
 # Local ignored build inputs and caches; the Dockerfile fetches pinned sources itself.
 data_sources/lexicons/
 sources/

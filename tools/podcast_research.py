@@ -39,6 +39,7 @@ from framework.research.podcasts.pipeline import (
     run_acquisition,
     run_discovery,
     run_normalization,
+    run_refresh,
     run_verification,
 )
 from framework.research.podcasts.orchestration import PodcastQueueService
@@ -431,6 +432,10 @@ def _cmd_normalize(args: argparse.Namespace) -> int:
     return _run_stage_command(args, run_normalization, "normalization")
 
 
+def _cmd_refresh(args: argparse.Namespace) -> int:
+    return _run_stage_command(args, run_refresh, "refresh")
+
+
 def _cmd_retry(args: argparse.Namespace) -> int:
     stage_map = {
         "discovery": (run_discovery, "discovery"),
@@ -439,6 +444,7 @@ def _cmd_retry(args: argparse.Namespace) -> int:
         "verify-metadata": (run_verification, "verification"),
         "acquisition": (run_acquisition, "acquisition"),
         "acquire": (run_acquisition, "acquisition"),
+        "refresh": (run_refresh, "refresh"),
         "normalization": (run_normalization, "normalization"),
         "normalize": (run_normalization, "normalization"),
     }
@@ -602,12 +608,16 @@ def build_parser() -> argparse.ArgumentParser:
     _add_stage_arguments(normalize)
     normalize.set_defaults(handler=_cmd_normalize)
 
+    refresh = sub.add_parser("refresh", help="bounded same-URL transcript refresh with checksum revalidation")
+    _add_stage_arguments(refresh)
+    refresh.set_defaults(handler=_cmd_refresh)
+
     retry = sub.add_parser("retry", help="retry failed/paused stage work for one stage")
     _add_stage_arguments(retry)
     retry.add_argument(
         "--stage",
         required=True,
-        choices=sorted(["discovery", "discover", "verification", "verify-metadata", "acquisition", "acquire", "normalization", "normalize"]),
+        choices=sorted(["discovery", "discover", "verification", "verify-metadata", "acquisition", "acquire", "refresh", "normalization", "normalize"]),
     )
     retry.set_defaults(handler=_cmd_retry)
 

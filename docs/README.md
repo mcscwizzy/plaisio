@@ -101,7 +101,9 @@ PLAISIO, BHF, and CKL.
   [PRI6 report](podcast-ingestion-pri6-report.md),
   [PRI7 report](podcast-ingestion-pri7-report.md),
   [PRI8 report](podcast-ingestion-pri8-report.md),
-  [PRI9 report](podcast-ingestion-pri9-report.md), and
+  [PRI9 report](podcast-ingestion-pri9-report.md),
+  [PRI10A report](podcast-ingestion-pri10a-report.md),
+  [PRI10A metadata-only pilot plans](podcast-ingestion-pri10a-pilot-plans.md), and
   [operational runbook](podcast-ingestion-operations-runbook.md). PRI2 implements the universal
   source registry, versioned schemas, deterministic validators, and read-only
   Naked Bible compatibility adapter. PRI3 implements resumable discovery,
@@ -132,7 +134,13 @@ PLAISIO, BHF, and CKL.
   implements the read-only, source-independent public podcast runtime adapter,
   generic research discovery and offline/PWA integration, and synthetic-only
   scale, packaging, and deployment acceptance; see the
-  [PRI9 report](podcast-ingestion-pri9-report.md). PRI10 has not started.
+  [PRI9 report](podcast-ingestion-pri9-report.md). PRI10A completes raw PDF
+  extraction, bounded same-URL refresh with checksum revalidation, extended
+  generic multi-podcast scaling, deployment boundary verification, exact
+  operator-attended Freebuff smoke instructions, and metadata-only pilot plans;
+  see the [PRI10A report](podcast-ingestion-pri10a-report.md). PRI10 onboarding
+  has not started; Forgotten Jesus and BEMA Discipleship remain gated on
+  recorded rights decisions and owner approval.
 - [Phase 6F research discovery and readability report](archive/implementation-reports/navigation/phase6f-research-discovery-refinement.md)
   — passage-aware Explore research, simpler disclosures, mobile/PWA readability,
   and acceptance evidence.
