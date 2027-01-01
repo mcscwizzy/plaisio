@@ -47,10 +47,14 @@
   ];
   const SOURCE_LABELS = {
     canonical_knowledge_library: "Evidence library",
+    ckl: "Evidence library",
     passage_maps: "Maps",
+    maps: "Maps",
     archaeology_passage_resolver: "Archaeology sources",
+    archaeology: "Archaeology",
     naked_bible_podcast: "Naked Bible Podcast",
     podcast_public: "Podcast research",
+    unified_research: "Research library",
   };
   const PHYSICAL_GEOGRAPHY = new Set([
     "physical_place", "physical_region", "political_territory", "route", "archaeological_site",
@@ -221,9 +225,17 @@
     );
   }
 
+  function sourceDomainLabel(value) {
+    const domain = readerText(value);
+    if (!domain) return "";
+    if (SOURCE_LABELS[domain]) return SOURCE_LABELS[domain];
+    const humanized = domain.replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
+    return humanized ? humanized.charAt(0).toUpperCase() + humanized.slice(1) : "";
+  }
+
   function coverageDomainLabels(entries) {
     return [...new Set((Array.isArray(entries) ? entries : [])
-      .map((entry) => SOURCE_LABELS[entry?.source_domain] || readerText(entry?.source_domain))
+      .map((entry) => sourceDomainLabel(entry?.source_domain))
       .filter(Boolean))];
   }
 
@@ -1665,7 +1677,7 @@
   }
 
   function coverageLine(sourceDomain, entry) {
-    const label = SOURCE_LABELS[sourceDomain] || sourceDomain;
+    const label = sourceDomainLabel(sourceDomain) || "Research source";
     if (!entry) return `${label}: availability could not be checked.`;
     if (entry.state === "available") {
       const count = Number(entry.query_returned_count);
@@ -3123,5 +3135,6 @@
     renderEvidenceUnavailable,
     renderFailure,
     classifyError,
+    sourceDomainLabel,
   });
 });

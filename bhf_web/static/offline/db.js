@@ -621,6 +621,56 @@
     };
   }
 
+  async function replaceSnapshot(snapshot) {
+    if (!snapshot || snapshot.app !== "bhf-bible-reader" || !snapshot.stores || typeof snapshot.stores !== "object" || Array.isArray(snapshot.stores)) {
+      throw new Error("Choose a compatible offline snapshot.");
+    }
+    const version = snapshot.schema_version === undefined ? 1 : Number(snapshot.schema_version);
+    if (![1, 2].includes(version)) {
+      throw new Error("This backup uses an unsupported schema version.");
+    }
+    const counts = {};
+    let imported = 0;
+    const staged = {};
+    for (const storeName of SNAPSHOT_STORES) {
+      const rawRecords = snapshot.stores[storeName];
+      if (rawRecords !== undefined && !Array.isArray(rawRecords)) {
+        throw new Error(`Backup contents for ${storeName} are invalid.`);
+      }
+      const records = (Array.isArray(rawRecords) ? rawRecords : [])
+        .filter((record) => storeName !== "mutationQueue" || !isDeviceOnlyMutationUrl(record?.url));
+      for (const record of records) {
+        if (!record || typeof record !== "object" || !record.id) {
+          throw new Error(`Backup contains an invalid ${storeName} record.`);
+        }
+      }
+      staged[storeName] = records;
+    }
+    const db = await openDatabase();
+    await new Promise((resolve, reject) => {
+      const transaction = db.transaction(SNAPSHOT_STORES, "readwrite");
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error || new Error("Offline database transaction failed."));
+      transaction.onabort = () => reject(transaction.error || new Error("Offline database transaction aborted."));
+      for (const storeName of SNAPSHOT_STORES) {
+        const store = transaction.objectStore(storeName);
+        store.clear();
+        for (const record of staged[storeName]) {
+          store.put(record);
+        }
+      }
+    });
+    for (const storeName of SNAPSHOT_STORES) {
+      counts[storeName] = staged[storeName].length;
+      imported += staged[storeName].length;
+    }
+    return {
+      imported_count: imported,
+      stores: counts,
+      mode: "replace",
+    };
+  }
+
   async function readinessReport() {
     const metadata = await list("metadata");
     const installedPacks = metadata
@@ -901,7 +951,8 @@
       }
     }
     for (const storeName of SNAPSHOT_STORES.filter((name) => name !== "tombstones")) {
-      const records = Array.isArray(snapshot.stores[storeName]) ? snapshot.stores[storeName] : [];
+      const records = (Array.isArray(snapshot.stores[storeName]) ? snapshot.stores[storeName] : [])
+        .filter((record) => storeName !== "mutationQueue" || !isDeviceOnlyMutationUrl(record?.url));
       counts[storeName] = 0;
       for (const remote of records) {
         if (!remote || typeof remote !== "object" || !remote.id) continue;
@@ -1202,6 +1253,7 @@
     exportSnapshot,
     importSnapshot,
     mergeSnapshot,
+    replaceSnapshot,
     readinessReport,
     clearRebuildableCaches,
     upsertOfflineNote,

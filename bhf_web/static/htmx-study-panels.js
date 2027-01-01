@@ -14,16 +14,42 @@ let noteEditorSession = 0;
 let notePendingOpen = null;
 let noteSavePromise = null;
 let noteSaveFailed = false;
+let lastSavedStudies = [];
+const HEAR_JOURNAL_PATTERN = /Highlight\s+[—-]\s+What passage stands out\?/i;
 
 function hasNoteReference(note) {
   return Boolean(note?.book && note?.chapter);
 }
 
+function isHearJournal(note) {
+  return HEAR_JOURNAL_PATTERN.test(String(note?.body || ""));
+}
+
+function setOptionalAttribute(element, name, value) {
+  if (element && typeof element.setAttribute === "function") {
+    element.setAttribute(name, value);
+  }
+}
+
 function setNoteSaveStatus(message) {
   const status = document.querySelector("[data-note-save-status]");
-  if (status) {
-    status.textContent = message;
+  if (!status) return;
+  status.textContent = message;
+  if (status.dataset) {
+    const value = String(message || "");
+    status.dataset.noteSaveState = /^Saved/i.test(value)
+      ? "saved"
+      : /Saving/i.test(value)
+        ? "saving"
+        : /Retry save|Could not|failed/i.test(value)
+          ? "error"
+          : value ? "info" : "idle";
   }
+}
+
+function dispatchNotesViewChanged(view) {
+  if (typeof document.dispatchEvent !== "function" || typeof CustomEvent !== "function") return;
+  document.dispatchEvent(new CustomEvent("bhf:notes-view-changed", {detail: {view}}));
 }
 
 function updateNotesViewControls() {
@@ -32,6 +58,11 @@ function updateNotesViewControls() {
     button.classList.toggle("is-active", active);
     button.setAttribute("aria-pressed", String(active));
   });
+  const heading = document.querySelector("#notes-heading");
+  if (heading) {
+    heading.textContent = notesView === "hear" ? "HEAR Journals" : "Notes";
+  }
+  dispatchNotesViewChanged(notesView);
 }
 
 function notesForCurrentPassage() {
@@ -72,13 +103,13 @@ function loadAllNotes() {
   return requestJson("/api/notes", {}, "Could not load notes.")
     .then((data) => {
       allNotes = data.notes || [];
-      if (notesView === "all") {
+      if (notesView === "all" || notesView === "hear") {
         renderNotes(allNotes);
       }
       return allNotes;
     })
     .catch((error) => {
-      if (notesView === "all") {
+      if (notesView === "all" || notesView === "hear") {
         list.innerHTML = errorHtml(error.message || "Could not load notes.");
       }
       return [];
@@ -86,11 +117,11 @@ function loadAllNotes() {
 }
 
 function showNotesView(view) {
-  notesView = view === "all" ? "all" : "passage";
+  notesView = view === "all" || view === "hear" ? view : "passage";
   updateNotesViewControls();
   activateAppSection("notes");
   activateWorkspaceTab("notes");
-  if (notesView === "all") {
+  if (notesView === "all" || notesView === "hear") {
     return loadAllNotes();
   }
   if (!currentChapter) {
@@ -127,37 +158,61 @@ function renderHighlights(highlights) {
   if (!list) {
     return;
   }
-  if (highlights.length === 0) {
-    list.innerHTML = `<p class="empty">No highlights for this chapter yet.</p>`;
+  const query = document.querySelector("[data-highlights-search]")?.value.trim().toLocaleLowerCase() || "";
+  const filtered = (Array.isArray(highlights) ? highlights : []).filter((highlight) => {
+    if (!query) return true;
+    return [highlight.selected_text, formatReference(highlight.book, highlight.chapter, highlight.start_verse, highlight.end_verse)]
+      .some((value) => String(value || "").toLocaleLowerCase().includes(query));
+  });
+  const count = document.querySelector("#highlights-count");
+  if (count) count.textContent = String(filtered.length);
+  if (filtered.length === 0) {
+    list.innerHTML = `<p class="empty">${query ? "No highlights match that search." : "No highlights for this chapter yet. Select a verse in the reader to highlight it."}</p>`;
     return;
   }
   list.innerHTML = "";
-  for (const highlight of highlights) {
+  for (const highlight of filtered) {
     const article = document.createElement("article");
-    article.className = "highlight-item";
+    article.className = "highlight-item highlight-card";
     article.dataset.highlightId = highlight.id;
+    const referenceText = formatReference(highlight.book, highlight.chapter, highlight.start_verse, highlight.end_verse);
 
-    const reference = document.createElement("h3");
-    reference.textContent = formatReference(highlight.book, highlight.chapter, highlight.start_verse, highlight.end_verse);
+    const header = document.createElement("div");
+    header.className = "highlight-card-header";
+
+    const reference = document.createElement("button");
+    reference.type = "button";
+    reference.className = "highlight-reference-button";
+    reference.textContent = referenceText;
+    setOptionalAttribute(reference, "aria-label", `Open ${referenceText} in Scripture`);
+    reference.addEventListener("click", () => goToScripture(highlight.book, highlight.chapter, highlight.start_verse, highlight.end_verse));
+    header.appendChild(reference);
 
     const chip = document.createElement("span");
     chip.className = `highlight-chip ${highlight.color}`;
     chip.textContent = highlight.color;
+    header.appendChild(chip);
 
     const excerpt = document.createElement("p");
+    excerpt.className = "highlight-excerpt";
     excerpt.textContent = highlight.selected_text || "Highlighted passage";
 
     const actions = document.createElement("div");
     actions.className = "note-actions";
+    const open = document.createElement("button");
+    open.type = "button";
+    open.className = "secondary";
+    open.textContent = "Open in Scripture";
+    open.addEventListener("click", () => goToScripture(highlight.book, highlight.chapter, highlight.start_verse, highlight.end_verse));
     const remove = document.createElement("button");
     remove.type = "button";
     remove.className = "secondary danger";
     remove.textContent = "Remove";
     remove.addEventListener("click", () => deleteExistingHighlight(highlight.id));
 
+    actions.appendChild(open);
     actions.appendChild(remove);
-    article.appendChild(reference);
-    article.appendChild(chip);
+    article.appendChild(header);
     article.appendChild(excerpt);
     article.appendChild(actions);
     list.appendChild(article);
@@ -233,35 +288,129 @@ function renderNotes(notes) {
   }
   const count = document.querySelector("#notes-count");
   const query = document.querySelector("[data-notes-search]")?.value.trim().toLocaleLowerCase() || "";
-  const filteredNotes = notes.filter((note) => !query || [note.body, formatReference(note.book, note.chapter, note.start_verse, note.end_verse)]
-    .some((value) => String(value || "").toLocaleLowerCase().includes(query)));
+  const filter = document.querySelector("[data-notes-filter]")?.value || "all";
+  const sort = document.querySelector("[data-notes-sort]")?.value || "newest";
+  const sourceNotes = notesView === "hear"
+    ? (Array.isArray(notes) ? notes : []).filter(isHearJournal)
+    : (Array.isArray(notes) ? notes : []);
+  let filteredNotes = sourceNotes.filter((note) => {
+    if (filter === "passage" && !hasNoteReference(note)) return false;
+    if (filter === "standalone" && hasNoteReference(note)) return false;
+    if (filter === "hear" && !isHearJournal(note)) return false;
+    if (!query) return true;
+    const searchable = [
+      note.body,
+      formatReference(note.book, note.chapter, note.start_verse, note.end_verse),
+      note.selected_text,
+    ].join(" ").toLocaleLowerCase();
+    return searchable.includes(query);
+  });
+  const timestamp = (note) => {
+    const value = Date.parse(note?.updated_at || note?.created_at || "");
+    return Number.isFinite(value) ? value : 0;
+  };
+  filteredNotes = [...filteredNotes].sort((left, right) => {
+    if (sort === "oldest") return timestamp(left) - timestamp(right);
+    if (sort === "reference") {
+      const leftHasReference = hasNoteReference(left);
+      const rightHasReference = hasNoteReference(right);
+      if (leftHasReference !== rightHasReference) return leftHasReference ? -1 : 1;
+      const leftReference = leftHasReference ? formatReference(left.book, left.chapter, left.start_verse, left.end_verse) : "Standalone note";
+      const rightReference = rightHasReference ? formatReference(right.book, right.chapter, right.start_verse, right.end_verse) : "Standalone note";
+      return leftReference.localeCompare(rightReference);
+    }
+    return timestamp(right) - timestamp(left);
+  });
   if (filteredNotes.length === 0) {
-    if (count) count.textContent = String(query ? 0 : notes.length);
-    list.innerHTML = `<p class="empty">${query ? "No notes match that search." : notesView === "all" ? "No notes yet. Capture your next thought with New note." : "No notes for this passage yet."}</p>`;
+    if (count) count.textContent = "0";
+    let emptyMessage;
+    if (query) {
+      emptyMessage = "No notes match your search and filters.";
+    } else if (notesView === "hear") {
+      emptyMessage = "No HEAR journals yet. Open a note and choose Insert optional HEAR prompts to start one.";
+    } else if (filter !== "all") {
+      emptyMessage = "No notes match this filter.";
+    } else if (notesView === "all") {
+      emptyMessage = "No notes yet. Capture your next thought with New note.";
+    } else {
+      emptyMessage = "No notes for this passage yet.";
+    }
+    list.innerHTML = `<p class="empty">${emptyMessage}</p>`;
     return;
   }
   if (count) count.textContent = String(filteredNotes.length);
   list.innerHTML = "";
   for (const note of filteredNotes) {
     const article = document.createElement("article");
-    article.className = "note";
+    article.className = "note note-card";
     article.dataset.noteId = note.id;
+    const hasReference = hasNoteReference(note);
+    const referenceText = hasReference ? formatReference(note.book, note.chapter, note.start_verse, note.end_verse) : "Standalone note";
+    const hearJournal = isHearJournal(note);
+    if (hearJournal) article.dataset.noteKind = "hear";
 
-    const reference = document.createElement(hasNoteReference(note) ? "button" : "h3");
-    if (hasNoteReference(note)) {
+    const header = document.createElement("div");
+    header.className = "note-card-header";
+
+    const reference = document.createElement(hasReference ? "button" : "h3");
+    if (hasReference) {
       reference.type = "button";
       reference.className = "note-reference-button";
+      setOptionalAttribute(reference, "aria-label", `Open ${referenceText} in Scripture`);
       reference.addEventListener("click", () => openNoteReference(note));
+    } else {
+      reference.className = "note-reference-label";
     }
-    reference.textContent = hasNoteReference(note) ? formatReference(note.book, note.chapter, note.start_verse, note.end_verse) : "Standalone note";
+    reference.textContent = referenceText;
+    header.appendChild(reference);
+
+    if (hearJournal) {
+      const badge = document.createElement("span");
+      badge.className = "note-badge note-badge-hear";
+      badge.textContent = "HEAR journal";
+      header.appendChild(badge);
+    }
 
     const body = document.createElement("p");
+    body.className = "note-preview";
     body.textContent = note.body;
 
     const meta = document.createElement("p");
     meta.className = "note-meta";
     meta.textContent = `Edited ${formatNoteTimestamp(note.updated_at || note.created_at)}`;
 
+    const actions = document.createElement("div");
+    actions.className = "note-actions";
+
+    const edit = document.createElement("button");
+    edit.type = "button";
+    edit.className = "secondary";
+    edit.textContent = "Edit";
+    setOptionalAttribute(edit, "aria-label", `Edit note ${referenceText}`);
+    edit.addEventListener("click", () => openNoteEditor(note));
+
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "secondary danger";
+    remove.textContent = "Delete";
+    setOptionalAttribute(remove, "aria-label", `Delete note ${referenceText}`);
+    remove.addEventListener("click", () => deleteExistingNote(note.id));
+
+    actions.appendChild(edit);
+    if (hasReference) {
+      const open = document.createElement("button");
+      open.type = "button";
+      open.className = "secondary note-open-scripture";
+      open.textContent = "Open in Scripture";
+      setOptionalAttribute(open, "aria-label", `Open ${referenceText} in Scripture`);
+      open.addEventListener("click", () => openNoteReference(note));
+      actions.appendChild(open);
+    }
+    actions.appendChild(remove);
+
+    article.appendChild(header);
+    article.appendChild(body);
+    article.appendChild(meta);
     if (Array.isArray(note.canonical_object_ids) && note.canonical_object_ids.length > 0) {
       const canonical = document.createElement("div");
       canonical.className = "canonical-note-links";
@@ -271,27 +420,6 @@ function renderNotes(notes) {
       });
       article.appendChild(canonical);
     }
-
-    const actions = document.createElement("div");
-    actions.className = "note-actions";
-
-    const edit = document.createElement("button");
-    edit.type = "button";
-    edit.className = "secondary";
-    edit.textContent = "Edit";
-    edit.addEventListener("click", () => openNoteEditor(note));
-
-    const remove = document.createElement("button");
-    remove.type = "button";
-    remove.className = "secondary danger";
-    remove.textContent = "Delete";
-    remove.addEventListener("click", () => deleteExistingNote(note.id));
-
-    actions.appendChild(edit);
-    actions.appendChild(remove);
-    article.appendChild(reference);
-    article.appendChild(body);
-    article.appendChild(meta);
     article.appendChild(actions);
     list.appendChild(article);
   }
@@ -305,14 +433,42 @@ function formatNoteTimestamp(value) {
   return date.toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 }
 
+async function goToScripture(book, chapter, startVerse = null, endVerse = null) {
+  if (!book || !chapter) {
+    return false;
+  }
+  if (typeof activateAppSection === "function") {
+    activateAppSection("bible");
+  }
+  const start = startVerse ? Number(startVerse) : null;
+  const end = endVerse ? Number(endVerse) : start;
+  if (typeof navigateToPassage === "function") {
+    try {
+      const result = await navigateToPassage(book, Number(chapter), start, end);
+      return result !== false;
+    } catch (_error) {
+      return false;
+    }
+  }
+  if (typeof loadReaderChapter === "function") {
+    try {
+      await loadReaderChapter(book, chapter);
+      if (start && typeof scrollToVerse === "function") {
+        scrollToVerse(start, "smooth");
+      }
+      return true;
+    } catch (_error) {
+      return false;
+    }
+  }
+  return false;
+}
+
 async function openNoteReference(note) {
   if (!hasNoteReference(note)) {
     return;
   }
-  await loadReaderChapter(note.book, note.chapter);
-  if (note.start_verse) {
-    scrollToVerse(Number(note.start_verse), "smooth");
-  }
+  await goToScripture(note.book, note.chapter, note.start_verse, note.end_verse);
 }
 
 function openNoteEditor(existingNote) {
@@ -662,9 +818,10 @@ function loadSavedStudies(book, chapter, options = {}) {
   return requestSavedStudies(book, chapter)
     .then((studies) => {
       const isCurrentChapter = savedStudyChapterKey(currentChapter) === key;
-      if (list && isCurrentChapter) renderSavedStudies(studies);
+      lastSavedStudies = Array.isArray(studies) ? studies : [];
+      if (list && isCurrentChapter) renderSavedStudies(lastSavedStudies);
       if (count) {
-        if (isCurrentChapter) count.textContent = String(studies.length);
+        if (isCurrentChapter) count.textContent = String(lastSavedStudies.length);
       }
       return studies;
     })
@@ -680,26 +837,40 @@ function renderSavedStudies(studies) {
   if (!list) {
     return;
   }
-  if (studies.length === 0) {
-    list.innerHTML = `<p class="empty">No saved studies for this chapter yet.</p>`;
+  const query = document.querySelector("[data-saved-studies-search]")?.value.trim().toLocaleLowerCase() || "";
+  const filtered = (Array.isArray(studies) ? studies : []).filter((study) => {
+    if (!query) return true;
+    return [
+      study.title,
+      study.selected_text,
+      study.study_type,
+      formatReference(study.book, study.chapter, study.start_verse, study.end_verse),
+    ].some((value) => String(value || "").toLocaleLowerCase().includes(query));
+  });
+  const count = document.querySelector("#saved-studies-count");
+  if (count) count.textContent = String(filtered.length);
+  if (filtered.length === 0) {
+    list.innerHTML = `<p class="empty">${query ? "No saved passages match that search." : "No saved passages for this chapter yet. Save a passage study to find it here."}</p>`;
     return;
   }
   list.innerHTML = "";
-  for (const study of studies) {
+  for (const study of filtered) {
     const article = document.createElement("article");
-    article.className = "saved-study";
+    article.className = "saved-study saved-study-card";
     article.dataset.savedStudyId = study.id;
     const studyType = prettyStudyType(study.study_type);
+    const referenceText = formatReference(study.book, study.chapter, study.start_verse, study.end_verse);
 
     const title = document.createElement("h3");
-    title.textContent = study.title || formatReference(study.book, study.chapter, study.start_verse, study.end_verse);
+    title.textContent = study.title || referenceText;
 
     const meta = document.createElement("p");
     meta.className = "saved-study-meta";
-    meta.textContent = `${formatReference(study.book, study.chapter, study.start_verse, study.end_verse)} · ${studyType}`;
+    meta.textContent = `${referenceText} · ${studyType}`;
 
     const excerpt = document.createElement("p");
-    excerpt.textContent = study.selected_text || "Saved study";
+    excerpt.className = "saved-study-excerpt";
+    excerpt.textContent = study.selected_text || "Saved passage";
 
     const actions = document.createElement("div");
     actions.className = "note-actions";
@@ -709,6 +880,16 @@ function renderSavedStudies(studies) {
     open.className = "secondary";
     open.textContent = "Open";
     open.addEventListener("click", () => openSavedStudy(study.id));
+
+    if (study.book && study.chapter) {
+      const openScripture = document.createElement("button");
+      openScripture.type = "button";
+      openScripture.className = "secondary";
+      openScripture.textContent = "Open in Scripture";
+      setOptionalAttribute(openScripture, "aria-label", `Open ${referenceText} in Scripture`);
+      openScripture.addEventListener("click", () => goToScripture(study.book, study.chapter, study.start_verse, study.end_verse));
+      actions.appendChild(openScripture);
+    }
 
     const remove = document.createElement("button");
     remove.type = "button";
@@ -1838,7 +2019,19 @@ function openScriptureReference(reference) {
 document.addEventListener("DOMContentLoaded", initializeCanonicalBrowser);
 document.addEventListener("DOMContentLoaded", () => {
   document.querySelector("[data-notes-search]")?.addEventListener("input", () => {
-    renderNotes(notesView === "all" ? allNotes : notesForCurrentPassage());
+    renderNotes(notesView === "all" || notesView === "hear" ? allNotes : notesForCurrentPassage());
+  });
+  document.querySelector("[data-notes-filter]")?.addEventListener("change", () => {
+    renderNotes(notesView === "all" || notesView === "hear" ? allNotes : notesForCurrentPassage());
+  });
+  document.querySelector("[data-notes-sort]")?.addEventListener("change", () => {
+    renderNotes(notesView === "all" || notesView === "hear" ? allNotes : notesForCurrentPassage());
+  });
+  document.querySelector("[data-highlights-search]")?.addEventListener("input", () => {
+    if (typeof currentHighlights !== "undefined") renderHighlights(currentHighlights || []);
+  });
+  document.querySelector("[data-saved-studies-search]")?.addEventListener("input", () => {
+    if (currentChapter) renderSavedStudies(lastSavedStudies);
   });
   const editor = document.querySelector("#note-editor");
   editor?.elements.body?.addEventListener("input", markNoteDraftChanged);

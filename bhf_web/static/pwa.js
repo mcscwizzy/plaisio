@@ -262,42 +262,102 @@
       setLifecycleButtonState(button, "Offline snapshots unavailable", "Export", true, "offlineSnapshotExport");
       return;
     }
-    setLifecycleButtonState(button, "Building snapshot...", "Working", true, "offlineSnapshotExport");
+    setLifecycleButtonState(button, "Building backup...", "Working", true, "offlineSnapshotExport");
     try {
       const snapshot = await offlineDb.exportSnapshot();
-      downloadJson(snapshot, `bhf-offline-snapshot-${new Date().toISOString().slice(0, 10)}.json`);
-      setLifecycleButtonState(button, `${snapshotRecordCount(snapshot)} records exported`, "Export", false, "offlineSnapshotExport");
+      const filename = `bhf-offline-snapshot-${new Date().toISOString().slice(0, 10)}.json`;
+      downloadJson(snapshot, filename);
+      const records = snapshotRecordCount(snapshot);
+      const backup = window.BHFBackup;
+      backup?.recordLastBackup?.({
+        at: snapshot.exported_at || new Date().toISOString(),
+        filename,
+        records,
+        mode: "backup",
+      });
+      backup?.refreshBackupSummary?.();
+      backup?.showBackupStatus?.(`Backup created with ${records} ${records === 1 ? "record" : "records"}. Keep the file somewhere safe.`, "success");
+      setLifecycleButtonState(button, `${records} records exported`, "Export", false, "offlineSnapshotExport");
     } catch (error) {
+      window.BHFBackup?.showBackupStatus?.(error?.message || "Backup could not be created.", "error");
       setLifecycleButtonState(button, error?.message || "Export failed", "Retry", false, "offlineSnapshotExport");
     }
+  }
+
+  async function performOfflineSnapshotRestore(offlineDb, snapshot, mode, filename, buttons) {
+    for (const button of buttons) {
+      setLifecycleButtonState(button, mode === "replace" ? "Replacing study records..." : "Merging backup...", "Working", true, "offlineSnapshotImport");
+    }
+    const result = window.BHFBackup?.restoreSnapshot
+      ? await window.BHFBackup.restoreSnapshot(offlineDb, snapshot, mode)
+      : mode === "replace" && typeof offlineDb.replaceSnapshot === "function"
+        ? await offlineDb.replaceSnapshot(snapshot)
+        : typeof offlineDb.mergeSnapshot === "function"
+          ? await offlineDb.mergeSnapshot(snapshot)
+          : await offlineDb.importSnapshot(snapshot);
+    for (const button of buttons) {
+      setLifecycleButtonState(button, `${result.imported_count} records restored`, "Restore", false, "offlineSnapshotImport");
+    }
+    await refreshOfflinePackControls();
+    await refreshOfflineSyncControls();
+    await refreshPwaLifecycleControls();
+    await refreshOfflineReadinessControls();
+    window.BHFBackup?.refreshBackupSummary?.();
+    return result;
   }
 
   async function importOfflineSnapshot(file) {
     const offlineDb = window.BHFOfflineDB;
     const buttons = Array.from(document.querySelectorAll("[data-offline-snapshot-import]"));
-    if (!offlineDb || typeof offlineDb.importSnapshot !== "function") {
+    if (!offlineDb || (typeof offlineDb.mergeSnapshot !== "function" && typeof offlineDb.importSnapshot !== "function")) {
       for (const button of buttons) {
-        setLifecycleButtonState(button, "Offline snapshots unavailable", "Import", true, "offlineSnapshotImport");
+        setLifecycleButtonState(button, "Backups unavailable", "Restore", true, "offlineSnapshotImport");
       }
       return;
     }
-    for (const button of buttons) {
-      setLifecycleButtonState(button, "Importing snapshot...", "Working", true, "offlineSnapshotImport");
+    let snapshot;
+    let validation;
+    try {
+      const text = await file.text();
+      if (window.BHFBackup?.parseBackupText) {
+        validation = window.BHFBackup.parseBackupText(text);
+        if (!validation.ok) throw new Error(validation.errors.join(" "));
+        snapshot = validation.snapshot;
+      } else {
+        snapshot = JSON.parse(text);
+        validation = {ok: true, errors: [], snapshot, schemaVersion: snapshot?.schema_version || 1};
+      }
+    } catch (error) {
+      const message = error?.message || "That backup could not be read.";
+      window.BHFBackup?.showBackupStatus?.(`Backup rejected: ${message} Your current study records were not changed.`, "error");
+      for (const button of buttons) {
+        setLifecycleButtonState(button, "Backup rejected", "Restore", false, "offlineSnapshotImport");
+      }
+      return;
+    }
+    const filename = String(file.name || "");
+    const restore = async (mode) => {
+      try {
+        return await performOfflineSnapshotRestore(offlineDb, snapshot, mode, filename, buttons);
+      } catch (error) {
+        window.BHFBackup?.showBackupStatus?.(`Restore failed: ${error?.message || "Backup could not be restored."} Your current records were not changed.`, "error");
+        for (const button of buttons) {
+          setLifecycleButtonState(button, "Restore failed", "Restore", false, "offlineSnapshotImport");
+        }
+        throw error;
+      }
+    };
+    if (window.BHFBackup?.openRestoreDialog) {
+      const opened = window.BHFBackup.openRestoreDialog(validation, filename, {onConfirm: restore});
+      if (opened) {
+        window.BHFBackup.showBackupStatus?.("Review the backup contents, then choose Merge or Replace.", "info");
+        return;
+      }
     }
     try {
-      const snapshot = JSON.parse(await file.text());
-      const result = await offlineDb.importSnapshot(snapshot);
-      for (const button of buttons) {
-        setLifecycleButtonState(button, `${result.imported_count} records imported`, "Import", false, "offlineSnapshotImport");
-      }
-      await refreshOfflinePackControls();
-      await refreshOfflineSyncControls();
-      await refreshPwaLifecycleControls();
-      await refreshOfflineReadinessControls();
-    } catch (error) {
-      for (const button of buttons) {
-        setLifecycleButtonState(button, error?.message || "Import failed", "Retry", false, "offlineSnapshotImport");
-      }
+      await restore("merge");
+    } catch (_error) {
+      // Status feedback is already shown by restore().
     }
   }
 
