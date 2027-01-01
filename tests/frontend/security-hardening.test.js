@@ -234,12 +234,12 @@ test("research shell assets use refreshed cache keys so stale Safari and PWA cac
     "/style.css": "20261231guidup1",
     "/htmx-search.js": "20261225reader2",
     "/companion-history.js": "20261224safari1",
-    "/static/narrative-explorer.js?v=20261230pri9",
-    "/static/unified-research-library.js?v=20261231guidup1",
-    "/static/research-trail-reader.js?v=20261230pri9",
-    "/static/resource-router.js?v=20261230pri9",
-    "/static/companion-discoveries.js?v=20261230pri9",
-    "/static/study-companion.js?v=20261231guidup1",
+    "/narrative-explorer.js": "20261230pri9",
+    "/unified-research-library.js": "20261231guidup1",
+    "/research-trail-reader.js": "20261230pri9",
+    "/resource-router.js": "20261230pri9",
+    "/companion-discoveries.js": "20261230pri9",
+    "/study-companion.js": "20261231guidup1",
   };
   for (const [asset, version] of Object.entries(shellVersions)) {
     const expected = `static_asset('${asset}') }}?v=${version}`;
