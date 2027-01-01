@@ -298,15 +298,33 @@
     for (const button of buttons) {
       setLifecycleButtonState(button, `${result.imported_count} records restored`, "Restore", false, "offlineSnapshotImport");
     }
-    await refreshOfflinePackControls();
-    await refreshOfflineSyncControls();
-    await refreshPwaLifecycleControls();
-    await refreshOfflineReadinessControls();
-    window.BHFBackup?.refreshBackupSummary?.();
+    try {
+      if (window.BHFStudyPanels && typeof window.BHFStudyPanels.refreshPersonalStudyViews === "function") {
+        await window.BHFStudyPanels.refreshPersonalStudyViews();
+      }
+      await refreshOfflinePackControls();
+      await refreshOfflineSyncControls();
+      await refreshPwaLifecycleControls();
+      await refreshOfflineReadinessControls();
+      await window.BHFBackup?.refreshBackupSummary?.();
+    } catch (_error) {
+      // The personal study records were restored. UI refresh errors must not
+      // turn a committed restore into a failure state.
+    }
+    try {
+      document.dispatchEvent(new CustomEvent("bhf:backup-restored", {
+        detail: {mode, filename, result},
+      }));
+    } catch (_error) {
+      // Optional event listeners must not hide a successful restore.
+    }
     return result;
   }
 
   async function importOfflineSnapshot(file) {
+    if (window.BHFBackup?.isRestoreInProgress?.()) {
+      return;
+    }
     const offlineDb = window.BHFOfflineDB;
     const buttons = Array.from(document.querySelectorAll("[data-offline-snapshot-import]"));
     if (!offlineDb || (typeof offlineDb.mergeSnapshot !== "function" && typeof offlineDb.importSnapshot !== "function")) {
@@ -329,7 +347,10 @@
       }
     } catch (error) {
       const message = error?.message || "That backup could not be read.";
-      window.BHFBackup?.showBackupStatus?.(`Backup rejected: ${message} Your current study records were not changed.`, "error");
+      const status = /No records were changed/i.test(message)
+        ? `Backup rejected: ${message}`
+        : `Backup rejected: ${message} Your current study records were not changed.`;
+      window.BHFBackup?.showBackupStatus?.(status, "error");
       for (const button of buttons) {
         setLifecycleButtonState(button, "Backup rejected", "Restore", false, "offlineSnapshotImport");
       }
@@ -340,7 +361,8 @@
       try {
         return await performOfflineSnapshotRestore(offlineDb, snapshot, mode, filename, buttons);
       } catch (error) {
-        window.BHFBackup?.showBackupStatus?.(`Restore failed: ${error?.message || "Backup could not be restored."} Your current records were not changed.`, "error");
+        const message = error?.message || "Backup could not be restored.";
+        window.BHFBackup?.showBackupStatus?.(`Restore failed: ${message}`, "error");
         for (const button of buttons) {
           setLifecycleButtonState(button, "Restore failed", "Restore", false, "offlineSnapshotImport");
         }

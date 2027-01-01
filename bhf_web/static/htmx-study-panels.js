@@ -2016,6 +2016,30 @@ function openScriptureReference(reference) {
   }
 }
 
+function refreshPersonalStudyViews() {
+  const tasks = [loadAllNotes()];
+  if (currentChapter) {
+    tasks.push(loadNotes(currentChapter.book, currentChapter.chapter));
+    tasks.push(loadHighlights(currentChapter.book, currentChapter.chapter));
+    tasks.push(loadSavedStudies(currentChapter.book, currentChapter.chapter));
+  }
+  return Promise.all(tasks)
+    .then(() => {
+      if (notesView === "all" || notesView === "hear") {
+        renderNotes(allNotes);
+      } else {
+        renderNotes(notesForCurrentPassage());
+      }
+    })
+    .catch(() => {
+      // Individual view refresh errors are rendered by each loader.
+    });
+}
+
+window.BHFStudyPanels = Object.freeze({
+  refreshPersonalStudyViews,
+});
+
 document.addEventListener("DOMContentLoaded", initializeCanonicalBrowser);
 document.addEventListener("DOMContentLoaded", () => {
   document.querySelector("[data-notes-search]")?.addEventListener("input", () => {

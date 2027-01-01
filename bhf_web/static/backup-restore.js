@@ -20,7 +20,11 @@
 
   const APP_ID = "bhf-bible-reader";
   const SCHEMA_VERSIONS = [1, 2];
-  const SNAPSHOT_STORES = ["notes", "highlights", "savedStudies", "mapStudies", "mutationQueue", "metadata", "tombstones"];
+  const PERSONAL_STORES = Object.freeze(["notes", "highlights", "savedStudies", "mapStudies"]);
+  const PORTABLE_STORES = Object.freeze([...PERSONAL_STORES, "mutationQueue", "tombstones"]);
+  const LEGACY_DEVICE_STORES = Object.freeze(["metadata"]);
+  const SNAPSHOT_STORES = PORTABLE_STORES;
+  const KNOWN_STORES = new Set([...PORTABLE_STORES, ...LEGACY_DEVICE_STORES]);
   const STORE_LABELS = Object.freeze({
     notes: "Notes",
     highlights: "Highlights",
@@ -33,6 +37,7 @@
   const LAST_BACKUP_KEY = "bhf-last-successful-backup";
   const HEAR_PROMPT_PATTERN = /Highlight\s+[—-]\s+What passage stands out\?/i;
   let activeRestore = null;
+  let restoreInProgress = false;
   let installed = false;
 
   function isObject(value) {
@@ -41,6 +46,76 @@
 
   function isHearJournalRecord(record) {
     return Boolean(record && HEAR_PROMPT_PATTERN.test(String(record.body || "")));
+  }
+
+  function isValidRecordId(value) {
+    if (typeof value !== "string") return false;
+    if (!value || value !== value.trim()) return false;
+    if (/[\u0000-\u001f\u007f]/.test(value)) return false;
+    return true;
+  }
+
+  function isValidTombstone(record) {
+    if (!PERSONAL_STORES.includes(record.store)) return false;
+    if (!isValidRecordId(record.record_id)) return false;
+    return record.id === `${record.store}:${record.record_id}`;
+  }
+
+  function validateRecordFields(storeName, record, label, errors) {
+    if (storeName === "notes") {
+      if (typeof record.body !== "string") {
+        errors.push(`${label} record "${record.id}" is missing required body text.`);
+      }
+      if (record.selected_text !== undefined && typeof record.selected_text !== "string") {
+        errors.push(`${label} record "${record.id}" has invalid selected text.`);
+      }
+      return;
+    }
+    if (storeName === "highlights") {
+      if (typeof record.selected_text !== "string") {
+        errors.push(`${label} record "${record.id}" is missing required selected text.`);
+      }
+      return;
+    }
+    if (storeName === "savedStudies") {
+      if (typeof record.title !== "string") {
+        errors.push(`${label} record "${record.id}" is missing a required title.`);
+      }
+      return;
+    }
+    if (storeName === "mutationQueue") {
+      if (typeof record.method !== "string" || !record.method.trim()) {
+        errors.push(`${label} record "${record.id}" is missing a required method.`);
+      }
+      if (typeof record.url !== "string" || !record.url.trim()) {
+        errors.push(`${label} record "${record.id}" is missing a required URL.`);
+      }
+      return;
+    }
+    if (storeName === "tombstones" && !isValidTombstone(record)) {
+      errors.push(`${label} record "${record.id}" is not a valid deletion marker.`);
+    }
+  }
+
+  function validateStoreRecords(storeName, records, errors) {
+    const label = STORE_LABELS[storeName] || storeName;
+    const seenIds = new Set();
+    for (const record of records) {
+      if (!isObject(record)) {
+        errors.push(`The backup contains an invalid record in ${label}.`);
+        continue;
+      }
+      if (!isValidRecordId(record.id)) {
+        errors.push(`The backup contains an invalid record ID in ${label}.`);
+        continue;
+      }
+      if (seenIds.has(record.id)) {
+        errors.push(`The backup contains duplicate record ID "${record.id}" in ${label}.`);
+        continue;
+      }
+      seenIds.add(record.id);
+      validateRecordFields(storeName, record, label, errors);
+    }
   }
 
   function validateSnapshot(payload) {
@@ -59,19 +134,31 @@
     if (!isObject(payload.stores)) {
       errors.push("The backup is missing its personal study contents.");
     } else {
-      for (const [storeName, value] of Object.entries(payload.stores)) {
+      const storeNames = Object.keys(payload.stores);
+      if (storeNames.length === 0) {
+        errors.push("The backup contains no personal study stores.");
+      }
+      for (const storeName of storeNames) {
+        const value = payload.stores[storeName];
+        if (!KNOWN_STORES.has(storeName)) {
+          errors.push(`The backup contains an unsupported store: ${storeName}.`);
+          continue;
+        }
         if (!Array.isArray(value)) {
           errors.push(`The backup contents for ${STORE_LABELS[storeName] || storeName} are not a list of records.`);
           continue;
         }
-        if (!SNAPSHOT_STORES.includes(storeName)) {
-          continue;
-        }
-        for (const record of value) {
-          if (!isObject(record) || !record.id) {
-            errors.push(`The backup contains an invalid record in ${STORE_LABELS[storeName] || storeName}.`);
-            break;
+        validateStoreRecords(storeName, value, errors);
+      }
+      if (schemaVersion === 2) {
+        for (const storeName of PORTABLE_STORES) {
+          if (!Object.prototype.hasOwnProperty.call(payload.stores, storeName)) {
+            errors.push(`The backup is incomplete: missing ${STORE_LABELS[storeName] || storeName}.`);
           }
+        }
+      } else if (schemaVersion === 1) {
+        if (!PORTABLE_STORES.some((storeName) => Object.prototype.hasOwnProperty.call(payload.stores, storeName))) {
+          errors.push("The backup contains no personal study stores.");
         }
       }
     }
@@ -107,31 +194,32 @@
       personalRecords: 0,
       records: 0,
     };
-    for (const storeName of SNAPSHOT_STORES) {
+    for (const storeName of PORTABLE_STORES) {
       const records = Array.isArray(stores[storeName]) ? stores[storeName] : [];
       counts[storeName] = records.length;
       counts.records += records.length;
-      if (["notes", "highlights", "savedStudies", "mapStudies"].includes(storeName)) {
+      if (PERSONAL_STORES.includes(storeName)) {
         counts.personalRecords += records.length;
       }
       if (storeName === "notes") {
         counts.hearJournals = records.filter(isHearJournalRecord).length;
       }
     }
+    counts.metadata = Array.isArray(stores.metadata) ? stores.metadata.length : 0;
     return counts;
   }
 
   async function restoreSnapshot(db, snapshot, mode = "merge") {
     const validation = validateSnapshot(snapshot);
     if (!validation.ok) {
-      throw new Error(validation.errors.join(" "));
+      throw new Error(`${validation.errors.join(" ")} No records were changed.`);
     }
     if (!db) {
-      throw new Error("Backup restore is unavailable on this device.");
+      throw new Error("Backup restore is unavailable on this device. No records were changed.");
     }
     if (mode === "replace") {
       if (typeof db.replaceSnapshot !== "function") {
-        throw new Error("Replace restore is unavailable on this device.");
+        throw new Error("Replace restore is unavailable on this device. No records were changed.");
       }
       return db.replaceSnapshot(snapshot);
     }
@@ -141,7 +229,7 @@
     if (typeof db.importSnapshot === "function") {
       return db.importSnapshot(snapshot);
     }
-    throw new Error("Backup restore is unavailable on this device.");
+    throw new Error("Backup restore is unavailable on this device. No records were changed.");
   }
 
   function formatDateTime(value) {
@@ -294,9 +382,34 @@
       confirm.textContent = "Merge backup";
       confirm.disabled = false;
     }
+    const dialog = document.querySelector("[data-backup-restore-dialog]");
+    if (dialog) {
+      dialog.dataset.restoreState = "idle";
+      dialog.querySelector(".backup-restore-panel")?.removeAttribute("aria-busy");
+    }
+    setRestoreControlsDisabled(false);
+  }
+
+  function setRestoreControlsDisabled(disabled) {
+    const dialog = root?.document?.querySelector("[data-backup-restore-dialog]");
+    if (!dialog) return;
+    for (const selector of [
+      "[data-backup-restore-confirm]",
+      "[data-backup-restore-cancel]",
+      "[data-backup-restore-close]",
+    ]) {
+      const control = dialog.querySelector(selector);
+      if (control) control.disabled = Boolean(disabled);
+    }
+    dialog.querySelectorAll('input[name="backup-restore-mode"]').forEach((input) => {
+      input.disabled = Boolean(disabled);
+    });
+    const panel = dialog.querySelector(".backup-restore-panel");
+    if (panel) panel.setAttribute("aria-busy", disabled ? "true" : "false");
   }
 
   function syncRestoreConfirmLabel() {
+    if (restoreInProgress) return;
     const document = root?.document;
     if (!document) return;
     const checked = document.querySelector('input[name="backup-restore-mode"]:checked');
@@ -305,10 +418,16 @@
     confirm.textContent = checked?.value === "replace" ? "Replace this device's data" : "Merge backup";
   }
 
-  function closeRestoreDialog() {
+  function closeRestoreDialog(force = false) {
+    if (restoreInProgress && !force) return false;
     const dialog = root?.document?.querySelector("[data-backup-restore-dialog]");
     if (dialog?.open) dialog.close();
-    activeRestore = null;
+    if (!restoreInProgress) activeRestore = null;
+    return true;
+  }
+
+  function isRestoreInProgress() {
+    return restoreInProgress;
   }
 
   function openRestoreDialog(validation, filename, options = {}) {
@@ -317,10 +436,14 @@
     if (!document || !dialog) {
       return false;
     }
+    if (restoreInProgress) {
+      return false;
+    }
     if (!validation?.ok) {
       showBackupStatus((validation?.errors || ["That backup could not be restored."]).join(" "), "error");
       return false;
     }
+    restoreInProgress = false;
     activeRestore = {validation, filename: String(filename || ""), onConfirm: options.onConfirm};
     fillRestoreDialog(validation, filename);
     if (typeof dialog.showModal === "function") {
@@ -335,8 +458,11 @@
 
   async function handleRestoreSubmit(event) {
     event.preventDefault();
+    if (restoreInProgress) return;
     if (!activeRestore || typeof activeRestore.onConfirm !== "function") return;
+    const restore = activeRestore;
     const document = root?.document;
+    const dialog = document?.querySelector("[data-backup-restore-dialog]");
     const error = document?.querySelector("[data-backup-restore-error]");
     const confirm = document?.querySelector("[data-backup-restore-confirm]");
     const checked = document?.querySelector('input[name="backup-restore-mode"]:checked');
@@ -345,29 +471,49 @@
       error.textContent = "";
       error.hidden = true;
     }
+    restoreInProgress = true;
+    setRestoreControlsDisabled(true);
+    if (dialog) {
+      dialog.dataset.restoreState = "restoring";
+      dialog.querySelector(".backup-restore-panel")?.setAttribute("aria-busy", "true");
+    }
     if (confirm) {
-      confirm.disabled = true;
       confirm.textContent = mode === "replace" ? "Replacing..." : "Merging...";
     }
+    let result;
     try {
-      const result = await activeRestore.onConfirm(mode);
-      const filename = activeRestore.filename;
-      closeRestoreDialog();
-      await refreshBackupSummary();
-      showBackupStatus(`Restored ${formatRecordCount(result?.imported_count || 0)} from ${filename ? `“${filename}”` : "backup"} using ${mode === "replace" ? "Replace" : "Merge"}.`, "success");
-      if (root?.document) {
-        root.document.dispatchEvent(new root.CustomEvent("bhf:backup-restored", {detail: {mode, filename, result}}));
-      }
+      result = await restore.onConfirm(mode);
     } catch (failure) {
+      restoreInProgress = false;
+      setRestoreControlsDisabled(false);
+      const message = failure?.message || "Restore failed before completion.";
       if (error) {
-        error.textContent = failure?.message || "The backup could not be restored. Your current records were not changed.";
+        error.textContent = message;
         error.hidden = false;
       }
-      if (confirm) {
-        confirm.disabled = false;
-        syncRestoreConfirmLabel();
+      if (dialog) {
+        dialog.dataset.restoreState = "error";
+        dialog.querySelector(".backup-restore-panel")?.setAttribute("aria-busy", "false");
       }
+      syncRestoreConfirmLabel();
+      showBackupStatus(`Restore failed: ${message}`, "error");
+      return;
     }
+    if (dialog) {
+      dialog.dataset.restoreState = "complete";
+    }
+    restoreInProgress = false;
+    setRestoreControlsDisabled(false);
+    closeRestoreDialog(true);
+    try {
+      await refreshBackupSummary();
+    } catch (_error) {
+      // Fresh backup summary is best-effort after a committed restore.
+    }
+    showBackupStatus(
+      `Restored ${formatRecordCount(result?.imported_count || 0)} from ${restore.filename ? `“${restore.filename}”` : "backup"} using ${mode === "replace" ? "Replace" : "Merge"}.`,
+      "success",
+    );
   }
 
   function install(scopeRoot = root) {
@@ -383,13 +529,20 @@
     const dialog = document.querySelector("[data-backup-restore-dialog]");
     if (!dialog) return;
     dialog.addEventListener("click", (event) => {
-      if (event.target === dialog) closeRestoreDialog();
+      if (event.target === dialog && !restoreInProgress) closeRestoreDialog();
     });
-    dialog.addEventListener("cancel", () => {
+    dialog.addEventListener("cancel", (event) => {
+      if (restoreInProgress) {
+        event.preventDefault();
+        return;
+      }
       activeRestore = null;
     });
-    dialog.querySelector("[data-backup-restore-close]")?.addEventListener("click", closeRestoreDialog);
-    dialog.querySelector("[data-backup-restore-cancel]")?.addEventListener("click", closeRestoreDialog);
+    dialog.addEventListener("close", () => {
+      if (!restoreInProgress) activeRestore = null;
+    });
+    dialog.querySelector("[data-backup-restore-close]")?.addEventListener("click", () => closeRestoreDialog());
+    dialog.querySelector("[data-backup-restore-cancel]")?.addEventListener("click", () => closeRestoreDialog());
     dialog.querySelector("form")?.addEventListener("submit", handleRestoreSubmit);
     refreshBackupSummary();
     document.dispatchEvent(new root.CustomEvent("bhf:backup-ui-ready"));
@@ -405,6 +558,8 @@
   return Object.freeze({
     APP_ID,
     SCHEMA_VERSIONS,
+    PERSONAL_STORES,
+    PORTABLE_STORES,
     SNAPSHOT_STORES,
     STORE_LABELS,
     LAST_BACKUP_KEY,
@@ -422,6 +577,7 @@
     refreshBackupSummary,
     openRestoreDialog,
     closeRestoreDialog,
+    isRestoreInProgress,
     install,
   });
 });

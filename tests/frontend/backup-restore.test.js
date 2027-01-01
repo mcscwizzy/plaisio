@@ -66,6 +66,110 @@ test("invalid backups are rejected with clear reasons", () => {
   assert.match(backup.parseBackupText("{not json").errors.join(" "), /not valid JSON/);
 });
 
+test("empty and incomplete stores are rejected before any destructive operation", () => {
+  const schema2Empty = validSnapshot();
+  schema2Empty.stores = {};
+  const emptyResult = backup.validateSnapshot(schema2Empty);
+  assert.equal(emptyResult.ok, false);
+  assert.match(emptyResult.errors.join(" "), /no personal study stores/i);
+  assert.match(emptyResult.errors.join(" "), /incomplete: missing Notes/);
+
+  const schema1Empty = validSnapshot();
+  schema1Empty.schema_version = 1;
+  schema1Empty.stores = {};
+  const legacyEmpty = backup.validateSnapshot(schema1Empty);
+  assert.equal(legacyEmpty.ok, false);
+  assert.match(legacyEmpty.errors.join(" "), /no personal study stores/i);
+
+  const incomplete = validSnapshot();
+  delete incomplete.stores.savedStudies;
+  const incompleteResult = backup.validateSnapshot(incomplete);
+  assert.equal(incompleteResult.ok, false);
+  assert.match(incompleteResult.errors.join(" "), /incomplete: missing Saved Passages/);
+
+  const metadataOnly = validSnapshot();
+  metadataOnly.schema_version = 1;
+  metadataOnly.stores = {metadata: [{id: "pack:study", payload: {pack_id: "study"}}]};
+  const metadataResult = backup.validateSnapshot(metadataOnly);
+  assert.equal(metadataResult.ok, false);
+  assert.match(metadataResult.errors.join(" "), /no personal study stores/i);
+
+  const unknownStore = validSnapshot();
+  unknownStore.stores.unknown = [];
+  const unknownResult = backup.validateSnapshot(unknownStore);
+  assert.equal(unknownResult.ok, false);
+  assert.match(unknownResult.errors.join(" "), /unsupported store: unknown/);
+});
+
+test("legacy schema 1 backups may omit stores while keeping present data valid", () => {
+  const legacy = validSnapshot();
+  legacy.schema_version = 1;
+  legacy.stores = {
+    notes: legacy.stores.notes,
+    metadata: [{id: "pack:study", payload: {pack_id: "study"}}],
+  };
+  const result = backup.validateSnapshot(legacy);
+  assert.equal(result.ok, true);
+  assert.equal(result.schemaVersion, 1);
+  const summary = backup.summarizeSnapshot(legacy);
+  assert.equal(summary.notes, 2);
+  assert.equal(summary.highlights, 0);
+  assert.equal(summary.tombstones, 0);
+  assert.equal(summary.metadata, 1);
+  assert.equal(summary.records, 2);
+});
+
+test("record IDs must be non-empty strings and unique within each store", () => {
+  for (const badId of [null, "", "   ", " note-1", "note-1 ", 123, {}, "bad\nid"]) {
+    const snapshot = validSnapshot();
+    snapshot.stores.notes = [{id: badId, body: "Note"}];
+    const result = backup.validateSnapshot(snapshot);
+    assert.equal(result.ok, false, `expected invalid id ${JSON.stringify(badId)}`);
+    assert.match(result.errors.join(" "), /invalid record ID/i);
+  }
+  const duplicate = validSnapshot();
+  duplicate.stores.notes = [
+    {id: "note-1", body: "First"},
+    {id: "note-1", body: "Second"},
+  ];
+  const duplicateResult = backup.validateSnapshot(duplicate);
+  assert.equal(duplicateResult.ok, false);
+  assert.match(duplicateResult.errors.join(" "), /duplicate record ID "note-1" in Notes/);
+
+  const sameAcrossStores = validSnapshot();
+  sameAcrossStores.stores.highlights = [{id: "note-1", selected_text: "Word"}];
+  assert.equal(backup.validateSnapshot(sameAcrossStores).ok, true);
+});
+
+test("required record fields and tombstone structure are validated", () => {
+  const cases = [
+    ["notes", {id: "note-1"}, /missing required body text/i],
+    ["highlights", {id: "highlight-1"}, /missing required selected text/i],
+    ["savedStudies", {id: "saved-1"}, /missing a required title/i],
+    ["mutationQueue", {id: "mutation-1", url: "/api/maps/study"}, /missing a required method/i],
+    ["mutationQueue", {id: "mutation-1", method: "POST"}, /missing a required URL/i],
+    ["tombstones", {id: "note-1", store: "notes", record_id: "note-1"}, /not a valid deletion marker/i],
+    ["tombstones", {id: "tomb-1", store: "notes", record_id: "note-1"}, /not a valid deletion marker/i],
+    ["tombstones", {id: "notes:note-1", store: "tombstones", record_id: "note-1"}, /not a valid deletion marker/i],
+    ["tombstones", {id: "notes:note-1", store: "notes"}, /not a valid deletion marker/i],
+  ];
+  for (const [store, record, pattern] of cases) {
+    const snapshot = validSnapshot();
+    snapshot.stores[store] = [record];
+    const result = backup.validateSnapshot(snapshot);
+    assert.equal(result.ok, false, `${store} record should be rejected`);
+    assert.match(result.errors.join(" "), pattern);
+  }
+  const validTombstone = validSnapshot();
+  validTombstone.stores.tombstones = [{
+    id: "notes:note-1",
+    store: "notes",
+    record_id: "note-1",
+    deleted_at: "2026-12-31T10:00:00.000Z",
+  }];
+  assert.equal(backup.validateSnapshot(validTombstone).ok, true);
+});
+
 test("backup summary counts personal records and HEAR journals", () => {
   const summary = backup.summarizeSnapshot(validSnapshot());
   assert.equal(summary.notes, 2);
@@ -120,9 +224,16 @@ test("restore mode routes merge to mergeSnapshot and replace to replaceSnapshot"
   assert.equal(calls[0][1], snapshot);
   await assert.rejects(
     backup.restoreSnapshot(fakeDb, {app: "other-app", stores: {}}, "merge"),
-    /not a PLAISIO backup/,
+    /not a PLAISIO backup.*No records were changed/,
   );
   assert.equal(calls.length, 2);
+
+  const legacy = validSnapshot();
+  legacy.schema_version = 1;
+  legacy.stores = {notes: legacy.stores.notes};
+  await backup.restoreSnapshot(fakeDb, legacy, "merge");
+  assert.equal(calls.length, 3);
+  assert.equal(calls[2][0], "merge");
 });
 
 test("restore rejects replace mode when the device has no replacement support", async () => {

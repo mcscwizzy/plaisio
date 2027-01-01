@@ -82,6 +82,50 @@ accessibility polish, and acceptance verification.
 - The existing optional encrypted `.bhfvault` export/import controls were
   preserved under the Backup & Restore section.
 
+### Backup & Restore safety remediation (follow-up review)
+
+A focused safety review of Phase 3 found and corrected these issues without
+redesigning the interface:
+
+- **Validation gaps** — snapshots with an empty `stores` object, schema-2
+  backups missing required stores, invalid or whitespace/control-character record
+  IDs, duplicate record IDs, records missing required fields, malformed
+  tombstones, unknown stores, and metadata-only legacy snapshots could pass
+  validation or fail only after writes began. `backup-restore.js` now validates
+  the app/schema envelope, non-empty personal-study contents, complete schema-2
+  portable stores, valid/unique IDs, required record fields, and tombstone
+  consistency before any write. Schema-1 and schema-less backups remain
+  compatible when they contain at least one valid portable store; legacy
+  `metadata` entries are accepted and ignored.
+- **Non-transactional restore and destructive legacy Replace** — `mergeSnapshot`
+  previously wrote records across separate transactions, so a mid-restore error
+  could leave a partial merge. `replaceSnapshot` cleared every snapshot store
+  even when a legacy schema-1 backup omitted that store, treating absence as
+  permission to delete local data. Merge, Replace, and import now validate first
+  and complete in one readwrite IndexedDB transaction with explicit abort on
+  synchronous and asynchronous failures. Errors state that the restore was
+  rolled back and no records were changed. Legacy backups replace or merge only
+  the portable stores they contain; omitted stores are preserved locally.
+- **Offline installation state mixed into backups** — exported and restored
+  `metadata` included device-local `pack:*` installation entries, which could
+  import false pack status or clear/replace existing translation, research, map,
+  and Lexicon pack installations during Replace. Exports now contain only the
+  six portable personal-study stores (`notes`, `highlights`, `savedStudies`,
+  `mapStudies`, `mutationQueue`, `tombstones`). Restores never write or clear
+  `metadata`, `translations`, `lexiconPack`, caches, or other device-local
+  stores; existing pack installation state is preserved.
+- **Restore dialog and view refresh gaps** — the dialog could be dismissed by
+  Escape, backdrop click, close/cancel controls, or started twice while a
+  restore was pending, and open My Study panels were not refreshed after a
+  successful restore. While restoring, the dialog now locks its controls,
+  blocks dismissal and duplicate submissions, and exposes `data-restore-state`
+  plus `aria-busy`. Failure keeps the dialog open with the rollback message and
+  re-enabled controls for retry; success closes the dialog, reports the restored
+  count and mode, refreshes Notes, Highlights, and Saved Passages views through
+  `BHFStudyPanels.refreshPersonalStudyViews()`, and dispatches
+  `bhf:backup-restored`. Post-commit UI refresh errors no longer report a
+  committed restore as failed.
+
 ## Phase 4 — Settings redesign
 
 Settings is now organized into seven ordered task sections:
@@ -181,11 +225,12 @@ environment and `PYTHONPATH=.`.
 
 | Command | Result |
 | --- | --- |
-| `node --test tests/frontend/*.test.js` | 405 passed, 0 failed |
+| `node --test tests/frontend/*.test.js` | 409 passed, 0 failed (final revision) |
 | `pytest -q tests/test_web_app.py tests/test_lexicon_lx6.py tests/test_lexicon_lx7.py tests/test_narrative_explorer_ui_config.py` | 100 passed, 55 existing conditional skips, 0 failed; 4 subtests passed |
 | `pytest -q tests/test_ckp2_study_db_performance.py tests/test_ckp3_inventory_signature.py tests/test_ckp3_projection_performance.py tests/test_ckp3_provider_acquisition.py tests/test_ckp4_research_index.py tests/test_ckp5_storage_and_scripture.py tests/test_podcast_research_pri10a.py tests/test_podcast_research_pri10b.py` | 60 passed, 0 failed |
 | `pytest -q tests/test_unified_research_performance.py tests/test_podcast_research_pri9.py` | 28 passed, 0 failed |
 | `pytest -q tests/playwright/test_ui_refinement.py tests/playwright/test_research_navigation_duplicates.py tests/playwright/test_reader_accessibility_refinements.py` | 11 passed, 0 failed |
+| `pytest -q tests/playwright/test_backup_restore_safety.py tests/playwright/test_ui_refinement.py::test_backup_restore_round_trip_merge_replace_and_invalid_rejection` | 6 passed, 0 failed (final revision) |
 | `pytest -q tests/playwright/test_podcast_research_pri9.py tests/playwright/test_lexicon_lx7.py::test_lx7_john_1_1_distinct_logos_chooser_confirmation_modes_and_screenshots` | 2 passed, 0 failed |
 | `python tools/capture_ui_refinement.py` | exit 0, no browser console/page errors |
 
@@ -195,10 +240,19 @@ New regression coverage added:
   preferences/version, 16 guide topics and offline assets, backup/restore markup,
   My Study hooks, Narrative Explorer labels, responsive/accessibility CSS.
 - `tests/frontend/backup-restore.test.js` — schema 2 and legacy schema 1
-  validation, malformed/incompatible rejection, contents/HEAR counting, last
-  backup metadata, and merge/replace routing.
+  validation, empty/incomplete/unknown-store rejection, invalid and duplicate
+  record IDs, required fields and tombstones, legacy omitted-store acceptance,
+  contents/HEAR counting, last backup metadata, and merge/replace routing.
 - `tests/frontend/study-companion-context.test.js` — accessible Explore and
   Passage narrative card labels.
+- `tests/playwright/test_backup_restore_safety.py` — rejection before writes for
+  empty, incomplete, invalid-ID, duplicate-ID, and malformed snapshots; legacy
+  schema-1 missing-store Replace preserving local data; offline pack,
+  translation, and Lexicon state preservation plus metadata exclusion/ignore;
+  mid-merge and mid-replace write failures rolling back all stores and allowing
+  retry with accurate errors; restore dialog blocking Escape/backdrop/close/
+  duplicate submission while pending; and restoring a device-one backup onto a
+  fresh device with Notes, Highlights, and Saved Passages refreshed in place.
 - `tests/playwright/test_ui_refinement.py` — settings persistence and guide
   accessibility, supported widths and touch targets, My Study navigation/filter/
   sort/note create/edit/HEAR/Scripture return, backup round trip with merge,

@@ -203,15 +203,23 @@ text and advanced controls stay behind progressive disclosure.
   passages, HEAR journals, and map studies.
 - **Create Backup** — downloads a JSON backup of notes, highlights, saved
   passages, HEAR journals, and map studies. Downloaded translations, lexicon or
-  study packs, caches, and provider credentials are not included. The backup is
-  not uploaded to a PLAISIO account or cloud service.
+  study packs, device-local offline pack installation metadata, caches, and
+  provider credentials are not included. The backup is not uploaded to a
+  PLAISIO account or cloud service.
 - **Restore Backup** — validates the file before showing a preview of its
-  contents. Invalid, malformed, or incompatible files are rejected before any
-  record changes. **Merge (recommended)** adds records from the backup and keeps
-  newer records already on this device, retaining conflict copies instead of
-  silently overwriting them. **Replace** deletes personal study records on this
-  device and restores exactly what is in the backup after an explicit warning.
-  Older schema version 1 backups remain compatible.
+  contents. Empty, incomplete, malformed, invalid-ID, duplicate-ID, or
+  incompatible files are rejected before any record changes. **Merge
+  (recommended)** adds records from the backup and keeps newer records already
+  on this device, retaining conflict copies instead of silently overwriting
+  them. **Replace** deletes personal study records in the stores contained in
+  the backup and restores those records after an explicit warning. Older schema
+  version 1 backups remain compatible; stores omitted from a legacy backup are
+  preserved locally rather than cleared. Merge and Replace commit as a single
+  transaction or roll back together with an accurate error. Device-local
+  translation, research, map, and Lexicon pack installations are never imported
+  or cleared by a restore. While restoring, the dialog blocks dismissal and
+  duplicate submissions, and successful restores refresh open personal study
+  views.
 
 The **Offline & Storage** and **Advanced** sections provide:
 

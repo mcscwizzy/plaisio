@@ -19,9 +19,12 @@
     "vaultSettings",
     "lexiconPack",
   ];
-  // Personal records are portable. Rebuildable API and pack caches remain on
-  // the device and are rehydrated from the server after a restore.
-  const SNAPSHOT_STORES = ["notes", "highlights", "savedStudies", "mapStudies", "mutationQueue", "metadata", "tombstones"];
+  // Personal records are portable. Rebuildable API caches, translations, and
+  // device-local offline pack metadata remain on the device and are preserved
+  // across backup restores.
+  const PERSONAL_STORES = ["notes", "highlights", "savedStudies", "mapStudies"];
+  const PORTABLE_STORES = [...PERSONAL_STORES, "mutationQueue", "tombstones"];
+  const SNAPSHOT_STORES = PORTABLE_STORES;
   const REBUILDABLE_STORES = ["apiResponses", "translations", "canonicalObjects", "sources", "chapters", "searches"];
   const REQUIRED_OFFLINE_PACKS = ["study", "maps"];
 
@@ -581,9 +584,91 @@
     return remove("mutationQueue", id);
   }
 
+  function validateSnapshotForRestore(snapshot) {
+    const validator = window.BHFBackup && window.BHFBackup.validateSnapshot;
+    if (typeof validator !== "function") {
+      throw new Error("Backup validation is unavailable. No records were changed.");
+    }
+    const validation = validator(snapshot);
+    if (!validation || !validation.ok) {
+      const errors = Array.isArray(validation?.errors) && validation.errors.length
+        ? validation.errors.join(" ")
+        : "Choose a compatible offline snapshot.";
+      throw new Error(`${errors} No records were changed.`);
+    }
+    return validation;
+  }
+
+  function restoreTransactionError(error) {
+    const raw = String(error?.message || error || "The backup could not be restored.");
+    if (/No records were changed/i.test(raw)) {
+      return error instanceof Error ? error : new Error(raw);
+    }
+    return new Error(`Restore failed and was rolled back. No records were changed. ${raw}`);
+  }
+
+  function runSnapshotTransaction(db, storeNames, mode, work) {
+    return new Promise((resolve, reject) => {
+      let transaction;
+      try {
+        transaction = db.transaction(storeNames, mode);
+      } catch (error) {
+        reject(restoreTransactionError(error));
+        return;
+      }
+      let result;
+      let failure = null;
+      let settled = false;
+      const finishWithError = () => {
+        if (settled) return;
+        settled = true;
+        reject(failure || restoreTransactionError(transaction?.error));
+      };
+      const abortWith = (error) => {
+        if (failure) return;
+        failure = restoreTransactionError(error);
+        try {
+          transaction.abort();
+        } catch (_abortError) {
+          finishWithError();
+        }
+      };
+      transaction.oncomplete = () => {
+        if (settled) return;
+        if (failure) {
+          finishWithError();
+          return;
+        }
+        settled = true;
+        resolve(result);
+      };
+      transaction.onerror = () => {
+        if (!failure) failure = restoreTransactionError(transaction.error);
+      };
+      transaction.onabort = () => {
+        finishWithError();
+      };
+      let workResult;
+      try {
+        workResult = work(transaction);
+      } catch (error) {
+        abortWith(error);
+        return;
+      }
+      if (workResult && typeof workResult.then === "function") {
+        workResult.then(
+          (value) => { result = value; },
+          (error) => { abortWith(error); },
+        );
+      } else {
+        result = workResult;
+      }
+    });
+  }
+
   async function exportSnapshot() {
     const stores = {};
-    for (const storeName of SNAPSHOT_STORES) {
+    for (const storeName of PORTABLE_STORES) {
       stores[storeName] = await list(storeName);
     }
     return {
@@ -596,77 +681,84 @@
     };
   }
 
-  async function importSnapshot(snapshot) {
-    if (!snapshot || snapshot.app !== "bhf-bible-reader" || !snapshot.stores || typeof snapshot.stores !== "object") {
-      throw new Error("Choose a compatible offline snapshot.");
-    }
-    const counts = {};
-    let imported = 0;
-    for (const storeName of SNAPSHOT_STORES) {
-      const records = (Array.isArray(snapshot.stores[storeName]) ? snapshot.stores[storeName] : [])
-        .filter((record) => storeName !== "mutationQueue" || !isDeviceOnlyMutationUrl(record?.url));
-      counts[storeName] = 0;
-      for (const record of records) {
-        if (!record || typeof record !== "object" || !record.id) {
-          continue;
-        }
-        await put(storeName, record);
-        counts[storeName] += 1;
-        imported += 1;
+  function stagePortableRecords(snapshot) {
+    const staged = {};
+    const importsDeviceOnlyMutation = (record) => isDeviceOnlyMutationUrl(record?.url);
+    for (const storeName of PORTABLE_STORES) {
+      if (!Object.prototype.hasOwnProperty.call(snapshot.stores, storeName)) {
+        staged[storeName] = null;
+        continue;
       }
+      staged[storeName] = (Array.isArray(snapshot.stores[storeName]) ? snapshot.stores[storeName] : [])
+        .filter((record) => storeName !== "mutationQueue" || !importsDeviceOnlyMutation(record));
     }
-    return {
-      imported_count: imported,
-      stores: counts,
-    };
+    return staged;
+  }
+
+  async function importSnapshot(snapshot) {
+    validateSnapshotForRestore(snapshot);
+    const staged = stagePortableRecords(snapshot);
+    const storeNames = PORTABLE_STORES.filter((storeName) => staged[storeName] !== null);
+    if (!storeNames.length) {
+      throw new Error("The backup contains no personal study stores. No records were changed.");
+    }
+    const db = await openDatabase();
+    return runSnapshotTransaction(db, storeNames, "readwrite", (transaction) => {
+      const counts = {};
+      let imported = 0;
+      for (const storeName of storeNames) {
+        const store = transaction.objectStore(storeName);
+        counts[storeName] = 0;
+        for (const record of staged[storeName]) {
+          store.put(record);
+          counts[storeName] += 1;
+          imported += 1;
+        }
+      }
+      return {
+        imported_count: imported,
+        stores: counts,
+      };
+    });
   }
 
   async function replaceSnapshot(snapshot) {
-    if (!snapshot || snapshot.app !== "bhf-bible-reader" || !snapshot.stores || typeof snapshot.stores !== "object" || Array.isArray(snapshot.stores)) {
-      throw new Error("Choose a compatible offline snapshot.");
-    }
-    const version = snapshot.schema_version === undefined ? 1 : Number(snapshot.schema_version);
-    if (![1, 2].includes(version)) {
-      throw new Error("This backup uses an unsupported schema version.");
+    const validation = validateSnapshotForRestore(snapshot);
+    const staged = stagePortableRecords(snapshot);
+    const storeNames = PORTABLE_STORES.filter((storeName) => staged[storeName] !== null);
+    if (!storeNames.length) {
+      throw new Error("The backup contains no personal study stores. No records were changed.");
     }
     const counts = {};
+    const preservedStores = [];
     let imported = 0;
-    const staged = {};
-    for (const storeName of SNAPSHOT_STORES) {
-      const rawRecords = snapshot.stores[storeName];
-      if (rawRecords !== undefined && !Array.isArray(rawRecords)) {
-        throw new Error(`Backup contents for ${storeName} are invalid.`);
+    for (const storeName of PORTABLE_STORES) {
+      if (staged[storeName] === null) {
+        counts[storeName] = 0;
+        preservedStores.push(storeName);
+        continue;
       }
-      const records = (Array.isArray(rawRecords) ? rawRecords : [])
-        .filter((record) => storeName !== "mutationQueue" || !isDeviceOnlyMutationUrl(record?.url));
-      for (const record of records) {
-        if (!record || typeof record !== "object" || !record.id) {
-          throw new Error(`Backup contains an invalid ${storeName} record.`);
-        }
-      }
-      staged[storeName] = records;
+      counts[storeName] = staged[storeName].length;
+      imported += staged[storeName].length;
     }
     const db = await openDatabase();
-    await new Promise((resolve, reject) => {
-      const transaction = db.transaction(SNAPSHOT_STORES, "readwrite");
-      transaction.oncomplete = () => resolve();
-      transaction.onerror = () => reject(transaction.error || new Error("Offline database transaction failed."));
-      transaction.onabort = () => reject(transaction.error || new Error("Offline database transaction aborted."));
-      for (const storeName of SNAPSHOT_STORES) {
+    const result = await runSnapshotTransaction(db, storeNames, "readwrite", (transaction) => {
+      for (const storeName of storeNames) {
         const store = transaction.objectStore(storeName);
         store.clear();
         for (const record of staged[storeName]) {
           store.put(record);
         }
       }
+      return {
+        imported_count: imported,
+        stores: counts,
+        preserved_stores: preservedStores,
+        schema_version: validation.schemaVersion,
+      };
     });
-    for (const storeName of SNAPSHOT_STORES) {
-      counts[storeName] = staged[storeName].length;
-      imported += staged[storeName].length;
-    }
     return {
-      imported_count: imported,
-      stores: counts,
+      ...result,
       mode: "replace",
     };
   }
@@ -733,7 +825,7 @@
       cleared_count: clearedCount,
       stores: cleared,
       preserved_device_translations: true,
-      preserved_stores: SNAPSHOT_STORES.filter((storeName) => storeName !== "metadata"),
+      preserved_stores: SNAPSHOT_STORES,
     };
   }
 
@@ -935,45 +1027,69 @@
     return JSON.stringify(comparable(left)) === JSON.stringify(comparable(right));
   }
 
-  async function mergeSnapshot(snapshot) {
-    if (!snapshot || snapshot.app !== "bhf-bible-reader" || !snapshot.stores || typeof snapshot.stores !== "object") {
-      throw new Error("Choose a compatible study vault.");
-    }
+  function scopedRequest(transaction, storeName, action) {
+    return requestToPromise(action(transaction.objectStore(storeName)));
+  }
+
+  async function mergeSnapshotInTransaction(transaction, snapshot) {
+    const getScoped = (storeName, id) => scopedRequest(transaction, storeName, (store) => store.get(id));
+    const putScoped = (storeName, record) => scopedRequest(transaction, storeName, (store) => store.put(record));
+    const deleteScoped = (storeName, id) => scopedRequest(transaction, storeName, (store) => store.delete(id));
     const counts = {};
     const conflicts = [];
     const remoteTombstones = Array.isArray(snapshot.stores.tombstones) ? snapshot.stores.tombstones : [];
     for (const tombstone of remoteTombstones) {
-      if (!tombstone?.store || !tombstone?.record_id || !SNAPSHOT_STORES.includes(tombstone.store) || tombstone.store === "tombstones") continue;
-      const existing = await get(tombstone.store, tombstone.record_id);
+      if (!PERSONAL_STORES.includes(tombstone?.store) || !tombstone?.record_id) continue;
+      const existing = await getScoped(tombstone.store, tombstone.record_id);
       if (!existing || recordTimestamp(tombstone) >= recordTimestamp(existing)) {
-        await remove(tombstone.store, tombstone.record_id);
-        await put("tombstones", tombstone);
+        await deleteScoped(tombstone.store, tombstone.record_id);
+        await putScoped("tombstones", tombstone);
       }
     }
-    for (const storeName of SNAPSHOT_STORES.filter((name) => name !== "tombstones")) {
+    for (const storeName of PORTABLE_STORES.filter((name) => name !== "tombstones")) {
       const records = (Array.isArray(snapshot.stores[storeName]) ? snapshot.stores[storeName] : [])
         .filter((record) => storeName !== "mutationQueue" || !isDeviceOnlyMutationUrl(record?.url));
       counts[storeName] = 0;
       for (const remote of records) {
-        if (!remote || typeof remote !== "object" || !remote.id) continue;
-        const tombstone = await get("tombstones", tombstoneId(storeName, remote.id));
+        const tombstone = await getScoped("tombstones", tombstoneId(storeName, remote.id));
         if (tombstone && recordTimestamp(tombstone) >= recordTimestamp(remote)) continue;
-        const local = await get(storeName, remote.id);
+        const local = await getScoped(storeName, remote.id);
         if (!local || recordTimestamp(remote) > recordTimestamp(local)) {
-          await put(storeName, remote);
-          await clearTombstone(storeName, remote.id);
+          await putScoped(storeName, remote);
+          await deleteScoped("tombstones", tombstoneId(storeName, remote.id));
           counts[storeName] += 1;
           continue;
         }
         if (recordTimestamp(remote) === recordTimestamp(local) && !recordsEquivalent(remote, local)) {
-          const copy = { ...remote, id: `${remote.id}-conflict-${Date.now()}`, sync_conflict: true };
-          await put(storeName, copy);
+          let conflictId = `${remote.id}-conflict-${Date.now()}`;
+          let suffix = 1;
+          while (await getScoped(storeName, conflictId)) {
+            conflictId = `${remote.id}-conflict-${Date.now()}-${suffix}`;
+            suffix += 1;
+          }
+          const copy = { ...remote, id: conflictId, sync_conflict: true };
+          await putScoped(storeName, copy);
           conflicts.push({ store: storeName, local_id: local.id, remote_id: copy.id });
           counts[storeName] += 1;
         }
       }
     }
-    return { imported_count: Object.values(counts).reduce((total, value) => total + value, 0), stores: counts, conflicts };
+    return {
+      imported_count: Object.values(counts).reduce((total, value) => total + value, 0),
+      stores: counts,
+      conflicts,
+    };
+  }
+
+  async function mergeSnapshot(snapshot) {
+    validateSnapshotForRestore(snapshot);
+    const db = await openDatabase();
+    return runSnapshotTransaction(
+      db,
+      PORTABLE_STORES,
+      "readwrite",
+      (transaction) => mergeSnapshotInTransaction(transaction, snapshot),
+    );
   }
 
   async function cacheNotesForChapter(book, chapter) {
