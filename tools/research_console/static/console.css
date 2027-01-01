@@ -229,14 +229,63 @@ textarea.prompt-box {
 }
 
 .primary-nav a {
-  display: block;
+  display: flex;
+  align-items: center;
+  min-height: 44px;
   white-space: nowrap;
-  padding: 0.5rem 0.5rem;
+  padding: 0.5rem 0.85rem;
   border-radius: 6px;
   color: var(--ink);
   text-decoration: none;
-  font-size: 0.84rem;
+  font-size: 0.92rem;
   font-weight: 600;
+}
+
+.secondary-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.75rem;
+  max-width: 1320px;
+  margin: 0 auto;
+  padding: 0.35rem 1rem 0.5rem;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  font-size: 0.82rem;
+}
+
+.secondary-nav-label {
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-size: 0.68rem;
+  font-weight: 700;
+}
+
+.secondary-nav ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.15rem 0.35rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.secondary-nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0.35rem 0.55rem;
+  border-radius: 6px;
+  color: var(--accent-strong);
+  text-decoration: none;
+  font-weight: 600;
+}
+
+.secondary-nav a:hover,
+.secondary-nav a[aria-current="page"] {
+  background: var(--accent-soft);
+  color: var(--ink);
 }
 
 .primary-nav a:hover {
@@ -551,7 +600,7 @@ button,
   align-items: center;
   justify-content: center;
   gap: 0.35rem;
-  min-height: 2.65rem;
+  min-height: 44px;
   padding: 0.5rem 0.95rem;
   border: 1px solid var(--accent-strong);
   border-radius: 7px;
@@ -586,8 +635,8 @@ button.secondary:hover,
 
 button.compact,
 .button.compact {
-  min-height: 2.1rem;
-  padding: 0.3rem 0.65rem;
+  min-height: 44px;
+  padding: 0.45rem 0.75rem;
   font-size: 0.82rem;
 }
 
@@ -625,9 +674,9 @@ textarea {
   background: #fffef9;
   border: 1px solid var(--border-strong);
   border-radius: 6px;
-  padding: 0.45rem 0.55rem;
+  padding: 0.55rem 0.65rem;
   max-width: 100%;
-  min-height: 2.35rem;
+  min-height: 44px;
 }
 
 textarea {
@@ -815,7 +864,7 @@ details {
 details > summary {
   cursor: pointer;
   font-weight: 700;
-  min-height: 2rem;
+  min-height: 44px;
   display: flex;
   align-items: center;
   gap: 0.35rem;
@@ -1006,6 +1055,272 @@ details[open] > summary {
   button,
   .button {
     min-height: 2.75rem;
+  }
+}
+
+/* PRI10B guided workflow components */
+.next-action-card {
+  border-left: 5px solid var(--olive);
+  background: var(--surface);
+}
+
+.next-action-panel {
+  margin-top: 0.85rem;
+  padding: 0.85rem 0.95rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-alt);
+}
+
+.progress-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.6rem;
+  align-items: center;
+  font-size: 0.9rem;
+}
+
+.workflow-steps {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0.5rem;
+  list-style: none;
+  margin: 0 0 1rem;
+  padding: 0;
+}
+
+.workflow-step {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem 0.45rem;
+  padding: 0.55rem 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  font-size: 0.82rem;
+  min-width: 0;
+}
+
+.workflow-step .step-number {
+  display: inline-grid;
+  place-items: center;
+  width: 1.65rem;
+  height: 1.65rem;
+  border-radius: 999px;
+  background: var(--surface-muted);
+  border: 1px solid var(--border-strong);
+  font-weight: 700;
+  font-size: 0.78rem;
+  flex: none;
+}
+
+.workflow-step .step-label {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.workflow-step .step-state {
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  font-size: 0.65rem;
+  font-weight: 700;
+}
+
+.workflow-step[aria-current="step"] {
+  border-color: var(--accent-strong);
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.workflow-step[aria-current="step"] .step-number {
+  background: var(--olive);
+  color: var(--parchment);
+  border-color: var(--accent-strong);
+}
+
+.workflow-step.done .step-state {
+  color: var(--success-text);
+}
+
+.workflow-step.done .step-number {
+  background: var(--success-bg);
+  color: var(--success-text);
+  border-color: #9dc8aa;
+}
+
+.workflow-step.current .step-state {
+  color: var(--accent-strong);
+}
+
+.command-box {
+  width: 100%;
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  background: #fffef9;
+  color: var(--ink);
+}
+
+.instruction-list {
+  margin: 0.5rem 0 0.6rem 1.25rem;
+  padding: 0;
+}
+
+.instruction-list li {
+  margin: 0.35rem 0;
+}
+
+.action-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.65rem;
+}
+
+.action-list li {
+  display: grid;
+  gap: 0.2rem;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-alt);
+}
+
+.action-list li span {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.source-card {
+  border-top: 3px solid var(--olive);
+}
+
+.read-only-source {
+  border-top-color: var(--border-strong);
+}
+
+.season-group {
+  margin: 0.75rem 0;
+}
+
+.season-group h4,
+.season-label {
+  margin: 0.65rem 0 0.35rem;
+  font-family: var(--font-reading);
+  font-size: 1rem;
+  color: var(--accent-strong);
+}
+
+.episode-card h5 {
+  margin: 0.35rem 0 0.2rem;
+  font-family: var(--font-reading);
+  font-size: 0.98rem;
+  overflow-wrap: anywhere;
+}
+
+.checklist {
+  list-style: none;
+  margin: 0.5rem 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.checklist li {
+  display: flex;
+  gap: 0.55rem;
+  align-items: flex-start;
+  padding: 0.6rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-alt);
+}
+
+.checklist li.missing {
+  border-color: #dba5a5;
+}
+
+.sign-in-banner {
+  border-left: 4px solid var(--bronze);
+}
+
+@media (max-width: 900px) {
+  .workflow-steps {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .workflow-steps {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .secondary-nav {
+    padding: 0.3rem 0.5rem 0.45rem;
+  }
+
+  .smoke-steps .card {
+    margin-bottom: 0.85rem;
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --parchment: #131a16;
+    --ink: #ece7d8;
+    --olive: #93a171;
+    --bronze: #c1a679;
+    --night: #0c110e;
+    --antique-gold: #c1a679;
+    --surface: #1a231d;
+    --surface-alt: #202b24;
+    --surface-muted: #2a352e;
+    --border: #3a473e;
+    --border-strong: #6f7f72;
+    --accent: #93a171;
+    --accent-strong: #c3d0a4;
+    --accent-soft: #2d3a2f;
+    --accent-soft-2: #344335;
+    --action-text: #131a16;
+    --focus-ring: #d5e0b6;
+    --muted: #b7bcae;
+    --success-bg: #1a3323;
+    --success-text: #bde8c8;
+    --warning-bg: #3a3217;
+    --warning-text: #f0dfa2;
+    --danger-bg: #3a1f1f;
+    --danger-text: #f3b9b9;
+    --info-bg: #1d2c38;
+    --info-text: #bcd5e8;
+    --shadow-soft: 0 4px 14px rgb(0 0 0 / 45%);
+  }
+
+  input,
+  select,
+  textarea,
+  .command-box,
+  .observation-text,
+  textarea.prompt-box,
+  .selection-list {
+    background: #141c17;
+    color: var(--ink);
+  }
+
+  .observation-text {
+    background: var(--surface);
+  }
+
+  .demo-banner {
+    border-bottom-color: #6f5f2d;
+  }
+
+  .console-header,
+  .primary-nav,
+  .secondary-nav {
+    background: var(--surface);
   }
 }
 

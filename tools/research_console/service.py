@@ -14,6 +14,7 @@ import difflib
 import json
 from pathlib import Path
 from typing import Any, Iterable, Mapping
+from urllib.parse import quote as quote_escape
 
 from framework.research.podcasts import (
     PRI5_TEMPLATE_ID,
@@ -367,6 +368,548 @@ class ConsoleService:
                 }
             )
         return rows[:100]
+
+    # ------------------------------------------------------------------
+    # PRI10B guided operator workflow views
+
+    @staticmethod
+    def _documented_commands(is_demo: bool) -> dict[str, Any]:
+        return {
+            "launch_command": "freebuff --cwd .",
+            "console_command": (
+                ".venv/bin/python -m tools.research_console.server --demo"
+                if is_demo
+                else ".venv/bin/python -m tools.research_console.server --state-dir .bhf-data/podcast-research"
+            ),
+            "documented_flags": ["--continue", "--cwd", "--trust-agents", "--version", "--help"],
+            "note": (
+                "Freebuff is interactive and operator-attended. These are the documented CLI flags only; "
+                "there is no documented headless prompt/exec flag, timeout flag, or automatic session chaining."
+            ),
+        }
+
+    def _rights_latest_map(self, review_store: ReviewStore) -> dict[tuple[str, str, str], dict[str, Any]]:
+        rights_latest: dict[tuple[str, str, str], dict[str, Any]] = {}
+        for row in review_store.rights_decisions():
+            rights_latest[
+                (str(row.get("target_type")), str(row.get("target_id")), str(row.get("dimension")))
+            ] = row
+        return rights_latest
+
+    def podcasts_view(self, *, query: str = "", source_id: str = "") -> dict[str, Any]:
+        """Searchable podcast source cards with season-grouped episodes and progress."""
+
+        config = self.config
+        registry = self.load_registry()
+        catalog = self._source_catalog(registry)
+        episodes = self.episodes_view()
+        queue_store = QueueStore(config.state_dir, root=config.root, clock=config.clock, dry_run=False)
+        review_store = ReviewStore(config.state_dir, clock=config.clock)
+        rights_latest = self._rights_latest_map(review_store)
+        jobs = queue_store.list_jobs()
+        progress_by_source: dict[str, dict[str, Any]] = {}
+        for job in jobs:
+            job_id = str(job.get("job_id"))
+            src_id = str(job.get("source_id") or "")
+            bucket = progress_by_source.setdefault(
+                src_id,
+                {"job_count": 0, "episode_rows": 0, "completed_rows": 0, "active_jobs": 0},
+            )
+            rows = queue_store.job_episodes(job_id)
+            bucket["job_count"] += 1
+            bucket["episode_rows"] += len(rows)
+            bucket["completed_rows"] += sum(1 for row in rows if row.get("status") == "completed")
+            if queue_store.active_session(job_id) is not None:
+                bucket["active_jobs"] += 1
+
+        search = query.strip().lower()
+        selected_source = source_id.strip()
+        episodes_by_source: dict[str, list[dict[str, Any]]] = {}
+        for record in episodes.get("episodes") or []:
+            episodes_by_source.setdefault(str(record["source_id"]), []).append(record)
+
+        source_cards: list[dict[str, Any]] = []
+        for src in catalog:
+            src_id = str(src["source_id"])
+            if selected_source and src_id != selected_source:
+                continue
+            source = src["source"]
+            podcast = source.get("podcast") if isinstance(source.get("podcast"), Mapping) else {}
+            source_name = str(podcast.get("name") or src_id)
+            source_matches = bool(
+                search and (search in source_name.lower() or search in src_id.lower())
+            )
+            source_episodes = episodes_by_source.get(src_id, [])
+            matched_episodes: list[dict[str, Any]] = []
+            for record in source_episodes:
+                if selected_source and src_id != selected_source:
+                    continue
+                if not search or source_matches:
+                    matched_episodes.append(record)
+                    continue
+                if search in str(record.get("title") or "").lower() or search in str(record.get("episode_id") or "").lower():
+                    matched_episodes.append(record)
+            if search and not source_matches and not matched_episodes:
+                continue
+            stored_rights = source.get("rights") if isinstance(source.get("rights"), Mapping) else {}
+            rights_statuses: dict[str, str] = {}
+            for dimension in RIGHTS_DIMENSIONS:
+                recorded = rights_latest.get(("source", src_id, dimension))
+                if recorded is not None:
+                    rights_statuses[dimension] = str(recorded.get("status") or "unknown")
+                else:
+                    entry = stored_rights.get(dimension)
+                    rights_statuses[dimension] = (
+                        str(entry.get("status") or "unknown") if isinstance(entry, Mapping) else "unknown"
+                    )
+            seasons: dict[str, dict[str, Any]] = {}
+            for record in matched_episodes:
+                season_value = record.get("season_number")
+                if season_value is None or str(season_value).strip() == "":
+                    key = "unseasoned"
+                    label = "Other episodes"
+                    sort_key = 999999
+                else:
+                    key = str(season_value)
+                    label = f"Season {season_value}"
+                    sort_key = int(season_value) if str(season_value).isdigit() else 999998
+                bucket = seasons.setdefault(
+                    key, {"key": key, "label": label, "sort_key": sort_key, "episodes": []}
+                )
+                bucket["episodes"].append(record)
+            season_groups = sorted(seasons.values(), key=lambda item: (item["sort_key"], item["label"]))
+            for group in season_groups:
+                group["episodes"].sort(
+                    key=lambda record: (
+                        int(record.get("episode_number") or 0),
+                        str(record.get("title") or ""),
+                    )
+                )
+            transcript_accessible = sum(
+                1
+                for record in (episodes_by_source.get(src_id, []))
+                if record.get("transcript_availability") == "accessible"
+            )
+            progress = progress_by_source.get(
+                src_id,
+                {"job_count": 0, "episode_rows": 0, "completed_rows": 0, "active_jobs": 0},
+            )
+            observation_count = sum(
+                int(record.get("review_observation_count") or 0)
+                for record in (episodes_by_source.get(src_id, []))
+            )
+            pending_observation_count = sum(
+                int(record.get("review_state_counts", {}).get(state, 0))
+                for record in (episodes_by_source.get(src_id, []))
+                for state in PENDING_REVIEW_STATES
+            )
+            source_cards.append(
+                {
+                    "source_id": src_id,
+                    "name": source_name,
+                    "publisher": podcast.get("publisher"),
+                    "language": podcast.get("language"),
+                    "official_website": podcast.get("official_website"),
+                    "episode_count": len(episodes_by_source.get(src_id, [])),
+                    "matched_episode_count": len(matched_episodes),
+                    "transcript_accessible_count": transcript_accessible,
+                    "rights_statuses": rights_statuses,
+                    "rights_ready_for_publication": rights_statuses.get("publication") == "granted",
+                    "progress": {
+                        **progress,
+                        "remaining_rows": max(0, int(progress["episode_rows"]) - int(progress["completed_rows"])),
+                        "observation_count": observation_count,
+                        "pending_observation_count": pending_observation_count,
+                    },
+                    "seasons": season_groups,
+                }
+            )
+
+        read_only_sources: list[dict[str, Any]] = []
+        tracked_path = Path(config.tracked_registry_path)
+        if tracked_path.is_file() and not selected_source:
+            try:
+                tracked = json.loads(tracked_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                tracked = {}
+            private_ids = {str(src["source_id"]) for src in catalog}
+            for source in tracked.get("sources") or []:
+                if not isinstance(source, Mapping):
+                    continue
+                tracked_id = str(source.get("source_id") or "")
+                adapter = source.get("adapter") if isinstance(source.get("adapter"), Mapping) else {}
+                if "naked-bible" not in tracked_id.lower() and "naked_bible" not in str(adapter.get("id") or ""):
+                    continue
+                if search and search not in str((source.get("podcast") or {}).get("name") or tracked_id).lower() and search not in tracked_id.lower():
+                    continue
+                if tracked_id in private_ids:
+                    continue
+                podcast = source.get("podcast") if isinstance(source.get("podcast"), Mapping) else {}
+                stored_rights = source.get("rights") if isinstance(source.get("rights"), Mapping) else {}
+                read_only_sources.append(
+                    {
+                        "source_id": tracked_id,
+                        "name": podcast.get("name") or tracked_id,
+                        "publisher": podcast.get("publisher"),
+                        "adapter_id": str(adapter.get("id") or "naked-bible-compatibility"),
+                        "rights_statuses": {
+                            dimension: (
+                                str((stored_rights.get(dimension) or {}).get("status") or "unknown")
+                                if isinstance(stored_rights.get(dimension), Mapping)
+                                else "unknown"
+                            )
+                            for dimension in RIGHTS_DIMENSIONS
+                        },
+                        "note": (
+                            "Read-only Naked Bible compatibility mapping. The legacy archive remains the master record. "
+                            "This console does not enable acquisition, queue, review, or publication controls for it."
+                        ),
+                    }
+                )
+        return {
+            "query": query,
+            "source_filter": selected_source,
+            "sources": source_cards,
+            "read_only_sources": read_only_sources,
+            "source_count": len(source_cards),
+            "total_episode_count": sum(int(card["episode_count"]) for card in source_cards),
+            "matched_episode_count": sum(int(card["matched_episode_count"]) for card in source_cards),
+            "selectable_count": sum(
+                1
+                for card in source_cards
+                for group in card["seasons"]
+                for record in group["episodes"]
+                if record.get("selectable")
+            ),
+            "registry_revision": episodes.get("registry_revision"),
+            "settings": episodes.get("settings"),
+            "supported_adapters": episodes.get("supported_adapters") or [],
+            "templates": episodes.get("templates") or [],
+            "is_demo": config.is_demo_workspace,
+        }
+
+    def _research_proposal_status(self, job_id: str, inbox_files: list[dict[str, Any]], proposal_counts: Mapping[str, int]) -> dict[str, Any]:
+        json_files = [item for item in inbox_files if item.get("is_json")]
+        ingested_total = sum(int(count or 0) for count in proposal_counts.values())
+        pending_files = max(0, len(json_files) - ingested_total)
+        return {
+            "json_file_count": len(json_files),
+            "partial_file_count": sum(1 for item in inbox_files if item.get("is_partial")),
+            "ingested_total": ingested_total,
+            "pending_file_count": pending_files,
+            "has_unimported_proposals": pending_files > 0,
+        }
+
+    def poll_proposals(self, job_id: str) -> dict[str, Any]:
+        """Bounded read-only inspection of completed proposal files for the guided flow."""
+
+        queue_store = self.queue_service().queue
+        job = queue_store.get_job(job_id)
+        if job is None:
+            raise ConsoleActionError("QUEUE_JOB_UNKNOWN", "Job does not exist in the local queue.", status_code=404, job_id=job_id)
+        inbox_files = self._inbox_files(job_id)
+        proposal_counts = queue_store.proposal_count(job_id)
+        status = self._research_proposal_status(job_id, inbox_files, proposal_counts)
+        return {
+            "job_id": job_id,
+            "read_only": True,
+            "writes": 0,
+            "checked_at": _utc_now(),
+            "inbox_relpath": f"inbox/{job_id}/",
+            "files": inbox_files,
+            "proposal_counts": dict(proposal_counts),
+            "waiting_for_proposals": not status["has_unimported_proposals"],
+            **status,
+        }
+
+    def research_workflow_view(
+        self,
+        *,
+        job_id: str = "",
+        notice: str = "",
+        ingest_summary: Mapping[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Guided Select Episodes -> Prepare -> Run Freebuff -> Import -> Review view."""
+
+        worker_data = self.worker_view(job_id=job_id)
+        jobs = worker_data["jobs"]
+        selected = worker_data["selected"]
+        selected_job_id = worker_data["selected_job_id"]
+        job_options = []
+        for job in jobs:
+            job_options.append(
+                {
+                    "job_id": job.get("job_id"),
+                    "source_id": job.get("source_id"),
+                    "status": job.get("status"),
+                    "worker_adapter": job.get("worker_adapter"),
+                }
+            )
+        steps_spec = [
+            ("select_episodes", "Select Episodes"),
+            ("prepare_research", "Prepare Research"),
+            ("run_freebuff", "Run Freebuff"),
+            ("import_results", "Import Results"),
+            ("review_observations", "Review Observations"),
+        ]
+        commands = self._documented_commands(self.config.is_demo_workspace)
+        if selected is None:
+            state = "select_episodes"
+            current_key = "select_episodes"
+            steps = []
+            for index, (key, label) in enumerate(steps_spec):
+                steps.append(
+                    {
+                        "key": key,
+                        "label": label,
+                        "number": index + 1,
+                        "status": "current" if key == current_key else "pending",
+                    }
+                )
+            return {
+                "state": state,
+                "state_label": "Select episodes",
+                "state_description": "Choose normalized episodes from a podcast to start a guided research job.",
+                "selected_job_id": selected_job_id,
+                "selected": None,
+                "jobs": job_options,
+                "steps": steps,
+                "next_action": {
+                    "kind": "link",
+                    "label": "Select episodes",
+                    "href": "/podcasts",
+                },
+                "prompt_text": None,
+                "inbox_files": [],
+                "proposal_counts": {},
+                "proposal_status": {
+                    "json_file_count": 0,
+                    "partial_file_count": 0,
+                    "ingested_total": 0,
+                    "pending_file_count": 0,
+                    "has_unimported_proposals": False,
+                },
+                "pending_observation_count": 0,
+                "observation_total": 0,
+                "review_href": "/review",
+                "messages": [],
+                "commands": commands,
+                "notice": notice,
+                "ingest_summary": dict(ingest_summary) if ingest_summary else None,
+                "is_demo": self.config.is_demo_workspace,
+                "empty_state": not jobs,
+            }
+
+        job = selected["job"]
+        job_id_value = str(job.get("job_id"))
+        job_status = str(job.get("status") or "unknown")
+        inbox_files = selected["inbox_files"]
+        proposal_counts = selected.get("proposal_counts") or {}
+        proposal_status = self._research_proposal_status(job_id_value, inbox_files, proposal_counts)
+        remaining_count = int(selected.get("remaining_count") or 0)
+        completed_count = int(selected.get("completed_count") or 0)
+        sessions = selected.get("sessions") or []
+        active_session = selected.get("active_session")
+        worker_state = selected.get("worker_state") or {}
+        worker_state_value = str(worker_state.get("state") or "unknown")
+        interrupted_sessions = selected.get("interrupted_sessions") or []
+        requires_recover = bool(selected.get("requires_recover"))
+        prompt_text = selected.get("prompt_text")
+        has_proposal_ingested = int(proposal_status["ingested_total"]) > 0
+        review_store = ReviewStore(self.config.state_dir, clock=self.config.clock)
+        source_id = str(job.get("source_id") or "")
+        latest_revisions = [row for row in review_store.latest_revisions() if str(row.get("source_id")) == source_id]
+        latest_decisions = review_store.latest_decisions()
+        review_state_counts: dict[str, int] = {}
+        for row in latest_revisions:
+            state_name = self._review_state_brief(
+                latest_decisions.get(str(row.get("observation_id"))), row
+            )
+            review_state_counts[state_name] = review_state_counts.get(state_name, 0) + 1
+        pending_observation_count = sum(
+            review_state_counts.get(key, 0) for key in PENDING_REVIEW_STATES
+        )
+        observation_total = len(latest_revisions)
+
+        all_completed = remaining_count == 0 and len(selected.get("episodes") or []) > 0
+        if job_status == "cancelled":
+            state = "complete"
+        elif job_status == "completed" or all_completed:
+            state = "review_observations" if pending_observation_count > 0 else "complete"
+        elif proposal_status["has_unimported_proposals"]:
+            state = "import_results"
+        elif requires_recover or interrupted_sessions or worker_state_value in {"expired", "interrupted", "paused_limit"}:
+            state = "continue_research"
+        elif not sessions:
+            state = "prepare_research"
+        elif job_status in {"failed", "retry_wait", "review_required", "paused"}:
+            state = "continue_research"
+        elif active_session is None and remaining_count > 0:
+            state = "continue_research"
+        elif prompt_text is None and active_session is None:
+            state = "prepare_research"
+        else:
+            state = "run_freebuff"
+
+        state_labels = {
+            "select_episodes": "Select episodes",
+            "prepare_research": "Prepare research",
+            "run_freebuff": "Run Freebuff",
+            "import_results": "Import results",
+            "review_observations": "Review observations",
+            "continue_research": "Continue research",
+            "complete": "Research complete for this job",
+        }
+        state_descriptions = {
+            "prepare_research": "Create the research prompt for the unfinished episodes in this job. Only unfinished episodes are assigned.",
+            "run_freebuff": "Copy the prompt, open Freebuff manually in your terminal or browser, and let it write one complete JSON proposal file to the job inbox. No worker process is assumed to be running.",
+            "import_results": "Proposal files are waiting in the job inbox. Import them to validate and accept completed results. This is an explicit operator action.",
+            "review_observations": "Accepted proposals create draft observations that need human editorial review. Automated checks never approve observations.",
+            "continue_research": "Unfinished episodes remain. Import completed results first, recover an expired lease when needed, then generate a continuation prompt for unfinished episodes only.",
+            "complete": (
+                "This job was cancelled. Completed work is preserved and finished episodes are never reassigned."
+                if job_status == "cancelled"
+                else "All assigned episodes are completed and no pending observations remain for this source."
+            ),
+        }
+        current_key = {
+            "select_episodes": "select_episodes",
+            "prepare_research": "prepare_research",
+            "continue_research": "prepare_research",
+            "run_freebuff": "run_freebuff",
+            "import_results": "import_results",
+            "review_observations": "review_observations",
+            "complete": "review_observations",
+        }[state]
+        step_done = {
+            "select_episodes": True,
+            "prepare_research": bool(sessions) or state in {"run_freebuff", "import_results", "review_observations", "complete"},
+            "run_freebuff": bool(has_proposal_ingested or completed_count > 0 or state in {"import_results", "review_observations", "complete"}),
+            "import_results": bool(has_proposal_ingested) and not proposal_status["has_unimported_proposals"],
+            "review_observations": state == "complete" or (observation_total > 0 and pending_observation_count == 0),
+        }
+        current_index = [key for key, _label in steps_spec].index(current_key)
+        steps = []
+        for index, (key, label) in enumerate(steps_spec):
+            if state == "complete":
+                status_value = "done"
+            elif key == current_key:
+                status_value = "current"
+            elif step_done.get(key) or index < current_index:
+                status_value = "done"
+            else:
+                status_value = "pending"
+            steps.append({"key": key, "label": label, "number": index + 1, "status": status_value})
+
+        messages: list[dict[str, str]] = []
+        if requires_recover:
+            messages.append(
+                {
+                    "kind": "warning",
+                    "text": (
+                        "The session lease expired. A lease record does not prove an external Freebuff process is running. "
+                        "Import any completed proposal files, then recover the expired lease before continuing."
+                    ),
+                }
+            )
+        if any(item.get("operational_state") == "paused_limit" for item in interrupted_sessions):
+            messages.append(
+                {
+                    "kind": "warning",
+                    "text": (
+                        "A session stopped because of a provider authentication or usage limit. The limit is never bypassed; "
+                        "resumable state is kept for a later operator-attended session."
+                    ),
+                }
+            )
+        if interrupted_sessions and not requires_recover:
+            messages.append(
+                {
+                    "kind": "warning",
+                    "text": (
+                        "A session ended before completing all assigned episodes. Completed work is preserved and "
+                        "finished episodes are never reassigned."
+                    ),
+                }
+            )
+        if job_status in {"failed", "retry_wait", "review_required", "paused"}:
+            messages.append(
+                {
+                    "kind": "warning",
+                    "text": f"This job is {job_status.replace('_', ' ')}. Use recovery or queue controls before a new prompt.",
+                }
+            )
+        if job_status == "cancelled":
+            messages.append(
+                {"kind": "warning", "text": "This job was cancelled. Completed episodes stay completed."}
+            )
+        if prompt_text is None and selected.get("selected_session") is not None:
+            messages.append(
+                {
+                    "kind": "error",
+                    "text": "The generated prompt file for this session could not be read from private state.",
+                }
+            )
+
+        review_base = f"/review?source_id={quote_escape(source_id)}"
+        review_href = review_base + ("&pending_only=yes" if pending_observation_count else "")
+        next_action: dict[str, Any]
+        if state == "prepare_research":
+            next_action = {
+                "kind": "prepare",
+                "label": "Prepare research prompt",
+                "form_action": f"/research/{quote_escape(job_id_value)}/prepare",
+            }
+        elif state == "run_freebuff":
+            next_action = {
+                "kind": "instruction",
+                "label": "Copy the prompt and run Freebuff manually",
+                "poll_url": f"/research/poll?job_id={quote_escape(job_id_value)}",
+            }
+        elif state == "import_results":
+            next_action = {
+                "kind": "ingest",
+                "label": "Import completed results",
+                "form_action": f"/research/{quote_escape(job_id_value)}/ingest",
+            }
+        elif state == "continue_research":
+            next_action = {
+                "kind": "continue",
+                "label": "Generate continuation prompt for unfinished episodes",
+                "form_action": f"/research/{quote_escape(job_id_value)}/continue",
+            }
+        elif state == "review_observations":
+            next_action = {"kind": "link", "label": "Review observations", "href": review_href}
+        else:
+            next_action = {"kind": "link", "label": "Back to Dashboard", "href": "/"}
+
+        return {
+            "state": state,
+            "state_label": state_labels.get(state, state),
+            "state_description": state_descriptions.get(state, ""),
+            "selected_job_id": selected_job_id,
+            "selected": selected,
+            "jobs": job_options,
+            "steps": steps,
+            "next_action": next_action,
+            "prompt_text": prompt_text,
+            "inbox_files": inbox_files,
+            "inbox_relpath": f"inbox/{job_id_value}/",
+            "proposal_counts": proposal_counts,
+            "proposal_status": proposal_status,
+            "pending_observation_count": pending_observation_count,
+            "observation_total": observation_total,
+            "review_href": review_href,
+            "messages": messages,
+            "commands": commands,
+            "notice": notice,
+            "ingest_summary": dict(ingest_summary) if ingest_summary else None,
+            "is_demo": self.config.is_demo_workspace,
+            "empty_state": False,
+            "expired_lease": requires_recover,
+            "continuation_available": bool(selected.get("can_generate_prompt")) and remaining_count > 0,
+            "recover_action": f"/research/recover?job_id={quote_escape(job_id_value)}",
+        }
 
     # ------------------------------------------------------------------
     # Overview
@@ -1382,6 +1925,34 @@ class ConsoleService:
             "attended_execution_outstanding": status != "completed",
         }
 
+    def unfinished_synthetic_smoke_job_ids(self) -> list[str]:
+        """Return unfinished synthetic smoke jobs recorded by the console.
+
+        A smoke job is identified by its explicit `synthetic_smoke_prepared`
+        console audit action. Completed or cancelled jobs do not block a new
+        explicit smoke job.
+        """
+
+        try:
+            actions = self.console_store().list_actions(limit=None, action="synthetic_smoke_prepared")
+        except Exception:
+            return []
+        job_ids: list[str] = []
+        seen: set[str] = set()
+        queue = self.queue_service()
+        for action in actions:
+            details = action.get("details") if isinstance(action.get("details"), Mapping) else {}
+            job_id = str(action.get("target_id") or details.get("job_id") or "")
+            if not job_id or job_id in seen:
+                continue
+            seen.add(job_id)
+            job = queue.queue.get_job(job_id)
+            if job is None:
+                continue
+            if str(job.get("status") or "") not in {"completed", "cancelled"}:
+                job_ids.append(job_id)
+        return job_ids
+
     def prepare_synthetic_smoke_from_form(
         self,
         form: Mapping[str, Any],
@@ -1400,6 +1971,16 @@ class ConsoleService:
             raise ConsoleActionError("OPERATOR_ID_REQUIRED", "Enter your operator identity before preparing the synthetic smoke workflow.")
         if str(form.get("confirm") or "").lower() not in {"yes", "on", "true", "1"}:
             raise ConsoleActionError("CONFIRMATION_REQUIRED", "Preparing a synthetic Freebuff smoke job requires explicit confirmation.")
+        allow_duplicate = str(form.get("allow_unfinished_duplicate") or "").lower() in {"yes", "on", "true", "1"}
+        if not allow_duplicate:
+            unfinished_smoke_jobs = self.unfinished_synthetic_smoke_job_ids()
+            if unfinished_smoke_jobs:
+                raise ConsoleActionError(
+                    "SMOKE_JOB_UNFINISHED",
+                    "An unfinished synthetic smoke job already exists. Continue that job, or confirm explicitly before preparing another one.",
+                    existing_job_id=unfinished_smoke_jobs[0],
+                    existing_job_ids=unfinished_smoke_jobs,
+                )
         source_id = "pri5-workshop"
         episode_id = "pri5-workshop:ep-inferred"
         budget = _parse_optional_int(form.get("budget_minutes"), name="Session budget", minimum=45, maximum=50) or 45
@@ -1815,6 +2396,7 @@ class ConsoleService:
         observation_id: str = "",
         compare_from: int | None = None,
         compare_to: int | None = None,
+        decision: str = "",
         notice: str = "",
         error_detail: Mapping[str, Any] | None = None,
     ) -> dict[str, Any]:
@@ -1884,10 +2466,20 @@ class ConsoleService:
                 },
                 "json_snapshot": _json_pretty(observation),
             }
+        source_catalog = self._source_catalog()
         sources = [
             {"source_id": src["source_id"], "name": src["name"]}
-            for src in self._source_catalog()
+            for src in source_catalog
         ]
+        source_names = {item["source_id"]: item["name"] for item in sources}
+        for item in listing.get("items", []) or []:
+            observation = item.get("observation") if isinstance(item.get("observation"), Mapping) else {}
+            speaker_argument = observation.get("speaker_argument") if isinstance(observation.get("speaker_argument"), Mapping) else {}
+            item["source_name"] = source_names.get(str(item.get("source_id") or ""), item.get("source_id"))
+            item["locators"] = list(speaker_argument.get("source_locators") or [])
+            item["locator_count"] = len(item["locators"])
+            item["competing_interpretations"] = list(observation.get("competing_interpretations") or [])
+            item["interpretive_qualifications"] = list(observation.get("interpretive_qualifications") or [])
         return {
             "listing": listing,
             "episode_title": next(
@@ -1907,6 +2499,7 @@ class ConsoleService:
             "grounding_options": list(GROUNDING_DISPOSITIONS),
             "duplicate_options": list(DUPLICATE_DISPOSITIONS),
             "conflict_options": list(CONFLICT_DISPOSITIONS),
+            "preselected_decision": decision if decision in REVIEW_DECISIONS else "",
             "review_states": ["pending", "changes_requested", "stale_approval", "approved", "rejected", "withheld"],
             "notice": notice,
             "error_detail": dict(error_detail) if error_detail else None,
@@ -2918,6 +3511,148 @@ class ConsoleService:
             },
         )
         return result
+
+    # ------------------------------------------------------------------
+    # Plain-language publication readiness and smoke-test views
+
+    def publish_view(self, *, source_id: str = "", channel: str = "") -> dict[str, Any]:
+        publication = self.publication_view(source_id=source_id, channel=channel, verify=False)
+        selected_source_id = str(publication.get("selected_source_id") or "")
+        rights = self.rights_view(source_id=selected_source_id) if selected_source_id else None
+        rights_dimensions: dict[str, dict[str, Any]] = {}
+        for dimension in RIGHTS_DIMENSIONS:
+            decision = ((rights or {}).get("summary") or {}).get("current", {}).get(dimension) or {}
+            rights_dimensions[dimension] = {
+                "status": str(decision.get("status") or "unknown"),
+                "scope": decision.get("scope"),
+                "evidence_ref": decision.get("evidence_ref"),
+                "decided_at": decision.get("decided_at"),
+            }
+        observations = publication.get("observations") or []
+        pending_review_count = sum(
+            1 for item in observations if str(item.get("review_state")) in PENDING_REVIEW_STATES
+        )
+        output_files = publication.get("output_files") or {}
+        verification = publication.get("verification") or {}
+        checklist = [
+            {
+                "key": "acquisition_rights",
+                "label": "Acquisition rights are granted",
+                "ok": rights_dimensions["acquisition"]["status"] == "granted",
+                "detail": f"Current status: {rights_dimensions['acquisition']['status'].replace('_', ' ')}",
+            },
+            {
+                "key": "processing_rights",
+                "label": "Processing rights are granted",
+                "ok": rights_dimensions["processing"]["status"] == "granted",
+                "detail": f"Current status: {rights_dimensions['processing']['status'].replace('_', ' ')}",
+            },
+            {
+                "key": "quotation_rights",
+                "label": "Quotation rights are decided",
+                "ok": rights_dimensions["quotation"]["status"] in {"granted", "denied", "not_applicable"},
+                "detail": f"Current status: {rights_dimensions['quotation']['status'].replace('_', ' ')}",
+            },
+            {
+                "key": "publication_rights",
+                "label": "Publication rights are granted",
+                "ok": rights_dimensions["publication"]["status"] == "granted",
+                "detail": f"Current status: {rights_dimensions['publication']['status'].replace('_', ' ')}",
+            },
+            {
+                "key": "review_decisions",
+                "label": "Every observation has a completed human review decision",
+                "ok": bool(observations) and pending_review_count == 0 and int(publication.get("blocked_count") or 0) == 0,
+                "detail": (
+                    f"{pending_review_count} pending review(s), "
+                    f"{int(publication.get('blocked_count') or 0)} blocked observation(s)"
+                ),
+            },
+            {
+                "key": "artifact_generated",
+                "label": "Publication artifact exists in the private output directory",
+                "ok": bool(output_files.get("artifact_exists")) and bool(output_files.get("manifest_exists")),
+                "detail": (
+                    "Artifact and manifest present"
+                    if output_files.get("artifact_exists") and output_files.get("manifest_exists")
+                    else "Generate deterministic output on the detailed Publication page first"
+                ),
+            },
+            {
+                "key": "verified",
+                "label": "Output is verified against a fresh deterministic rebuild",
+                "ok": bool(verification.get("verified")),
+                "detail": "Verified" if verification.get("verified") else "Verification has not passed yet",
+            },
+        ]
+        return {
+            **publication,
+            "rights_dimensions": rights_dimensions,
+            "pending_review_count": pending_review_count,
+            "checklist": checklist,
+            "missing_items": [item for item in checklist if not item["ok"]],
+            "rights_href": f"/rights?source_id={quote_escape(selected_source_id)}" if selected_source_id else "/rights",
+            "publication_href": (
+                f"/publication?source_id={quote_escape(selected_source_id)}&channel={quote_escape(str(publication.get('selected_channel') or ''))}"
+                if selected_source_id
+                else "/publication"
+            ),
+            "git_href": (
+                f"/git?source_id={quote_escape(selected_source_id)}&channel={quote_escape(str(publication.get('selected_channel') or ''))}"
+                if selected_source_id
+                else "/git"
+            ),
+        }
+
+    def smoke_view(self, *, job_id: str = "", ingest_summary: Mapping[str, Any] | None = None) -> dict[str, Any]:
+        settings = self.settings_view()
+        unfinished = self.unfinished_synthetic_smoke_job_ids()
+        chosen_id = job_id.strip() or (unfinished[0] if unfinished else "")
+        if not chosen_id:
+            actions = self.console_store().list_actions(limit=1, action="synthetic_smoke_prepared")
+            if actions:
+                details = actions[0].get("details") if isinstance(actions[0].get("details"), Mapping) else {}
+                candidate = str(actions[0].get("target_id") or details.get("job_id") or "")
+                if candidate:
+                    chosen_id = candidate
+        worker = self.worker_view(job_id=chosen_id) if chosen_id else {"selected_job_id": "", "selected": None}
+        review_store = ReviewStore(self.config.state_dir, clock=self.config.clock)
+        latest_decisions = review_store.latest_decisions()
+        smoke_observations: list[dict[str, Any]] = []
+        for row in review_store.latest_revisions():
+            observation = row.get("observation") or {}
+            if str(observation.get("episode_id")) != "pri5-workshop:ep-inferred":
+                continue
+            state_name = self._review_state_brief(latest_decisions.get(str(row.get("observation_id"))), row)
+            smoke_observations.append(
+                {
+                    "observation_id": row.get("observation_id"),
+                    "revision": row.get("revision"),
+                    "review_state": state_name,
+                    "publication_eligible": False,
+                    "preview": str(observation.get("observation") or "")[:180],
+                }
+            )
+        return {
+            "smoke": self.synthetic_smoke_status(),
+            "synthetic_workspace": self.config.is_demo_workspace,
+            "is_demo": self.config.is_demo_workspace,
+            "smoke_episode_id": "pri5-workshop:ep-inferred",
+            "unfinished_job_ids": unfinished,
+            "selected_job_id": worker.get("selected_job_id") or "",
+            "selected": worker.get("selected"),
+            "commands": self._documented_commands(self.config.is_demo_workspace),
+            "settings": settings.get("settings"),
+            "budget_options": list(range(45, 51)),
+            "review_check": {
+                "observation_count": len(smoke_observations),
+                "pending_count": sum(
+                    1 for item in smoke_observations if item["review_state"] in PENDING_REVIEW_STATES
+                ),
+                "observations": smoke_observations,
+            },
+            "ingest_summary": dict(ingest_summary) if ingest_summary else None,
+        }
 
     # ------------------------------------------------------------------
     # Authorized Git publication workflow

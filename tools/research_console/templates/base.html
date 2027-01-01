@@ -15,8 +15,8 @@
     <div class="brand-block">
       <span class="brand-mark" aria-hidden="true">P</span>
       <div>
-        <p class="brand-name">PLAISIO <span class="brand-sub">Research Console</span></p>
-        <p class="brand-tagline">Private · local-only research workspace</p>
+        <p class="brand-name">PLAISIO <span class="brand-sub">Research Studio</span></p>
+        <p class="brand-tagline">{% if demo_marker %}Synthetic demo workspace · local-only{% else %}Private research workspace · local-only{% endif %}</p>
       </div>
     </div>
     {% if session %}
@@ -49,6 +49,19 @@
         {% endfor %}
       </ul>
     </nav>
+    {% set section_items = advanced_nav_items|selectattr('section', 'equalto', active_page)|list if advanced_nav_items else [] %}
+    {% if section_items %}
+      <nav class="secondary-nav" aria-label="Advanced views for this section">
+        <span class="secondary-nav-label">Advanced views</span>
+        <ul>
+          {% for item in section_items %}
+            <li>
+              <a href="{{ item.href }}" {% if current_path == item.href %}aria-current="page"{% endif %}>{{ item.label }}</a>
+            </li>
+          {% endfor %}
+        </ul>
+      </nav>
+    {% endif %}
   {% endif %}
 
   <main id="main-content" class="console-main" tabindex="-1">

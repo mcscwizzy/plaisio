@@ -43,7 +43,7 @@ DEMO_OBSERVATION_DUPLICATE = (
 )
 
 PRIMARY_PAGES = [
-    ("overview", "/", "Overview", "operator"),
+    ("overview", "/", "Dashboard", "operator"),
     ("registry", "/registry", "Podcast Registry", "operator"),
     ("episodes", "/episodes?source_id=pri5-workshop", "Episodes", "operator"),
     ("queue", "/queue", "Job Queue", "operator"),
@@ -199,20 +199,14 @@ def test_console_primary_pages_keyboard_navigation_and_screenshots(
     expect(page.locator('[data-testid="stat-review"]')).to_be_visible()
     expect(page.locator('[data-testid="stat-errors"]')).to_be_visible()
     nav_links = page.locator(".primary-nav a")
-    assert nav_links.count() == 12
+    assert nav_links.count() == 6
     nav_labels = [nav_links.nth(index).inner_text() for index in range(nav_links.count())]
     assert nav_labels == [
-        "Overview",
-        "Podcast Registry",
-        "Episodes",
-        "Job Queue",
-        "Worker Manager",
-        "Editorial Review",
-        "Research Quality",
-        "Rights Management",
-        "Publication",
-        "Git Publication",
-        "Prompt Manager",
+        "Dashboard",
+        "Podcasts",
+        "Research",
+        "Review",
+        "Publish",
         "Settings",
     ]
     # Every primary nav link can receive keyboard focus.

@@ -27,6 +27,21 @@
   {% endif %}
 </section>
 
+<section class="card" aria-labelledby="advanced-tools-heading" data-testid="settings-advanced-tools">
+  <h2 id="advanced-tools-heading">Advanced tools</h2>
+  <p class="hint">Queue controls, worker diagnostics, prompt management, backups, audit history, and synthetic testing live here and stay available without crowding the primary navigation.</p>
+  <ul class="action-list">
+    <li><strong>Advanced queue controls</strong><span>Pause, resume, retry, cancel, expired-lease recovery, and raw job tables.</span><a class="button secondary compact" href="/queue">Open Job Queue</a></li>
+    <li><strong>Worker diagnostics</strong><span>Session logs, honest worker state, recovery steps, and adapter capabilities.</span><a class="button secondary compact" href="/worker">Open Worker Manager</a></li>
+    <li><strong>Prompt management</strong><span>Versioned prompt templates, compare, activate, and roll back.</span><a class="button secondary compact" href="/prompts">Open Prompt Manager</a></li>
+    <li><strong>Source configuration</strong><span>Private draft registry editing and local no-network discovery checks.</span><a class="button secondary compact" href="/registry">Open Podcast Registry</a></li>
+    <li><strong>Backups</strong><span>Create, verify, dry-run, and restore private state backups.</span><a class="button secondary compact" href="#settings-backups">Open backups</a></li>
+    <li><strong>Audit history</strong><span>Append-only console action history.</span><a class="button secondary compact" href="#settings-audit">Open audit history</a></li>
+    <li><strong>Research quality</strong><span>Automated quality signals, duplicate candidates, conflicts, and coverage.</span><a class="button secondary compact" href="/quality">Open Research Quality</a></li>
+    <li><strong>Synthetic testing</strong><span>Guided synthetic smoke test with Copy Prompt, manual Freebuff run, explicit ingestion, and operator-attested outcome.</span><a class="button secondary compact" href="/settings/smoke">Open Synthetic Smoke Test</a></li>
+  </ul>
+</section>
+
 <section class="grid-2">
   <article class="card" aria-labelledby="worker-settings-heading">
     <h2 id="worker-settings-heading">Worker configuration</h2>
@@ -63,8 +78,9 @@
             <input id="setting-attempts" name="max_attempts" type="number" min="1" max="{{ view.limits.max_attempts_max }}" value="{{ view.settings.max_attempts }}" required>
           </div>
           <div class="field">
-            <label for="setting-reviewer">Human identity</label>
-            <input id="setting-reviewer" name="reviewer_id" required placeholder="Your name or human identity">
+            <label for="setting-reviewer">Human name (operator identity)</label>
+            <input id="setting-reviewer" name="reviewer_id" required placeholder="Your human name">
+            <p class="hint">Use your human name, not a login token.</p>
           </div>
         </div>
         <p class="hint">Batch size, session budget, and max attempts are recorded for new jobs; existing jobs keep their recorded values. Work budgets are enforced by the operator-attended session workflow; unsupported provider flags are never simulated.</p>
@@ -161,7 +177,7 @@
   </article>
 </section>
 
-<section class="card" aria-labelledby="backups-heading" data-testid="settings-backups">
+<section class="card" id="settings-backups" aria-labelledby="backups-heading" data-testid="settings-backups">
   <div class="section-heading">
     <div>
       <p class="eyebrow">Backup and recovery</p>
@@ -222,8 +238,8 @@
         <form method="post" action="/settings/backups" class="stack-form" data-loading-form>
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
           <div class="field">
-            <label for="backup-reviewer">Human identity</label>
-            <input id="backup-reviewer" name="reviewer_id" required placeholder="Your name or human identity">
+            <label for="backup-reviewer">Human name (operator identity)</label>
+            <input id="backup-reviewer" name="reviewer_id" required placeholder="Your human name">
           </div>
           <label class="checkbox-label"><input type="checkbox" name="include_transcript_cache" value="yes"> Include normalized transcript cache (larger; excluded by default)</label>
           <div class="action-row"><button type="submit">Create private backup</button></div>
@@ -244,8 +260,8 @@
               </select>
             </div>
             <div class="field">
-              <label for="restore-reviewer">Human identity</label>
-              <input id="restore-reviewer" name="reviewer_id" required placeholder="Your name or human identity">
+              <label for="restore-reviewer">Human name (operator identity)</label>
+              <input id="restore-reviewer" name="reviewer_id" required placeholder="Your human name">
             </div>
             <label class="checkbox-label"><input type="checkbox" name="confirm" value="yes" data-confirm-checkbox> I confirm restoring this backup over current private console state. A pre-restore backup will be created first.</label>
             <div class="action-row"><button type="submit" class="danger" data-confirm-submit disabled>Restore private state</button></div>
@@ -258,7 +274,7 @@
   {% endif %}
 </section>
 
-<section class="card" aria-labelledby="settings-actions-heading">
+<section class="card" id="settings-audit" aria-labelledby="settings-actions-heading">
   <h2 id="settings-actions-heading">Recent console actions ({{ view.actions|length }})</h2>
   <div class="table-wrap">
     <table>

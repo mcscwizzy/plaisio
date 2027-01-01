@@ -138,7 +138,7 @@
 
   <section class="card" aria-labelledby="git-actions-heading" data-testid="git-actions">
     <h2 id="git-actions-heading">Separate authorized actions</h2>
-    <p class="hint">Each action group (branch, commit, push, draft PR) requires a named operator identity, a same-origin CSRF-protected local operator session, and explicit confirmation. Artifact hashes and current publication eligibility are revalidated server-side before branch creation and commit. No real GitHub action runs during tests; local tools run with argument lists and no shell.</p>
+    <p class="hint">Each action group (branch, commit, push, draft PR) requires a human operator name, a same-origin CSRF-protected local operator session, and explicit confirmation. Artifact hashes and current publication eligibility are revalidated server-side before branch creation and commit. No real GitHub action runs during tests; local tools run with argument lists and no shell.</p>
     {% if can('git') %}
       <div class="grid-2">
         <article class="card card-note" aria-labelledby="git-branch-heading">
@@ -151,8 +151,8 @@
             <input type="hidden" name="output_dir" value="{{ view.output_dir }}">
             <input type="hidden" name="branch_name" value="{{ preview.branch_name }}">
             <div class="field">
-              <label for="git-branch-operator">Operator identity</label>
-              <input id="git-branch-operator" name="operator_id" required placeholder="Your operator identity">
+              <label for="git-branch-operator">Human name (operator identity)</label>
+              <input id="git-branch-operator" name="operator_id" required placeholder="Your human name">
             </div>
             <label class="checkbox-label"><input type="checkbox" name="confirm" value="yes" data-confirm-checkbox> I confirm creating branch <code>{{ preview.branch_name }}</code> and its isolated worktree.</label>
             <div class="action-row"><button type="submit" data-confirm-submit disabled>Create publication branch</button></div>
@@ -173,8 +173,8 @@
               <input id="git-commit-message" name="commit_message" value="{{ preview.commit_message_default }}" required maxlength="240">
             </div>
             <div class="field">
-              <label for="git-commit-operator">Operator identity</label>
-              <input id="git-commit-operator" name="operator_id" required placeholder="Your operator identity">
+              <label for="git-commit-operator">Human name (operator identity)</label>
+              <input id="git-commit-operator" name="operator_id" required placeholder="Your human name">
             </div>
             <label class="checkbox-label"><input type="checkbox" name="confirm" value="yes" data-confirm-checkbox> I confirm staging only the approved public artifacts and creating this commit.</label>
             <div class="action-row"><button type="submit" data-confirm-submit disabled>Create publication commit</button></div>
@@ -191,8 +191,8 @@
             <input type="hidden" name="output_dir" value="{{ view.output_dir }}">
             <input type="hidden" name="branch_name" value="{{ preview.branch_name }}">
             <div class="field">
-              <label for="git-push-operator">Operator identity</label>
-              <input id="git-push-operator" name="operator_id" required placeholder="Your operator identity">
+              <label for="git-push-operator">Human name (operator identity)</label>
+              <input id="git-push-operator" name="operator_id" required placeholder="Your human name">
             </div>
             <label class="checkbox-label"><input type="checkbox" name="confirm" value="yes" data-confirm-checkbox> I confirm pushing feature branch <code>{{ preview.branch_name }}</code> to origin after reviewing the commit.</label>
             <div class="action-row"><button type="submit" data-confirm-submit disabled>Push feature branch</button></div>
@@ -218,8 +218,8 @@
               <textarea id="git-pr-body" name="pr_body" rows="7" class="prompt-box">{{ preview.pr.body_default }}</textarea>
             </div>
             <div class="field">
-              <label for="git-pr-operator">Operator identity</label>
-              <input id="git-pr-operator" name="operator_id" required placeholder="Your operator identity">
+              <label for="git-pr-operator">Human name (operator identity)</label>
+              <input id="git-pr-operator" name="operator_id" required placeholder="Your human name">
             </div>
             <label class="checkbox-label"><input type="checkbox" name="confirm" value="yes" data-confirm-checkbox> I confirm opening a <strong>draft</strong> pull request targeting <code>{{ preview.pr.base }}</code> from <code>{{ preview.branch_name }}</code>.</label>
             <div class="action-row"><button type="submit" data-confirm-submit disabled>Open draft PR targeting preview</button></div>

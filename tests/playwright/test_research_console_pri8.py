@@ -140,7 +140,7 @@ def test_console_pri8_git_publication_and_operational_workflows(
     branch_form.locator("[data-confirm-checkbox]").check()
     expect(branch_form.locator("[data-confirm-submit]")).to_be_enabled()
     branch_form.locator("[data-confirm-checkbox]").uncheck()
-    expect(page.locator(".primary-nav a[aria-current='page']")).to_have_text("Git Publication")
+    expect(page.locator(".primary-nav a[aria-current='page']")).to_have_text("Publish")
 
     _capture(page, screenshots_dir / "pri8-desktop-git.png", 1440, 900)
     _capture(
@@ -221,7 +221,7 @@ def test_console_pri8_git_publication_and_operational_workflows(
     page.wait_for_url(f"{base_url}/login*")
     _login(page, base_url, REVIEWER_TOKEN)
     page.goto(git_url, wait_until="load")
-    expect(page.locator(".primary-nav a[aria-current='page']")).to_have_text("Git Publication")
+    expect(page.locator(".primary-nav a[aria-current='page']")).to_have_text("Publish")
     expect(page.locator("body")).to_contain_text("Read-only session")
     assert page.locator('form[action="/git/branch"]').count() == 0
     assert page.locator('form[action="/git/commit"]').count() == 0

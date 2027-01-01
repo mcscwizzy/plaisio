@@ -375,7 +375,7 @@ def test_all_primary_pages_render_with_real_data_and_demo_banner(tmp_path, monke
     with TestClient(app, follow_redirects=True) as client:
         login(client, OPERATOR_TOKEN)
         expected = {
-            "/": "Overview",
+            "/": "Dashboard",
             "/registry": "Podcast Registry",
             "/episodes": "Episodes",
             "/queue": "Job Queue",

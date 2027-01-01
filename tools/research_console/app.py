@@ -56,24 +56,31 @@ TEMPLATES_DIR = TOOLS_DIR / "templates"
 STATIC_DIR = TOOLS_DIR / "static"
 
 NAV_ITEMS = [
-    {"key": "overview", "label": "Overview", "href": "/"},
-    {"key": "registry", "label": "Podcast Registry", "href": "/registry"},
-    {"key": "episodes", "label": "Episodes", "href": "/episodes"},
-    {"key": "queue", "label": "Job Queue", "href": "/queue"},
-    {"key": "worker", "label": "Worker Manager", "href": "/worker"},
-    {"key": "review", "label": "Editorial Review", "href": "/review"},
-    {"key": "quality", "label": "Research Quality", "href": "/quality"},
-    {"key": "rights", "label": "Rights Management", "href": "/rights"},
-    {"key": "publication", "label": "Publication", "href": "/publication"},
-    {"key": "git", "label": "Git Publication", "href": "/git"},
-    {"key": "prompts", "label": "Prompt Manager", "href": "/prompts"},
+    {"key": "dashboard", "label": "Dashboard", "href": "/"},
+    {"key": "podcasts", "label": "Podcasts", "href": "/podcasts"},
+    {"key": "research", "label": "Research", "href": "/research"},
+    {"key": "review", "label": "Review", "href": "/review"},
+    {"key": "publish", "label": "Publish", "href": "/publish"},
     {"key": "settings", "label": "Settings", "href": "/settings"},
+]
+
+ADVANCED_NAV_ITEMS = [
+    {"key": "registry", "label": "Podcast Registry", "href": "/registry", "section": "podcasts"},
+    {"key": "episodes", "label": "Episodes (advanced)", "href": "/episodes", "section": "podcasts"},
+    {"key": "queue", "label": "Job Queue (advanced)", "href": "/queue", "section": "research"},
+    {"key": "worker", "label": "Worker Manager (advanced)", "href": "/worker", "section": "research"},
+    {"key": "quality", "label": "Research Quality", "href": "/quality", "section": "settings"},
+    {"key": "rights", "label": "Rights Management", "href": "/rights", "section": "publish"},
+    {"key": "publication", "label": "Publication output", "href": "/publication", "section": "publish"},
+    {"key": "git", "label": "Git Publication", "href": "/git", "section": "publish"},
+    {"key": "prompts", "label": "Prompt Manager", "href": "/prompts", "section": "settings"},
+    {"key": "smoke", "label": "Synthetic Smoke Test", "href": "/settings/smoke", "section": "settings"},
 ]
 
 NOTICES = {
     "signed_in": "Signed in to the private local console session.",
     "signed_out": "Signed out of the private local console session.",
-    "job_created": "Research batch created. Generate the prompt in Worker Manager when ready.",
+    "job_created": "Research batch created. Prepare the research prompt in Research when ready.",
     "job_pause": "Job pause action completed.",
     "job_resume": "Job resumed to pending.",
     "job_retry": "Retry action completed for eligible episodes.",
@@ -104,6 +111,8 @@ NOTICES = {
     "backup_restore_dry_run": "Restore dry-run validated checksums and made no writes.",
     "synthetic_smoke_prepared": "Isolated synthetic Freebuff smoke job prepared. Copy the prompt and run Freebuff manually.",
     "synthetic_smoke_recorded": "Synthetic smoke-test status recorded as operator-attested metadata.",
+    "research_recovered": "Expired worker leases were recovered. Unfinished episodes are resumable.",
+    "smoke_duplicate_blocked": "An unfinished synthetic smoke job already exists.",
 }
 
 MULTI_FORM_KEYS = {"observation_ids", "episode_ids"}
@@ -294,6 +303,7 @@ def create_app(config: ConsoleConfig) -> FastAPI:
             "permissions": list(active_session.get("permissions") or []) if active_session else [],
             "csrf_token": active_session.get("csrf") if active_session else "",
             "nav_items": NAV_ITEMS,
+            "advanced_nav_items": ADVANCED_NAV_ITEMS,
             "active_page": active_page,
             "demo_marker": config.demo_marker(),
             "is_demo": config.is_demo_workspace,
@@ -507,10 +517,71 @@ def create_app(config: ConsoleConfig) -> FastAPI:
         return render(
             request,
             "overview.html",
-            {"overview": app.state.service.overview()},
+            {
+                "overview": app.state.service.overview(),
+                "workflow": app.state.service.research_workflow_view(),
+            },
             session=session,
-            active_page="overview",
+            active_page="dashboard",
         )
+
+    @app.get("/podcasts", response_class=HTMLResponse)
+    async def podcasts_page(request: Request):
+        session = require_page_session(request)
+        if isinstance(session, RedirectResponse):
+            return session
+        view = app.state.service.podcasts_view(
+            query=str(request.query_params.get("q") or ""),
+            source_id=str(request.query_params.get("source_id") or ""),
+        )
+        return render(request, "podcasts.html", {"view": view}, session=session, active_page="podcasts")
+
+    @app.get("/research", response_class=HTMLResponse)
+    async def research_page(request: Request):
+        session = require_page_session(request)
+        if isinstance(session, RedirectResponse):
+            return session
+        ingest_summary = None
+        if request.query_params.get("notice") == "proposals_ingested":
+            ingest_summary = {
+                key: int(request.query_params.get(key) or 0)
+                for key in ("accepted", "duplicates", "quarantined", "rejected", "errors")
+            }
+            ingest_summary["files_seen"] = sum(
+                ingest_summary[key] for key in ("accepted", "duplicates", "quarantined", "rejected")
+            )
+        view = app.state.service.research_workflow_view(
+            job_id=str(request.query_params.get("job_id") or ""),
+            ingest_summary=ingest_summary,
+        )
+        return render(request, "research.html", {"view": view}, session=session, active_page="research")
+
+    @app.get("/research/poll")
+    async def research_poll(request: Request):
+        session = get_session(request)
+        if session is None:
+            return JSONResponse({"code": "SESSION_REQUIRED", "message": "Sign in to poll proposal files."}, status_code=401)
+        if not session_has_permission(session, "view"):
+            return JSONResponse({"code": "PERMISSION_DENIED", "message": "This session cannot view this job."}, status_code=403)
+        job_id = str(request.query_params.get("job_id") or "").strip()
+        if not job_id:
+            return JSONResponse({"code": "QUEUE_JOB_UNKNOWN", "message": "A job_id is required."}, status_code=400)
+        try:
+            payload = app.state.service.poll_proposals(job_id)
+        except ConsoleActionError as exc:
+            return JSONResponse({"code": exc.code, "message": exc.message}, status_code=exc.status_code)
+        return JSONResponse(payload)
+
+    @app.get("/publish", response_class=HTMLResponse)
+    async def publish_page(request: Request):
+        session = require_page_session(request)
+        if isinstance(session, RedirectResponse):
+            return session
+        view = app.state.service.publish_view(
+            source_id=str(request.query_params.get("source_id") or ""),
+            channel=str(request.query_params.get("channel") or ""),
+        )
+        return render(request, "publish.html", {"view": view}, session=session, active_page="publish")
 
     @app.get("/registry", response_class=HTMLResponse)
     async def registry_page(request: Request):
@@ -524,7 +595,7 @@ def create_app(config: ConsoleConfig) -> FastAPI:
             "registry.html",
             {"registry_view": app.state.service.registry_overview(), "discovery": discovery},
             session=session,
-            active_page="registry",
+            active_page="podcasts",
         )
 
     @app.get("/episodes", response_class=HTMLResponse)
@@ -540,7 +611,7 @@ def create_app(config: ConsoleConfig) -> FastAPI:
             review_filter=str(request.query_params.get("review") or ""),
             inspect_episode_id=str(request.query_params.get("inspect") or ""),
         )
-        return render(request, "episodes.html", {"view": view}, session=session, active_page="episodes")
+        return render(request, "episodes.html", {"view": view}, session=session, active_page="podcasts")
 
     @app.get("/queue", response_class=HTMLResponse)
     async def queue_page(request: Request):
@@ -551,7 +622,7 @@ def create_app(config: ConsoleConfig) -> FastAPI:
             job_id=str(request.query_params.get("job_id") or ""),
             status=str(request.query_params.get("status") or ""),
         )
-        return render(request, "queue.html", {"view": view}, session=session, active_page="queue")
+        return render(request, "queue.html", {"view": view}, session=session, active_page="research")
 
     @app.get("/worker", response_class=HTMLResponse)
     async def worker_page(request: Request):
@@ -572,7 +643,7 @@ def create_app(config: ConsoleConfig) -> FastAPI:
             session_id=str(request.query_params.get("session") or ""),
             ingest_summary=ingest_summary,
         )
-        return render(request, "worker.html", {"view": view}, session=session, active_page="worker")
+        return render(request, "worker.html", {"view": view}, session=session, active_page="research")
 
     @app.get("/review", response_class=HTMLResponse)
     async def review_page(request: Request):
@@ -589,6 +660,7 @@ def create_app(config: ConsoleConfig) -> FastAPI:
             observation_id=str(request.query_params.get("observation_id") or ""),
             compare_from=int(compare_from) if compare_from and str(compare_from).isdigit() else None,
             compare_to=int(compare_to) if compare_to and str(compare_to).isdigit() else None,
+            decision=str(request.query_params.get("decision") or ""),
         )
         return render(request, "review.html", {"view": view}, session=session, active_page="review")
 
@@ -598,7 +670,7 @@ def create_app(config: ConsoleConfig) -> FastAPI:
         if isinstance(session, RedirectResponse):
             return session
         view = app.state.service.quality_view(source_id=str(request.query_params.get("source_id") or ""))
-        return render(request, "quality.html", {"view": view}, session=session, active_page="quality")
+        return render(request, "quality.html", {"view": view}, session=session, active_page="settings")
 
     @app.get("/rights", response_class=HTMLResponse)
     async def rights_page(request: Request):
@@ -609,7 +681,7 @@ def create_app(config: ConsoleConfig) -> FastAPI:
             source_id=str(request.query_params.get("source_id") or ""),
             episode_id=str(request.query_params.get("episode_id") or ""),
         )
-        return render(request, "rights.html", {"view": view}, session=session, active_page="rights")
+        return render(request, "rights.html", {"view": view}, session=session, active_page="publish")
 
     @app.get("/publication", response_class=HTMLResponse)
     async def publication_page(request: Request):
@@ -623,7 +695,7 @@ def create_app(config: ConsoleConfig) -> FastAPI:
             output_dir=output_dir,
             verify=request.query_params.get("verify") in {"1", "true", "yes"} or bool(output_dir),
         )
-        return render(request, "publication.html", {"view": view}, session=session, active_page="publication")
+        return render(request, "publication.html", {"view": view}, session=session, active_page="publish")
 
     @app.get("/git", response_class=HTMLResponse)
     async def git_page(request: Request):
@@ -636,7 +708,7 @@ def create_app(config: ConsoleConfig) -> FastAPI:
             output_dir=str(request.query_params.get("output_dir") or ""),
             verify_requested=request.query_params.get("verify") in {"1", "true", "yes"},
         )
-        return render(request, "git.html", {"view": view}, session=session, active_page="git")
+        return render(request, "git.html", {"view": view}, session=session, active_page="publish")
 
     @app.get("/prompts", response_class=HTMLResponse)
     async def prompts_page(request: Request):
@@ -652,7 +724,7 @@ def create_app(config: ConsoleConfig) -> FastAPI:
             from_version=int(from_version) if from_version and str(from_version).isdigit() else None,
             to_version=int(to_version) if to_version and str(to_version).isdigit() else None,
         )
-        return render(request, "prompts.html", {"view": view}, session=session, active_page="prompts")
+        return render(request, "prompts.html", {"view": view}, session=session, active_page="settings")
 
     @app.get("/settings", response_class=HTMLResponse)
     async def settings_page(request: Request):
@@ -662,8 +734,144 @@ def create_app(config: ConsoleConfig) -> FastAPI:
         view = app.state.service.settings_view(verify_backup_id=str(request.query_params.get("verify_backup") or ""))
         return render(request, "settings.html", {"view": view}, session=session, active_page="settings")
 
+    @app.get("/settings/smoke", response_class=HTMLResponse)
+    async def smoke_page(request: Request):
+        session = require_page_session(request)
+        if isinstance(session, RedirectResponse):
+            return session
+        ingest_summary = None
+        if request.query_params.get("notice") == "proposals_ingested":
+            ingest_summary = {
+                key: int(request.query_params.get(key) or 0)
+                for key in ("accepted", "duplicates", "quarantined", "rejected", "errors")
+            }
+            ingest_summary["files_seen"] = sum(
+                ingest_summary[key] for key in ("accepted", "duplicates", "quarantined", "rejected")
+            )
+        view = app.state.service.smoke_view(
+            job_id=str(request.query_params.get("job_id") or ""),
+            ingest_summary=ingest_summary,
+        )
+        return render(request, "smoke.html", {"view": view}, session=session, active_page="settings")
+
     # ------------------------------------------------------------------
     # State-changing actions (POST)
+
+    @app.post("/research/select")
+    async def research_select(request: Request):
+        session, form = await guard_post(request, "worker")
+        result = app.state.service.enqueue_from_form(
+            source_id=str(form.get("source_id") or "").strip(),
+            episode_ids=form.get("episode_ids") or [],
+            adapter=str(form.get("adapter") or ""),
+            template_id=str(form.get("template_id") or ""),
+            batch_size=form.get("batch_size"),
+            budget_minutes=form.get("budget_minutes"),
+            max_attempts=form.get("max_attempts"),
+            priority=form.get("priority"),
+            actor=actor_for(session),
+            role=str(session.get("role")),
+        )
+        return RedirectResponse(
+            url=f"/research?job_id={quote(str(result.get('job_id')), safe='')}&notice=job_created",
+            status_code=303,
+        )
+
+    @app.post("/research/recover")
+    async def research_recover(request: Request):
+        session, form = await guard_post(request, "worker")
+        result = app.state.service.recover_expired(actor=actor_for(session), role=str(session.get("role")))
+        job_id = str(form.get("job_id") or "").strip()
+        target = f"/research?job_id={quote(job_id, safe='')}&notice=queue_recovered&count={int(result.get('expired_job_count') or 0)}" if job_id else f"/research?notice=queue_recovered&count={int(result.get('expired_job_count') or 0)}"
+        return RedirectResponse(url=target, status_code=303)
+
+    @app.post("/research/{job_id}/prepare")
+    async def research_prepare(request: Request, job_id: str):
+        session, form = await guard_post(request, "worker")
+        app.state.service.generate_prompt(
+            job_id,
+            budget_minutes=form.get("budget_minutes"),
+            new_session=False,
+            confirm=False,
+            actor=actor_for(session),
+            role=str(session.get("role")),
+        )
+        return RedirectResponse(
+            url=f"/research?job_id={quote(job_id, safe='')}&notice=prompt_generated",
+            status_code=303,
+        )
+
+    @app.post("/research/{job_id}/continue")
+    async def research_continue(request: Request, job_id: str):
+        session, form = await guard_post(request, "worker")
+        confirm = str(form.get("confirm") or "").lower() in {"yes", "on", "true", "1"}
+        app.state.service.generate_prompt(
+            job_id,
+            budget_minutes=form.get("budget_minutes"),
+            new_session=True,
+            confirm=confirm,
+            actor=actor_for(session),
+            role=str(session.get("role")),
+        )
+        return RedirectResponse(
+            url=f"/research?job_id={quote(job_id, safe='')}&notice=prompt_generated",
+            status_code=303,
+        )
+
+    @app.post("/research/{job_id}/ingest")
+    async def research_ingest(request: Request, job_id: str):
+        session, _form = await guard_post(request, "worker")
+        result = app.state.service.ingest_job(job_id, actor=actor_for(session), role=str(session.get("role")))
+        return RedirectResponse(
+            url=(
+                f"/research?job_id={quote(job_id, safe='')}&notice=proposals_ingested"
+                f"&accepted={int(result.get('accepted_count') or 0)}"
+                f"&duplicates={int(result.get('duplicate_count') or 0)}"
+                f"&quarantined={int(result.get('quarantined_count') or 0)}"
+                f"&rejected={int(result.get('rejected_count') or 0)}"
+                f"&errors={len(result.get('errors') or [])}"
+            ),
+            status_code=303,
+        )
+
+    @app.post("/settings/smoke/prepare")
+    async def settings_smoke_prepare(request: Request):
+        session, form = await guard_post(request, "worker")
+        result = app.state.service.prepare_synthetic_smoke_from_form(
+            form,
+            actor=actor_for(session),
+            role=str(session.get("role")),
+        )
+        return RedirectResponse(
+            url=f"/settings/smoke?job_id={quote(str(result.get('job_id') or ''), safe='')}&notice=synthetic_smoke_prepared",
+            status_code=303,
+        )
+
+    @app.post("/settings/smoke/outcome")
+    async def settings_smoke_outcome(request: Request):
+        session, form = await guard_post(request, "worker")
+        app.state.service.record_smoke_outcome_from_form(
+            form,
+            actor=actor_for(session),
+            role=str(session.get("role")),
+        )
+        return RedirectResponse(url="/settings/smoke?notice=synthetic_smoke_recorded", status_code=303)
+
+    @app.post("/settings/smoke/{job_id}/ingest")
+    async def settings_smoke_ingest(request: Request, job_id: str):
+        session, _form = await guard_post(request, "worker")
+        result = app.state.service.ingest_job(job_id, actor=actor_for(session), role=str(session.get("role")))
+        return RedirectResponse(
+            url=(
+                f"/settings/smoke?job_id={quote(job_id, safe='')}&notice=proposals_ingested"
+                f"&accepted={int(result.get('accepted_count') or 0)}"
+                f"&duplicates={int(result.get('duplicate_count') or 0)}"
+                f"&quarantined={int(result.get('quarantined_count') or 0)}"
+                f"&rejected={int(result.get('rejected_count') or 0)}"
+                f"&errors={len(result.get('errors') or [])}"
+            ),
+            status_code=303,
+        )
 
     @app.post("/queue/enqueue")
     async def queue_enqueue(request: Request):

@@ -357,8 +357,9 @@
         <form method="post" action="/worker/smoke/prepare" class="stack-form" data-loading-form>
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
           <div class="field">
-            <label for="smoke-prepare-operator">Operator identity</label>
-            <input id="smoke-prepare-operator" name="operator_id" required placeholder="Your operator identity">
+            <label for="smoke-prepare-operator">Human name (operator identity)</label>
+            <input id="smoke-prepare-operator" name="operator_id" required placeholder="Your human name">
+            <p class="hint">Enter your human name, not a login token or credential.</p>
           </div>
           <label class="checkbox-label"><input type="checkbox" name="confirm" value="yes" data-confirm-checkbox> I confirm creating an isolated synthetic Freebuff smoke job in this demo workspace.</label>
           <div class="action-row"><button type="submit" data-confirm-submit disabled>Prepare synthetic smoke job</button></div>
@@ -380,8 +381,8 @@
               </select>
             </div>
             <div class="field">
-              <label for="smoke-operator">Operator identity</label>
-              <input id="smoke-operator" name="operator_id" required placeholder="Your operator identity">
+              <label for="smoke-operator">Human name (operator identity)</label>
+              <input id="smoke-operator" name="operator_id" required placeholder="Your human name">
             </div>
           </div>
           <div class="field">
