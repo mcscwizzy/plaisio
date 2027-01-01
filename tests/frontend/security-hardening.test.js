@@ -184,7 +184,7 @@ test("service worker precache contains the hardened shell modules and no private
   worker.listeners.get("install")({ waitUntil: (promise) => { installPromise = promise; } });
   await installPromise;
 
-  assert.equal(CURRENT_CACHE_VERSION, "v90");
+  assert.equal(CURRENT_CACHE_VERSION, "v91");
   assert.ok(CURRENT_SHELL_CACHE.length > 0);
   assert.ok(CURRENT_STATIC_CACHE.length > 0);
   assert.match(workerSource, /"\/static\/theme-init\.js"/);
@@ -200,18 +200,18 @@ test("service worker precache contains the hardened shell modules and no private
 
 test("research shell assets use refreshed cache keys so stale Safari and PWA caches cannot keep old research UI", () => {
   for (const asset of [
-    "/static/style.css?v=20261231guidup1",
+    "/static/style.css?v=20261231ui1",
     "/static/research-navigation.js?v=20261231guidup1",
     "/static/lexicon-interlinear.js?v=20261227lx7",
     "/static/styles/companion.css?v=20261231guidup1",
     "/static/htmx-search.js?v=20261225reader2",
     "/static/companion-history.js?v=20261224safari1",
-    "/static/narrative-explorer.js?v=20261230pri9",
+    "/static/narrative-explorer.js?v=20261231ui1",
     "/static/unified-research-library.js?v=20261231guidup1",
     "/static/research-trail-reader.js?v=20261230pri9",
     "/static/resource-router.js?v=20261230pri9",
     "/static/companion-discoveries.js?v=20261230pri9",
-    "/static/study-companion.js?v=20261231guidup1",
+    "/static/study-companion.js?v=20261231ui1",
   ]) {
     assert.equal(workerSource.includes(`"${asset}"`), true, `service worker is missing ${asset}`);
   }
@@ -231,15 +231,15 @@ test("research shell assets use refreshed cache keys so stale Safari and PWA cac
     "style.css is missing the refreshed companion stylesheet key",
   );
   const shellVersions = {
-    "/style.css": "20261231guidup1",
+    "/style.css": "20261231ui1",
     "/htmx-search.js": "20261225reader2",
     "/companion-history.js": "20261224safari1",
-    "/narrative-explorer.js": "20261230pri9",
+    "/narrative-explorer.js": "20261231ui1",
     "/unified-research-library.js": "20261231guidup1",
     "/research-trail-reader.js": "20261230pri9",
     "/resource-router.js": "20261230pri9",
     "/companion-discoveries.js": "20261230pri9",
-    "/study-companion.js": "20261231guidup1",
+    "/study-companion.js": "20261231ui1",
   };
   for (const [asset, version] of Object.entries(shellVersions)) {
     const expected = `static_asset('${asset}') }}?v=${version}`;

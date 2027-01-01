@@ -21,8 +21,9 @@ function node() {
     focus() {},
     querySelector() { return null; },
     querySelectorAll() { return []; },
-    setAttribute() {},
-    removeAttribute() {},
+    attrs: {},
+    setAttribute(name, value) { this.attrs[name] = String(value); },
+    removeAttribute(name) { delete this.attrs[name]; },
     append(...children) { this.children.push(...children); },
     prepend(...children) { this.children.unshift(...children); },
     replaceChildren(...children) { this.children = children; },
@@ -1410,6 +1411,8 @@ test("Explore hides the duplicate Dig Deeper subject navigation, relabels the pr
   assert.equal(fixture.digDeeperSubjects.hidden, true);
   assert.equal(fixture.narrativeTitle.textContent, "Narrative Explorer");
   assert.equal(fixture.narrativeDescription.textContent, "Open the passage Narrative Explorer and its research categories.");
+  assert.equal(fixture.narrativeEntry.dataset.companionResourceLabel, "Narrative Explorer");
+  assert.equal(fixture.narrativeEntry.attrs["aria-label"], "Open Narrative Explorer for the selected passage");
   assert.equal(fixture.recommended.children.length, 7);
   const subjectLabels = fixture.recommended.children.map((child) => recursiveText(child));
   assert.equal(new Set(subjectLabels).size, subjectLabels.length);
@@ -1435,6 +1438,8 @@ test("Explore hides the duplicate Dig Deeper subject navigation, relabels the pr
   assert.equal(fixture.digDeeperSubjects.hidden, false);
   assert.equal(fixture.narrativeTitle.textContent, "Biblical Narrative");
   assert.equal(fixture.narrativeDescription.textContent, "Explore passage connections, evidence, and research subjects.");
+  assert.equal(fixture.narrativeEntry.dataset.companionResourceLabel, "Biblical Narrative");
+  assert.equal(fixture.narrativeEntry.attrs["aria-label"], "Open Dig Deeper for the selected passage");
 });
 
 
