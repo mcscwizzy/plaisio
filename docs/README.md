@@ -89,6 +89,67 @@ PLAISIO, BHF, and CKL.
   and the [public beta release report](narrative-explorer/naked-bible-transcript-audit/public-beta/public-beta-release-report.md)
   and [community beta coverage report](narrative-explorer/naked-bible-transcript-audit/community-beta/community-beta-coverage-report.md)
   and [Phase 6C release acceptance](narrative-explorer/naked-bible-transcript-audit/community-beta/community-beta-release-acceptance.md).
+- Podcast research ingestion: [architecture](podcast-ingestion-architecture.md),
+  [data contract](podcast-ingestion-data-contract.md),
+  [registry and validation](podcast-ingestion-registry-and-validation.md),
+  [ten-phase roadmap](podcast-ingestion-roadmap.md),
+  [PRI1 report](podcast-ingestion-pri1-report.md),
+  [PRI2 report](podcast-ingestion-pri2-report.md),
+  [PRI3 report](podcast-ingestion-pri3-report.md),
+  [PRI4 report](podcast-ingestion-pri4-report.md),
+  [PRI5 report](podcast-ingestion-pri5-report.md),
+  [PRI6 report](podcast-ingestion-pri6-report.md),
+  [PRI7 report](podcast-ingestion-pri7-report.md),
+  [PRI8 report](podcast-ingestion-pri8-report.md),
+  [PRI9 report](podcast-ingestion-pri9-report.md),
+  [PRI10A report](podcast-ingestion-pri10a-report.md),
+  [PRI10A metadata-only pilot plans](podcast-ingestion-pri10a-pilot-plans.md),
+  [PRI10B report](podcast-ingestion-pri10b-report.md), and
+  [operational runbook](podcast-ingestion-operations-runbook.md). PRI2 implements the universal
+  source registry, versioned schemas, deterministic validators, and read-only
+  Naked Bible compatibility adapter. PRI3 implements resumable discovery,
+  metadata verification, authorized source acquisition, and deterministic
+  transcript normalization with mocked synthetic fixtures only. PRI4 implements
+  the isolated SQLite job queue, Freebuff-first worker orchestration, versioned
+  prompt templates, and proposal inbox recovery with synthetic fixtures only.
+  PRI5 implements model-independent extraction contracts, Scripture mapping,
+  classification, source grounding, duplicate detection, resumable chunk
+  coverage, and deterministic validation reports with synthetic fixtures only.
+  PRI6 implements human-only editorial review, independent rights decisions, a
+  fail-closed publication eligibility gate, and deterministic publication
+  artifact generation with verification and rollback using synthetic fixtures
+  only. PRI7 implements the private, local-only PLAISIO Research Console under
+  `tools/research_console/` (FastAPI, Jinja2, SQLite, lightweight JS/CSS; default
+  bind `127.0.0.1:8790`) with all eleven primary pages, synthetic demo
+  workspace, local session/CSRF/origin protection, worker prompt/inbox
+  workflow, editorial review, rights, publication, prompt management, and
+  private backups. PRI8 hardens local request/session/path security, adds an
+  explicitly authorized Git publication workflow (verified artifact preview,
+  allowlisted staging, dedicated branch/worktree, confirmed commit/push/draft
+  PR to `preview`, operation history; never merge or protected-branch push),
+  adds honest worker operational states and the synthetic Freebuff smoke
+  workflow, hardens backup dry-run/rollback, and proves deployment exclusion.
+  No real transcripts are acquired, no real research is ingested or published,
+  no real GitHub action was performed, no public artifacts changed, and actual
+  operator-attended Freebuff smoke execution remains outstanding. PRI9
+  implements the read-only, source-independent public podcast runtime adapter,
+  generic research discovery and offline/PWA integration, and synthetic-only
+  scale, packaging, and deployment acceptance; see the
+  [PRI9 report](podcast-ingestion-pri9-report.md). PRI10A completes raw PDF
+  extraction, bounded same-URL refresh with checksum revalidation, extended
+  generic multi-podcast scaling, deployment boundary verification, exact
+  operator-attended Freebuff smoke instructions, and metadata-only pilot plans;
+  see the [PRI10A report](podcast-ingestion-pri10a-report.md). PRI10B redesigns
+  the private Research Console around a guided six-section Research Studio
+  workflow (Dashboard, Podcasts, Research, Review, Publish, Settings) with
+  copyable documented Freebuff prompts, bounded read-only proposal polling,
+  explicit ingestion, resumable continuation, readable review cards,
+  plain-language publication readiness, and a guided synthetic smoke screen;
+  all existing routes, permissions, rights controls, and publication gates are
+  preserved. See the [PRI10B report](podcast-ingestion-pri10b-report.md) and
+  [operational runbook](podcast-ingestion-operations-runbook.md). PRI10
+  onboarding has not started; Forgotten Jesus and BEMA Discipleship remain gated
+  on recorded rights decisions and owner approval.
 - [Phase 6F research discovery and readability report](archive/implementation-reports/navigation/phase6f-research-discovery-refinement.md)
   — passage-aware Explore research, simpler disclosures, mobile/PWA readability,
   and acceptance evidence.

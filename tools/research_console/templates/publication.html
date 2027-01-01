@@ -1,0 +1,259 @@
+{% extends "base.html" %}
+{% block title %}Publication{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <p class="eyebrow">Eligibility checks, deterministic output, verification, and rollback</p>
+  <h1>Publication</h1>
+  <p class="lede">Preview eligibility and blocking reasons for every observation, inspect artifact previews, generate deterministic private output, verify current output against a fresh deterministic rebuild, and roll back to the previous backup. Publication requires explicit confirmation and a named human reviewer.</p>
+</div>
+
+<form method="get" action="/publication" class="filters" aria-label="Select publication source and channel">
+  <div class="field wide">
+    <label for="publication-source">Source</label>
+    <select id="publication-source" name="source_id">
+      {% for source in view.sources %}
+        <option value="{{ source.source_id }}" {% if view.selected_source_id == source.source_id %}selected{% endif %}>{{ source.name }} ({{ source.source_id }})</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="field">
+    <label for="publication-channel">Channel for preview / checks</label>
+    <select id="publication-channel" name="channel">
+      {% for channel in view.channels %}
+        <option value="{{ channel }}" {% if view.selected_channel == channel %}selected{% endif %}>{{ channel }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="field"><button type="submit">Load preview</button></div>
+</form>
+
+{% if not can('publication') %}
+  <div class="notice warning">Read-only session: sign in with the human reviewer token to generate, verify, or roll back publication output.</div>
+{% endif %}
+
+{% if view.selected_source_id %}
+  <section class="card" aria-labelledby="eligibility-heading" data-testid="publication-eligibility">
+    <div class="section-heading">
+      <div>
+        <p class="eyebrow">Eligibility check · channel {{ view.selected_channel }}</p>
+        <h2 id="eligibility-heading">{{ view.eligible_count }} eligible · {{ view.blocked_count }} blocked</h2>
+      </div>
+      <span class="badge neutral">{{ view.observations|length }} observation(s) in source</span>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th scope="col">Observation</th><th scope="col">Review state</th><th scope="col">Grounding</th><th scope="col">Eligibility</th><th scope="col">Reason codes</th><th scope="col">Checks</th></tr></thead>
+        <tbody>
+          {% for item in view.observations %}
+            <tr>
+              <td><a href="/review?observation_id={{ item.observation_id|urlencode }}"><code>{{ item.observation_id }}</code></a><br><span class="hint">rev {{ item.revision }} · {{ item.episode_id }}</span></td>
+              <td><span class="badge {{ item.review_state }}">{{ item.review_state.replace('_', ' ') }}</span></td>
+              <td><span class="badge {{ item.automated_grounding_status }}">{{ item.automated_grounding_status.replace('_', ' ') }}</span></td>
+              <td><span class="badge {{ 'ok' if item.eligible else 'danger' }}">{{ 'eligible' if item.eligible else 'blocked' }}</span></td>
+              <td>{% for code in item.reason_codes %}<span class="badge danger">{{ code }}</span> {% else %}—{% endfor %}</td>
+              <td>
+                <details>
+                  <summary class="nowrap">{{ item.checks|length }} checks</summary>
+                  <ul>
+                    {% for check in item.checks %}
+                      <li><strong>{{ check.name }}</strong>: {{ 'passed' if check.passed else 'blocked' }}{% if check.reason_codes %} · {{ check.reason_codes|join(', ') }}{% endif %}</li>
+                    {% endfor %}
+                  </ul>
+                </details>
+              </td>
+            </tr>
+          {% else %}
+            <tr><td colspan="6" class="muted">No synchronized observations exist for this source yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="preview-heading" data-testid="publication-preview">
+    <div class="section-heading">
+      <div>
+        <p class="eyebrow">Dry-run publication preview</p>
+        <h2 id="preview-heading">Artifact preview</h2>
+      </div>
+      {% if view.preview %}
+        <span class="badge {{ 'danger' if view.preview.blocked else 'ok' }}">{{ 'blocked' if view.preview.blocked else 'not blocked' }}</span>
+      {% endif %}
+    </div>
+    {% if view.preview %}
+      {% if view.preview.blocked %}
+        <div class="notice error">
+          <strong>Preview blocked.</strong> Reason codes: {{ view.preview.reason_codes|join(', ') }}
+          {% if view.preview.errors %}
+            <ul class="error-list">
+              {% for err in view.preview.errors %}<li><code>{{ err.code }}</code>: {{ err.message }}</li>{% endfor %}
+            </ul>
+          {% endif %}
+        </div>
+      {% else %}
+        <div class="summary-grid">
+          <p><strong>Dry run</strong>{{ 'yes' if view.preview.dry_run else 'no' }} · written: {{ 'yes' if view.preview.written else 'no' }}</p>
+          <p><strong>Channel</strong>{{ view.preview.channel }}</p>
+          <p><strong>Artifact version</strong>{{ view.preview.artifact_version or '—' }}</p>
+          <p><strong>Included / blocked</strong>{{ view.preview.included_count }} / {{ view.preview.blocked_count }}</p>
+          <p><strong>Artifact sha256</strong><code>{{ view.preview.artifact_sha256 or '—' }}</code></p>
+          <p><strong>Manifest sha256</strong><code>{{ view.preview.manifest_sha256 or '—' }}</code></p>
+        </div>
+        {% if view.preview.blocked_observations %}
+          <h3>Blocked observations in preview</h3>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th scope="col">Observation</th><th scope="col">Episode</th><th scope="col">Revision</th><th scope="col">Reason codes</th></tr></thead>
+              <tbody>
+                {% for blocked in view.preview.blocked_observations %}
+                  <tr>
+                    <td><a href="/review?observation_id={{ blocked.observation_id|urlencode }}"><code>{{ blocked.observation_id }}</code></a></td>
+                    <td><code>{{ blocked.episode_id }}</code></td>
+                    <td>{{ blocked.revision }}</td>
+                    <td>{% for code in blocked.reason_codes %}<span class="badge danger">{{ code }}</span> {% endfor %}</td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        {% endif %}
+        <details>
+          <summary>Preview response and artifact JSON</summary>
+          <pre class="code-block">{{ view.preview_json }}</pre>
+        </details>
+      {% endif %}
+    {% else %}
+      <p class="muted">No preview is available for this source.</p>
+    {% endif %}
+  </section>
+
+  <section class="card" aria-labelledby="output-heading" data-testid="publication-output">
+    <h2 id="output-heading">Private output and verification</h2>
+    <p class="hint">Default private output directory: <code>{{ view.default_output_dir }}</code>. Output must stay under the isolated private console state directory; tracked, public runtime, CKL, docs, tests, tools, and symlinked paths are rejected server-side.</p>
+    <p><a class="button secondary compact" href="/git?source_id={{ view.selected_source_id|urlencode }}&channel={{ view.selected_channel|urlencode }}">Prepare authorized Git publication →</a></p>
+    <div class="summary-grid">
+      <p><strong>Output directory</strong><code>{{ view.resolved_output_dir or view.output_dir }}</code></p>
+      <p><strong>Directory exists</strong>{{ 'yes' if view.output_files.exists else 'no' }}</p>
+      <p><strong>Artifact file</strong>{{ 'present' if view.output_files.artifact_exists else 'missing' }}{% if view.output_files.artifact_bytes %} · {{ view.output_files.artifact_bytes }} bytes{% endif %}</p>
+      <p><strong>Manifest file</strong>{{ 'present' if view.output_files.manifest_exists else 'missing' }}{% if view.output_files.manifest_bytes %} · {{ view.output_files.manifest_bytes }} bytes{% endif %}</p>
+    </div>
+    {% if view.verification %}
+      {% set verify = view.verification %}
+      <div class="notice {{ 'success' if verify.verified else 'error' }}" data-testid="publication-verification">
+        <p><strong>Verification: {{ 'verified' if verify.verified else 'failed' }}</strong> · channel {{ verify.channel or view.selected_channel }}</p>
+        {% if verify.reason_codes %}<p>Reason codes: {{ verify.reason_codes|join(', ') }}</p>{% endif %}
+        {% if verify.errors %}
+          <ul class="error-list">
+            {% for err in verify.errors %}<li><code>{{ err.code }}</code>: {{ err.message }}</li>{% endfor %}
+          </ul>
+        {% endif %}
+        <p class="hint">Actual artifact sha: <code>{{ verify.artifact_sha256 or '—' }}</code> · expected: <code>{{ verify.expected_artifact_sha256 or '—' }}</code></p>
+        <p class="hint">Actual manifest sha: <code>{{ verify.manifest_sha256 or '—' }}</code> · expected: <code>{{ verify.expected_manifest_sha256 or '—' }}</code></p>
+      </div>
+    {% else %}
+      <p class="muted">No verification has run for this output directory yet. Generate output then verify it, or paste an existing private output directory below.</p>
+    {% endif %}
+    {% if view.output_files.artifact_preview %}
+      <details>
+        <summary>Existing artifact preview</summary>
+        <pre class="code-block">{{ view.output_files.artifact_preview }}</pre>
+      </details>
+    {% endif %}
+    {% if view.output_files.manifest_preview %}
+      <details>
+        <summary>Existing manifest preview</summary>
+        <pre class="code-block">{{ view.output_files.manifest_preview }}</pre>
+      </details>
+    {% endif %}
+
+    {% if can('publication') %}
+      <div class="grid-2">
+        <section class="card card-note" aria-labelledby="generate-heading">
+          <h3 id="generate-heading">Generate deterministic output</h3>
+          <form method="post" action="/publication/{{ view.selected_source_id|urlencode }}/generate" class="stack-form" data-loading-form>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <div class="field">
+              <label for="generate-channel">Channel</label>
+              <select id="generate-channel" name="channel">
+                {% for channel in view.channels %}<option value="{{ channel }}" {% if view.selected_channel == channel %}selected{% endif %}>{{ channel }}</option>{% endfor %}
+              </select>
+            </div>
+            <div class="field">
+              <label for="generate-output">Output directory (non-empty private path)</label>
+              <input id="generate-output" name="output_dir" value="{{ view.output_dir or view.default_output_dir }}" required>
+            </div>
+            <div class="field">
+              <label for="generate-reviewer">Human reviewer identity</label>
+              <input id="generate-reviewer" name="reviewer_id" required placeholder="Your name or human reviewer ID">
+            </div>
+            <label class="checkbox-label"><input type="checkbox" name="confirm" value="yes" data-confirm-checkbox> I confirm generating deterministic publication output for eligible, approved observations only.</label>
+            <div class="action-row"><button type="submit" data-confirm-submit disabled>Generate publication artifact</button></div>
+          </form>
+        </section>
+        <section class="card card-note" aria-labelledby="verify-heading">
+          <h3 id="verify-heading">Verify current output</h3>
+          <form method="post" action="/publication/{{ view.selected_source_id|urlencode }}/verify" class="stack-form" data-loading-form>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <div class="field">
+              <label for="verify-channel">Channel</label>
+              <select id="verify-channel" name="channel">
+                {% for channel in view.channels %}<option value="{{ channel }}" {% if view.selected_channel == channel %}selected{% endif %}>{{ channel }}</option>{% endfor %}
+              </select>
+            </div>
+            <div class="field">
+              <label for="verify-output">Output directory</label>
+              <input id="verify-output" name="output_dir" value="{{ view.output_dir or view.default_output_dir }}" required>
+            </div>
+            <div class="field">
+              <label for="verify-reviewer">Human reviewer identity</label>
+              <input id="verify-reviewer" name="reviewer_id" required placeholder="Your name or human reviewer ID">
+            </div>
+            <div class="action-row"><button type="submit" class="secondary">Verify publication output</button></div>
+          </form>
+          <hr class="divider">
+          <h3>Roll back to previous backup</h3>
+          <p class="hint">Rollback restores the previous artifact and manifest from the latest publication backup for this source. Explicit confirmation is required.</p>
+          <form method="post" action="/publication/{{ view.selected_source_id|urlencode }}/rollback" class="stack-form" data-loading-form>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <div class="field">
+              <label for="rollback-output">Output directory</label>
+              <input id="rollback-output" name="output_dir" value="{{ view.output_dir or view.default_output_dir }}" required>
+            </div>
+            <div class="field">
+              <label for="rollback-reviewer">Human reviewer identity</label>
+              <input id="rollback-reviewer" name="reviewer_id" required placeholder="Your name or human reviewer ID">
+            </div>
+            <label class="checkbox-label"><input type="checkbox" name="confirm" value="yes" data-confirm-checkbox> I confirm rolling back the private publication output to the latest backup.</label>
+            <div class="action-row"><button type="submit" class="danger" data-confirm-submit disabled>Roll back publication output</button></div>
+          </form>
+        </section>
+      </div>
+    {% endif %}
+  </section>
+
+  <section class="card" aria-labelledby="publication-events-heading">
+    <h2 id="publication-events-heading">Publication history ({{ view.publication_events|length }})</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th scope="col">Timestamp</th><th scope="col">Action</th><th scope="col">Channel</th><th scope="col">Version</th><th scope="col">Artifact sha</th><th scope="col">Manifest sha</th></tr></thead>
+        <tbody>
+          {% for event in view.publication_events %}
+            <tr>
+              <td class="nowrap">{{ event.timestamp }}</td>
+              <td><code>{{ event.action }}</code></td>
+              <td>{{ event.channel or '—' }}</td>
+              <td>{{ event.artifact_version or '—' }}</td>
+              <td><code>{{ event.artifact_sha256|short_sha(16) }}</code></td>
+              <td><code>{{ event.manifest_sha256|short_sha(16) }}</code></td>
+            </tr>
+          {% else %}
+            <tr><td colspan="6" class="muted">No publication events recorded for this source.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+{% else %}
+  <div class="card"><p class="muted">No sources are configured in the private draft registry.</p></div>
+{% endif %}
+{% endblock %}

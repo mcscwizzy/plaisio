@@ -8,9 +8,10 @@ from typing import Any
 
 from fastapi import FastAPI, Query
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 
 from ..cold_start_diagnostics import diagnostic_stage
+from ..streaming_json import stream_json_response
 from ..services.narrative_explorer import (
     CanonicalLookupUnavailable,
     InvalidNarrativePassage,
@@ -33,14 +34,14 @@ def register_narrative_explorer_routes(
 
     @app.get(
         "/api/narrative-explorer/v1/passages/{book}/{chapter}",
-        response_class=JSONResponse,
+        response_class=StreamingResponse,
     )
     async def narrative_explorer_passage(
         book: str,
         chapter: int,
         verse_start: int | None = Query(default=None),
         verse_end: int | None = Query(default=None),
-    ) -> JSONResponse:
+    ) -> StreamingResponse:
         try:
             projection: dict[str, Any] = await run_in_threadpool(
                 explorer_service.build,
@@ -66,4 +67,4 @@ def register_narrative_explorer_routes(
                 status_code=500,
             )
         with diagnostic_stage("response_construction"):
-            return JSONResponse(projection)
+            return stream_json_response(projection)

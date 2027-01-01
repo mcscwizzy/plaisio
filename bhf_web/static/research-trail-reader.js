@@ -288,6 +288,8 @@
         || ["public_beta", "community_beta"].includes(detail?.publication_status);
       const communityBeta = detail?.status === "community_beta" || detail?.community_beta === true;
       const metaParts = [];
+      const sourceLabel = String(detail?.source_label || "").trim();
+      if (sourceLabel && sourceLabel !== "Naked Bible Podcast") metaParts.push(sourceLabel);
       if (detail?.connection_type) metaParts.push(detail.connection_type.replaceAll("_", " "));
       if (detail?.step_count) metaParts.push(`${detail.step_count} ordered step${detail.step_count === 1 ? "" : "s"}`);
       if (publicBeta && detail?.available_step_count !== undefined && detail?.available_step_count !== null) {
@@ -296,11 +298,12 @@
       if (detail?.status) metaParts.push(detail.status === "draft" ? "Draft · not publication eligible" : publicBeta ? `${communityBeta ? "Community beta" : "Public beta"} · AI-assisted · not formally reviewed scholarship` : detail.status);
       if (state.preview) metaParts.push("Local editorial preview");
       meta.textContent = metaParts.join(" · ");
+      const sourceDisclosure = String(detail?.source_disclosure || "").trim();
       status.textContent = state.preview
         ? "Local editorial preview: these research trails remain drafts and are not publication eligible."
-        : publicBeta
+        : sourceDisclosure || (publicBeta
           ? detail?.beta_disclosure || `${communityBeta ? "Community beta" : "Public beta"} research trail: AI-assisted observations, not formally reviewed scholarship. A research trail is a research pathway, not a prescribed theological conclusion.`
-          : "";
+          : "");
       status.classList.remove("is-error");
       status.removeAttribute("role");
       renderHeaderActions();
@@ -529,6 +532,10 @@
         if (relationship) appendField(rationale, "Recorded relationship type", relationship);
         const stepReviewLabel = step.review_label || observation.review_label || null;
         if (stepReviewLabel) appendField(rationale, "Review label", stepReviewLabel);
+        const stepSourceLabel = String(step.source_label || observation.source_label || "").trim();
+        if (stepSourceLabel && stepSourceLabel !== "Naked Bible Podcast") appendField(rationale, "Podcast source", stepSourceLabel);
+        const stepDisclosure = String(step.source_disclosure || observation.source_disclosure || observation.beta_disclosure || "").trim();
+        if (stepDisclosure) appendField(rationale, "Source disclosure", stepDisclosure);
         if (step.placeholder || observation.placeholder) {
           appendField(rationale, "Placeholder", "This record is a placeholder because its archived content cannot responsibly be exposed pending editorial review.");
         }

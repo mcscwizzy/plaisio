@@ -1,0 +1,259 @@
+{% extends "base.html" %}
+{% block title %}Prompt Manager{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <p class="eyebrow">Versioned, human-managed research templates</p>
+  <h1>Prompt Manager</h1>
+  <p class="lede">View versioned research prompt templates, compare versions, create new versions, activate an explicit version, and roll back to a prior version. Activating or rolling back requires explicit confirmation. Existing jobs and sessions retain the template version they started with.</p>
+</div>
+
+{% if not can('worker') %}
+  <div class="notice warning">Read-only session: sign in with the operator token to create, activate, or roll back prompt templates.</div>
+{% endif %}
+
+<section class="card" aria-labelledby="templates-heading">
+  <div class="section-heading">
+    <div>
+      <p class="eyebrow">Available templates</p>
+      <h2 id="templates-heading">Templates ({{ view.templates|length }})</h2>
+    </div>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th scope="col">Template</th><th scope="col">Active version</th><th scope="col">Latest version</th><th scope="col">Versions</th><th scope="col">Inspect</th></tr></thead>
+      <tbody>
+        {% for template in view.templates %}
+          <tr>
+            <td><code>{{ template.template_id }}</code>{% if template.template_id == view.default_template_id %} <span class="badge info">default</span>{% endif %}</td>
+            <td>{% if template.active_version %}<span class="badge ok">v{{ template.active_version }}</span>{% else %}<span class="badge warn">none</span>{% endif %}</td>
+            <td>v{{ template.latest_version }}</td>
+            <td>{{ template.version_count }}</td>
+            <td><a class="button secondary compact" href="/prompts?template_id={{ template.template_id|urlencode }}">Open</a></td>
+          </tr>
+        {% else %}
+          <tr><td colspan="5" class="muted">No prompt templates exist in private state.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <form method="get" action="/prompts" class="filters" aria-label="Select a template to inspect">
+    <div class="field wide">
+      <label for="prompt-template-select">Inspect template</label>
+      <select id="prompt-template-select" name="template_id">
+        {% for template in view.templates %}
+          <option value="{{ template.template_id }}" {% if view.selected_template_id == template.template_id %}selected{% endif %}>{{ template.template_id }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field"><button type="submit" class="secondary">Open template</button></div>
+  </form>
+</section>
+
+{% if view.selected %}
+  {% set selected = view.selected %}
+  <section class="card" aria-labelledby="selected-template-heading" data-testid="prompt-selected">
+    <div class="section-heading">
+      <div>
+        <p class="eyebrow">Selected template version</p>
+        <h2 id="selected-template-heading">{{ selected.template_id }} v{{ selected.version }}</h2>
+      </div>
+      <span class="badge {{ 'ok' if selected.active else 'neutral' }}">{{ 'active' if selected.active else 'inactive' }}</span>
+    </div>
+    <div class="summary-grid">
+      <p><strong>Version</strong>v{{ selected.version }}</p>
+      <p><strong>Created</strong>{{ selected.created_at }}</p>
+      <p><strong>Created by</strong>{{ selected.created_by }}</p>
+      <p><strong>Change reason</strong>{{ selected.notes or '—' }}</p>
+      <p><strong>Content sha256</strong><code>{{ selected.sha256 }}</code></p>
+      <p><strong>Parent version</strong>{{ selected.parent_version or '—' }}</p>
+    </div>
+    <label for="prompt-content">Prompt content (v{{ selected.version }})</label>
+    <pre id="prompt-content" class="code-block prompt-box" data-testid="prompt-content">{{ selected.content }}</pre>
+
+    {% if view.history.versions|length > 1 %}
+      <h3>Compare versions</h3>
+      <form method="get" action="/prompts" class="filters" aria-label="Compare template versions">
+        <input type="hidden" name="template_id" value="{{ selected.template_id }}">
+        <div class="field">
+          <label for="compare-from-version">From</label>
+          <select id="compare-from-version" name="from_version">
+            {% for version in view.history.versions %}
+              <option value="{{ version.version }}" {% if view.compare and view.compare.from_version == version.version %}selected{% endif %}>v{{ version.version }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="field">
+          <label for="compare-to-version">To</label>
+          <select id="compare-to-version" name="to_version">
+            {% for version in view.history.versions %}
+              <option value="{{ version.version }}" {% if view.compare and view.compare.to_version == version.version %}selected{% endif %}>v{{ version.version }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="field"><button type="submit" class="secondary">Compare</button></div>
+      </form>
+      {% if view.compare %}
+        <div class="card card-note" data-testid="prompt-compare">
+          {% if view.compare.get('error') %}
+            <div class="notice error">{{ view.compare.get('error') }}</div>
+          {% else %}
+            <p><strong>v{{ view.compare.from_version }} → v{{ view.compare.to_version }}</strong> · changed: {{ 'yes' if view.compare.changed else 'no' }}</p>
+            <p class="hint">From sha: <code>{{ view.compare.left_sha256 or '—' }}</code> · To sha: <code>{{ view.compare.right_sha256 or '—' }}</code></p>
+            <pre class="code-block">{{ view.compare.diff or 'No content differences.' }}</pre>
+          {% endif %}
+        </div>
+      {% endif %}
+    {% endif %}
+  </section>
+
+  <section class="grid-2">
+    <article class="card" aria-labelledby="history-heading" data-testid="prompt-history">
+      <h2 id="history-heading">Version history ({{ view.history.versions|length }})</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">Version</th><th scope="col">Active</th><th scope="col">Status</th><th scope="col">Created by</th><th scope="col">Created at</th><th scope="col">Reason</th><th scope="col">Content sha</th></tr></thead>
+          <tbody>
+            {% for version in view.history.versions %}
+              <tr>
+                <td><a href="/prompts?template_id={{ selected.template_id|urlencode }}&amp;version={{ version.version }}">v{{ version.version }}</a></td>
+                <td>{% if version.active %}<span class="badge ok">active</span>{% else %}<span class="badge neutral">inactive</span>{% endif %}</td>
+                <td>{{ version.status }}</td>
+                <td>{{ version.created_by }}</td>
+                <td class="nowrap">{{ version.created_at }}</td>
+                <td>{{ version.notes or '—' }}</td>
+                <td><code>{{ version.sha256|short_sha }}</code></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% if view.history.events %}
+        <details>
+          <summary>Template events ({{ view.history.events|length }})</summary>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th scope="col">Timestamp</th><th scope="col">Action</th><th scope="col">Version</th><th scope="col">Previous</th><th scope="col">Actor</th><th scope="col">Note</th></tr></thead>
+              <tbody>
+                {% for event in view.history.events|reverse %}
+                  <tr>
+                    <td class="nowrap">{{ event.timestamp }}</td>
+                    <td><code>{{ event.action }}</code></td>
+                    <td>v{{ event.version }}</td>
+                    <td>{{ event.previous_version if event.previous_version is not none else '—' }}</td>
+                    <td>{{ event.actor }}</td>
+                    <td>{{ event.note or '—' }}</td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      {% endif %}
+    </article>
+
+    <article class="card" aria-labelledby="activation-heading">
+      <h2 id="activation-heading">Activation and rollback</h2>
+      {% if not can('worker') %}
+        <p class="hint">Operator session required to change active template versions.</p>
+      {% else %}
+        {% if not selected.active %}
+          <h3>Activate v{{ selected.version }}</h3>
+          <form method="post" action="/prompts/{{ selected.template_id|urlencode }}/activate" class="stack-form" data-loading-form>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="version" value="{{ selected.version }}">
+            <div class="field">
+              <label for="activate-reviewer">Human identity</label>
+              <input id="activate-reviewer" name="reviewer_id" required placeholder="Your name or human identity">
+            </div>
+            <div class="field">
+              <label for="activate-note">Activation note (optional)</label>
+              <input id="activate-note" name="note" placeholder="Why activate this version?">
+            </div>
+            <label class="checkbox-label"><input type="checkbox" name="confirm" value="yes" data-confirm-checkbox> I confirm activating {{ selected.template_id }} version {{ selected.version }} for new sessions only. Existing jobs and sessions keep their original version.</label>
+            <div class="action-row"><button type="submit" data-confirm-submit disabled>Activate v{{ selected.version }}</button></div>
+          </form>
+        {% else %}
+          <p class="hint">Version {{ selected.version }} is already active. New sessions use it; existing jobs and sessions retain their recorded version.</p>
+        {% endif %}
+        {% set prior_versions = view.history.versions|selectattr('version', 'lt', selected.version)|list %}
+        <hr class="divider">
+        <h3>Roll back template</h3>
+        {% if prior_versions %}
+          <form method="post" action="/prompts/{{ selected.template_id|urlencode }}/rollback" class="stack-form" data-loading-form>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <div class="field">
+              <label for="rollback-version">Roll back to version</label>
+              <select id="rollback-version" name="version">
+                {% for version in prior_versions %}
+                  <option value="{{ version.version }}">v{{ version.version }} · {{ version.notes or 'no note' }} · active: {{ 'yes' if version.active else 'no' }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="field">
+              <label for="rollback-reason">Reason</label>
+              <input id="rollback-reason" name="reason" required placeholder="Why is this rollback needed?">
+            </div>
+            <div class="field">
+              <label for="rollback-reviewer">Human identity</label>
+              <input id="rollback-reviewer" name="reviewer_id" required placeholder="Your name or human identity">
+            </div>
+            <label class="checkbox-label"><input type="checkbox" name="confirm" value="yes" data-confirm-checkbox> I confirm rolling back the active template to the selected prior version.</label>
+            <div class="action-row"><button type="submit" class="danger" data-confirm-submit disabled>Roll back template</button></div>
+          </form>
+        {% else %}
+          <p class="muted">No earlier version exists for rollback. Create and activate a newer version first.</p>
+        {% endif %}
+      {% endif %}
+    </article>
+  </section>
+
+  {% if can('worker') %}
+    <section class="card" aria-labelledby="create-version-heading">
+      <h2 id="create-version-heading">Create new version (v{{ view.next_version }})</h2>
+      <p class="hint">New versions start inactive until explicitly activated. The template must keep the untrusted podcast metadata variable and delimiters required by PRI2–PRI5 validation. Existing jobs keep their recorded template version, hash, and prompt file.</p>
+      <form method="post" action="/prompts/{{ selected.template_id|urlencode }}/versions" class="stack-form" data-loading-form>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <div class="form-grid">
+          <div class="field">
+            <label for="new-version-reviewer">Human identity</label>
+            <input id="new-version-reviewer" name="reviewer_id" required placeholder="Your name or human identity">
+          </div>
+          <div class="field">
+            <label for="new-version-reason">Change reason</label>
+            <input id="new-version-reason" name="change_reason" required placeholder="What changed and why?">
+          </div>
+        </div>
+        <div class="field">
+          <label for="new-version-content">Prompt content</label>
+          <textarea id="new-version-content" name="content" rows="14" required>{{ selected.content }}</textarea>
+        </div>
+        <div class="action-row"><button type="submit" class="secondary">Create new inactive version</button></div>
+      </form>
+    </section>
+  {% endif %}
+
+  <section class="card" aria-labelledby="usage-heading">
+    <h2 id="usage-heading">Jobs using this template ({{ view.jobs|length }})</h2>
+    <p class="hint">Historical jobs retain <code>template_id</code>, template version, template hash, and prompt files. Activating or rolling back a template never rewrites existing job records or generated prompts.</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th scope="col">Job</th><th scope="col">Status</th><th scope="col">Recorded version</th><th scope="col">Template sha</th></tr></thead>
+        <tbody>
+          {% for job in view.jobs %}
+            <tr>
+              <td><a href="/worker?job_id={{ job.job_id|urlencode }}">{{ job.job_id }}</a></td>
+              <td><span class="badge {{ job.status }}">{{ job.status.replace('_', ' ') }}</span></td>
+              <td>v{{ job.template_version }}</td>
+              <td><code>{{ job.template_sha256|short_sha }}</code></td>
+            </tr>
+          {% else %}
+            <tr><td colspan="4" class="muted">No jobs reference this template.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+{% elif not view.templates %}
+  <div class="card"><p class="muted">No prompt templates are available. Build the private demo workspace or initialize a private workspace to seed tracked templates.</p></div>
+{% endif %}
+{% endblock %}

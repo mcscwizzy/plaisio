@@ -1,0 +1,203 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PLAISIO universal podcast research observation",
+  "description": "Version 1.0 durable research observation. Structural validity does not prove accuracy or source grounding. source_grounding_status is a separate automated status; review_status reviewed requires a human reviewer.",
+  "type": "object",
+  "required": [
+    "schema_version", "observation_id", "source_id", "episode_id", "speaker",
+    "observation", "speaker_argument", "primary_scripture_references",
+    "related_scripture_references", "scripture_relationships", "research_subjects",
+    "evidence_classifications", "research_domain", "historical_cultural_context",
+    "original_language_observations", "interpretive_qualifications",
+    "competing_interpretations", "verified_evidence", "evidence_boundary_note",
+    "ai_assisted", "source_grounding_status", "duplicate_status", "review_status",
+    "editorial_disposition", "publication_eligibility", "publication_status",
+    "rights", "provenance", "revision"
+  ],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "observation_id": {"type": "string", "minLength": 1},
+    "source_id": {"type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"},
+    "episode_id": {"type": "string", "minLength": 1},
+    "speaker": {
+      "type": "object",
+      "required": ["person_id", "display_name", "role", "attribution_status"],
+      "properties": {
+        "person_id": {"type": ["string", "null"]},
+        "display_name": {"type": "string", "minLength": 1},
+        "role": {"enum": ["host", "guest", "teacher", "narrator", "unknown"]},
+        "attribution_status": {"enum": ["registry_match", "transcript_confirmed", "unconfirmed"]}
+      },
+      "additionalProperties": false
+    },
+    "observation": {"type": "string", "minLength": 1},
+    "speaker_argument": {
+      "type": "object",
+      "required": ["summary", "source_locators"],
+      "properties": {
+        "summary": {"type": "string", "minLength": 1},
+        "source_locators": {
+          "type": "array",
+          "items": {"$ref": "locator.schema.json"}
+        }
+      },
+      "additionalProperties": false
+    },
+    "primary_scripture_references": {"type": "array", "items": {"type": "string"}},
+    "related_scripture_references": {"type": "array", "items": {"type": "string"}},
+    "scripture_relationships": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["reference", "role", "relationship_type", "relationship_basis", "basis_note"],
+        "properties": {
+          "reference": {"type": "string"},
+          "role": {"enum": ["primary", "related"]},
+          "relationship_type": {
+            "enum": [
+              "primary_passage", "supporting_scripture", "explicit_cross_reference",
+              "literary_theological_connection", "comparative_context", "interpretive_association"
+            ]
+          },
+          "relationship_basis": {"enum": ["explicit", "inferred"]},
+          "basis_note": {"type": "string", "minLength": 1},
+          "source_locator_id": {"type": ["string", "null"]},
+          "grounding_status": {"type": ["string", "null"]},
+          "association_status": {"type": ["string", "null"]}
+        },
+        "additionalProperties": false
+      }
+    },
+    "research_subjects": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "enum": [
+          "biblical_narrative", "archaeology_ancient_history", "biblical_geography",
+          "divine_council_cosmic_geography", "themes_biblical_connections",
+          "people_events_relationships", "language_text"
+        ]
+      }
+    },
+    "evidence_classifications": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "enum": [
+          "secondary_source_interpretation", "secondary_source_report_of_evidence",
+          "textual_observation", "historical_context", "literary_observation",
+          "language_observation", "theological_interpretation", "other"
+        ]
+      }
+    },
+    "research_domain": {"type": "string", "minLength": 1},
+    "historical_cultural_context": {"type": "string", "minLength": 1},
+    "original_language_observations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["language", "observation"],
+        "properties": {
+          "language": {"enum": ["hebrew", "aramaic", "greek", "other"]},
+          "term": {"type": ["string", "null"]},
+          "observation": {"type": "string", "minLength": 1},
+          "qualification": {"type": ["string", "null"]},
+          "source_locator_id": {"type": ["string", "null"]}
+        },
+        "additionalProperties": false
+      }
+    },
+    "interpretive_qualifications": {"type": "array", "items": {"type": "string"}},
+    "competing_interpretations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["position"],
+        "properties": {
+          "position": {"type": "string", "minLength": 1},
+          "advocate_or_tradition": {"type": ["string", "null"]},
+          "speaker_assessment": {"type": ["string", "null"]},
+          "basis_locator_id": {"type": ["string", "null"]}
+        },
+        "additionalProperties": false
+      }
+    },
+    "verified_evidence": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["statement", "verification_status", "verification_sources"],
+        "properties": {
+          "statement": {"type": "string", "minLength": 1},
+          "verification_status": {"enum": ["verified", "partially_verified", "unverified", "not_checked"]},
+          "verification_sources": {"type": "array", "items": {"type": "string"}},
+          "basis_locator_id": {"type": ["string", "null"]},
+          "notes": {"type": ["string", "null"]}
+        },
+        "additionalProperties": false
+      }
+    },
+    "evidence_boundary_note": {"type": "string", "minLength": 1},
+    "ai_assisted": {"type": "boolean"},
+    "ai_disclosure": {"type": "string"},
+    "source_grounding_status": {
+      "enum": ["unverified", "confirmed", "clarification_required", "insufficient", "not_found", "not_applicable"]
+    },
+    "duplicate_status": {"enum": ["unique", "duplicate", "overlap_review", "withheld"]},
+    "review_status": {"enum": ["draft", "in_review", "reviewed", "rejected"]},
+    "editorial_disposition": {"enum": ["pending", "clarification_requested", "approved", "changes_requested", "rejected"]},
+    "publication_eligibility": {"enum": ["ineligible", "pending_review", "eligible", "withheld"]},
+    "publication_status": {"enum": ["draft", "withheld", "eligible", "public_beta", "community_beta", "community_review"]},
+    "rights": {
+      "type": "object",
+      "required": ["acquisition", "processing", "quotation", "publication"],
+      "properties": {
+        "acquisition": {"enum": ["unknown", "not_requested", "requested", "granted", "denied", "not_applicable"]},
+        "processing": {"enum": ["unknown", "not_requested", "requested", "granted", "denied", "not_applicable"]},
+        "quotation": {"enum": ["unknown", "not_requested", "requested", "granted", "denied", "not_applicable"]},
+        "publication": {"enum": ["unknown", "not_requested", "requested", "granted", "denied", "not_applicable"]}
+      },
+      "additionalProperties": false
+    },
+    "provenance": {
+      "type": "object",
+      "required": ["source_registry_revision", "source_record_sha256", "transcript_sha256", "normalization_engine_version", "proposal_sha256"],
+      "properties": {
+        "source_registry_revision": {"type": "integer", "minimum": 1},
+        "source_record_sha256": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$"},
+        "transcript_sha256": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$"},
+        "normalization_engine_version": {"type": "string", "minLength": 1},
+        "proposal_sha256": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$"},
+        "verification_engine_version": {"type": ["string", "null"]},
+        "publication_builder_version": {"type": ["string", "null"]}
+      },
+      "additionalProperties": false
+    },
+    "revision": {"type": "integer", "minimum": 1},
+    "reviewed_by": {"type": ["string", "null"]},
+    "reviewed_at": {"type": ["string", "null"], "pattern": "^\\d{4}-\\d{2}-\\d{2}$"},
+    "anchor_status": {"type": ["string", "null"]},
+    "official_source_url": {"type": ["string", "null"], "pattern": "^https://"},
+    "source_locator_text": {"type": ["string", "null"]},
+    "comparative_literature": {"type": "array", "items": {"type": "object"}},
+    "research_trail_relationships": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["candidate_id", "title", "relationship_summary", "relationship_basis"],
+        "properties": {
+          "candidate_id": {"type": "string", "minLength": 1},
+          "title": {"type": "string", "minLength": 1},
+          "relationship_summary": {"type": "string", "minLength": 1},
+          "relationship_basis": {"enum": ["explicit", "inferred"]},
+          "related_observation_id": {"type": ["string", "null"]},
+          "basis_locator_id": {"type": ["string", "null"]},
+          "status": {"enum": ["candidate"]}
+        },
+        "additionalProperties": false
+      }
+    },
+    "legacy_fields": {"type": "object"}
+  },
+  "additionalProperties": false
+}

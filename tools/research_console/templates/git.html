@@ -1,0 +1,297 @@
+{% extends "base.html" %}
+{% block title %}Git Publication{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <p class="eyebrow">Authorized local Git workflow · draft pull request to preview</p>
+  <h1>Git Publication</h1>
+  <p class="lede">Select a verified publication artifact, preview the exact allowlisted public file changes and diff, and run separate explicitly confirmed actions: create a dedicated publication branch/worktree, stage and commit only approved public artifacts, push the feature branch, and open a draft pull request targeting <code>preview</code>. The console never merges, never pushes to protected branches, never deploys, and never stores credentials; it uses existing local Git and GitHub authentication only.</p>
+</div>
+
+{% if not can('git') %}
+  <div class="notice warning">Read-only session: sign in with the operator token to create branches, commits, pushes, or draft pull requests. Reviewer sessions can inspect verified artifacts and previews.</div>
+{% endif %}
+
+{% if view.pr_url %}
+  <div class="notice success" role="status" data-testid="git-pr-url">
+    <strong>Draft pull request URL:</strong> <a href="{{ view.pr_url }}" rel="noopener noreferrer">{{ view.pr_url }}</a>
+    <span class="badge info">draft · base preview</span>
+  </div>
+{% endif %}
+
+<section class="card" aria-labelledby="candidates-heading" data-testid="git-candidates">
+  <div class="section-heading">
+    <div>
+      <p class="eyebrow">Verified private publication outputs</p>
+      <h2 id="candidates-heading">Publication artifact candidates</h2>
+    </div>
+    <a class="button secondary compact" href="/publication">Open Publication</a>
+  </div>
+  <p class="hint">Only private publication artifacts that pass deterministic verification and current publication eligibility can be prepared for Git publication. Allowlisted tracked target root: <code>{{ view.public_artifact_root }}/</code>. Protected branches are never targets: {{ view.protected_branches|join(', ') }}. Pull request base is fixed to <code>{{ view.pr_base }}</code>.</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th scope="col">Source</th><th scope="col">Allowed channels</th><th scope="col">Artifact</th><th scope="col">Manifest</th><th scope="col">Verification</th><th scope="col">Artifact sha256</th><th scope="col">Preview</th></tr></thead>
+      <tbody>
+        {% for item in view.candidates %}
+          <tr>
+            <td><code>{{ item.source_id }}</code><br><span class="hint">{{ item.name }}</span></td>
+            <td>{{ item.allowed_channels|join(', ') or '—' }}</td>
+            <td>{% if item.artifact_present %}<span class="badge ok">present</span>{% else %}<span class="badge neutral">missing</span>{% endif %}</td>
+            <td>{% if item.manifest_present %}<span class="badge ok">present</span>{% else %}<span class="badge neutral">missing</span>{% endif %}</td>
+            <td>
+              {% if item.verified %}<span class="badge ok">verified</span>
+              {% elif item.verification_error %}<span class="badge danger">{{ item.verification_error }}</span>
+              {% else %}<span class="badge neutral">not generated</span>{% endif %}
+            </td>
+            <td><code>{{ item.artifact_sha256|short_sha(16) if item.artifact_sha256 else '—' }}</code></td>
+            <td>
+              {% if item.artifact_present and item.manifest_present %}
+                <a href="/git?source_id={{ item.source_id|urlencode }}&channel={{ item.channel|urlencode }}">Load preview</a>
+              {% else %}
+                <span class="muted">Generate on Publication first</span>
+              {% endif %}
+            </td>
+          </tr>
+        {% else %}
+          <tr><td colspan="7" class="muted">No sources are configured in the private draft registry.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+{% if view.preview_error %}
+  <section class="card" aria-labelledby="git-error-heading" data-testid="git-preview-error">
+    <h2 id="git-error-heading">Preview blocked</h2>
+    <div class="notice error">
+      <p><strong><code>{{ view.preview_error.code }}</code></strong>: {{ view.preview_error.message }}</p>
+      {% set details = view.preview_error.details or {} %}
+      {% if details.reason_codes %}
+        <p>Reason codes: {{ details.reason_codes|join(', ') }}</p>
+      {% endif %}
+      {% if details.errors %}
+        <ul class="error-list">
+          {% for err in details.errors %}
+            <li><code>{{ err.code }}</code>: {{ err.message }}</li>
+          {% endfor %}
+        </ul>
+      {% endif %}
+      {% if details.files %}
+        <p>Disallowed or unexpected files: {{ details.files|join(', ') }}</p>
+      {% endif %}
+    </div>
+    <p class="hint">Generate and verify a deterministic publication artifact on the <a href="/publication?source_id={{ view.selected_source_id|urlencode }}">Publication</a> page, then return here. Eligibility changes (review edits, stale approvals, rights revocation, or tampered artifacts) block Git publication until the artifact is regenerated and reverified.</p>
+  </section>
+{% endif %}
+
+{% if view.preview %}
+  {% set preview = view.preview %}
+  <section class="card" aria-labelledby="verified-heading" data-testid="git-verified-preview">
+    <div class="section-heading">
+      <div>
+        <p class="eyebrow">Exact file changes before confirmation</p>
+        <h2 id="verified-heading">{{ preview.source_id }} · channel {{ preview.channel }}</h2>
+      </div>
+      <span class="badge {{ 'ok' if preview.changed else 'neutral' }}">{{ 'changes ready' if preview.changed else 'no file changes' }}</span>
+    </div>
+    <div class="summary-grid">
+      <p><strong>Private output directory</strong><code>{{ preview.output_dir }}</code></p>
+      <p><strong>Verification</strong><span class="badge ok">verified</span> · artifact v{{ preview.verification.artifact_version or '—' }}</p>
+      <p><strong>Current eligibility</strong>{{ preview.eligibility.included_count }} eligible · {{ preview.eligibility.blocked_count }} blocked · artifact v{{ preview.eligibility.artifact_version or '—' }}</p>
+      <p><strong>Artifact sha256</strong><code>{{ preview.artifact.sha256 }}</code></p>
+      <p><strong>Manifest sha256</strong><code>{{ preview.manifest.sha256 }}</code></p>
+      <p><strong>Target allowlist root</strong><code>{{ preview.allowlist_root }}/</code></p>
+      <p><strong>Dedicated branch</strong><code>{{ preview.branch_name }}</code></p>
+      <p><strong>Pull request</strong>draft targeting <code>{{ preview.pr.base }}</code> · merge allowed: no</p>
+      <p><strong>Local tools</strong><code>{{ preview.tooling.git_binary }}</code> · <code>{{ preview.tooling.gh_binary }}</code> · shell: no · credentials stored: no</p>
+    </div>
+    {% if not preview.changed %}
+      <div class="notice warning">The verified artifact already matches the target tracked path. There are no approved public file changes to commit.</div>
+    {% endif %}
+
+    <h3>Exact file changes ({{ preview.files|length }})</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th scope="col">Kind</th><th scope="col">Tracked path</th><th scope="col">Status</th><th scope="col">Old sha256</th><th scope="col">New sha256</th><th scope="col">Bytes</th></tr></thead>
+        <tbody>
+          {% for file in preview.files %}
+            <tr>
+              <td>{{ file.kind }}</td>
+              <td><code>{{ file.path }}</code></td>
+              <td><span class="badge {{ 'ok' if file.status == 'unchanged' else 'warn' }}">{{ file.status }}</span></td>
+              <td><code>{{ file.old_sha256|short_sha(16) if file.old_sha256 else '—' }}</code></td>
+              <td><code>{{ file.new_sha256|short_sha(16) }}</code></td>
+              <td>{{ file.bytes }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <h3>Diff</h3>
+    {% if preview.diff %}
+      <pre class="code-block" data-testid="git-diff">{{ preview.diff }}</pre>
+    {% else %}
+      <p class="muted">No file differences.</p>
+    {% endif %}
+    <p class="hint">The console stages only these explicitly approved public artifact paths under <code>{{ preview.allowlist_root }}/</code>. Private audit manifests, transcripts, backups, credentials, demo records, queue databases, and pending research are refused by the allowlist and status checks.</p>
+  </section>
+
+  <section class="card" aria-labelledby="git-actions-heading" data-testid="git-actions">
+    <h2 id="git-actions-heading">Separate authorized actions</h2>
+    <p class="hint">Each action group (branch, commit, push, draft PR) requires a human operator name, a same-origin CSRF-protected local operator session, and explicit confirmation. Artifact hashes and current publication eligibility are revalidated server-side before branch creation and commit. No real GitHub action runs during tests; local tools run with argument lists and no shell.</p>
+    {% if can('git') %}
+      <div class="grid-2">
+        <article class="card card-note" aria-labelledby="git-branch-heading">
+          <h3 id="git-branch-heading">1. Create dedicated publication branch/worktree</h3>
+          <p class="hint">Creates <code>{{ preview.branch_name }}</code> and an isolated worktree under the private state root. Protected branches are always rejected.</p>
+          <form method="post" action="/git/branch" class="stack-form" data-loading-form>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="source_id" value="{{ preview.source_id }}">
+            <input type="hidden" name="channel" value="{{ preview.channel }}">
+            <input type="hidden" name="output_dir" value="{{ view.output_dir }}">
+            <input type="hidden" name="branch_name" value="{{ preview.branch_name }}">
+            <div class="field">
+              <label for="git-branch-operator">Human name (operator identity)</label>
+              <input id="git-branch-operator" name="operator_id" required placeholder="Your human name">
+            </div>
+            <label class="checkbox-label"><input type="checkbox" name="confirm" value="yes" data-confirm-checkbox> I confirm creating branch <code>{{ preview.branch_name }}</code> and its isolated worktree.</label>
+            <div class="action-row"><button type="submit" data-confirm-submit disabled>Create publication branch</button></div>
+          </form>
+        </article>
+
+        <article class="card card-note" aria-labelledby="git-commit-heading">
+          <h3 id="git-commit-heading">2. Stage approved artifacts and commit</h3>
+          <p class="hint">Copies only the files shown above into the worktree, runs <code>git add --</code> with explicit paths, rejects disallowed worktree files, runs <code>git diff --cached --check</code>, then commits with one message argument (no shell).</p>
+          <form method="post" action="/git/commit" class="stack-form" data-loading-form>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="source_id" value="{{ preview.source_id }}">
+            <input type="hidden" name="channel" value="{{ preview.channel }}">
+            <input type="hidden" name="output_dir" value="{{ view.output_dir }}">
+            <input type="hidden" name="branch_name" value="{{ preview.branch_name }}">
+            <div class="field">
+              <label for="git-commit-message">Commit message</label>
+              <input id="git-commit-message" name="commit_message" value="{{ preview.commit_message_default }}" required maxlength="240">
+            </div>
+            <div class="field">
+              <label for="git-commit-operator">Human name (operator identity)</label>
+              <input id="git-commit-operator" name="operator_id" required placeholder="Your human name">
+            </div>
+            <label class="checkbox-label"><input type="checkbox" name="confirm" value="yes" data-confirm-checkbox> I confirm staging only the approved public artifacts and creating this commit.</label>
+            <div class="action-row"><button type="submit" data-confirm-submit disabled>Create publication commit</button></div>
+          </form>
+        </article>
+
+        <article class="card card-note" aria-labelledby="git-push-heading">
+          <h3 id="git-push-heading">3. Push feature branch</h3>
+          <p class="hint">Pushes <code>{{ preview.branch_name }}</code> to <code>origin</code> using existing local Git authentication. The console refuses protected branches, dirty worktrees, and disallowed files.</p>
+          <form method="post" action="/git/push" class="stack-form" data-loading-form>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="source_id" value="{{ preview.source_id }}">
+            <input type="hidden" name="channel" value="{{ preview.channel }}">
+            <input type="hidden" name="output_dir" value="{{ view.output_dir }}">
+            <input type="hidden" name="branch_name" value="{{ preview.branch_name }}">
+            <div class="field">
+              <label for="git-push-operator">Human name (operator identity)</label>
+              <input id="git-push-operator" name="operator_id" required placeholder="Your human name">
+            </div>
+            <label class="checkbox-label"><input type="checkbox" name="confirm" value="yes" data-confirm-checkbox> I confirm pushing feature branch <code>{{ preview.branch_name }}</code> to origin after reviewing the commit.</label>
+            <div class="action-row"><button type="submit" data-confirm-submit disabled>Push feature branch</button></div>
+          </form>
+        </article>
+
+        <article class="card card-note" aria-labelledby="git-pr-heading">
+          <h3 id="git-pr-heading">4. Open draft pull request targeting preview</h3>
+          <p class="hint">Requires a previously pushed feature branch from this operation history. Runs <code>gh pr create --base preview --head &lt;branch&gt; --draft</code> with the title and body below. Never merges, never promotes, never deploys.</p>
+          <form method="post" action="/git/pr" class="stack-form" data-loading-form>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="source_id" value="{{ preview.source_id }}">
+            <input type="hidden" name="channel" value="{{ preview.channel }}">
+            <input type="hidden" name="output_dir" value="{{ view.output_dir }}">
+            <input type="hidden" name="branch_name" value="{{ preview.branch_name }}">
+            <input type="hidden" name="base" value="{{ preview.pr.base }}">
+            <div class="field">
+              <label for="git-pr-title">Draft pull request title</label>
+              <input id="git-pr-title" name="pr_title" value="{{ preview.pr.title_default }}" required maxlength="200">
+            </div>
+            <div class="field">
+              <label for="git-pr-body">Draft pull request body</label>
+              <textarea id="git-pr-body" name="pr_body" rows="7" class="prompt-box">{{ preview.pr.body_default }}</textarea>
+            </div>
+            <div class="field">
+              <label for="git-pr-operator">Human name (operator identity)</label>
+              <input id="git-pr-operator" name="operator_id" required placeholder="Your human name">
+            </div>
+            <label class="checkbox-label"><input type="checkbox" name="confirm" value="yes" data-confirm-checkbox> I confirm opening a <strong>draft</strong> pull request targeting <code>{{ preview.pr.base }}</code> from <code>{{ preview.branch_name }}</code>.</label>
+            <div class="action-row"><button type="submit" data-confirm-submit disabled>Open draft PR targeting preview</button></div>
+          </form>
+        </article>
+      </div>
+    {% else %}
+      <div class="notice warning">No operator action controls are shown for this session. Sign in with the operator token to authorize branch, commit, push, or draft PR actions.</div>
+    {% endif %}
+  </section>
+{% elif not view.preview_error %}
+  <div class="card"><p class="muted">Select a source with a verified publication artifact to preview exact changes.</p></div>
+{% endif %}
+
+<section class="grid-2">
+  <article class="card" aria-labelledby="git-worktrees-heading">
+    <h2 id="git-worktrees-heading">Private publication worktrees ({{ view.worktrees|length }})</h2>
+    <p class="hint">Isolated worktrees live under the private console state root, are never committed or deployed, and are not included in backups. They contain tracked repository files and the staged public artifact only.</p>
+    {% if view.worktrees %}
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">Worktree directory</th><th scope="col">Exists</th></tr></thead>
+          <tbody>
+            {% for item in view.worktrees %}
+              <tr><td><code>{{ item.name }}</code></td><td>{{ 'yes' if item.exists else 'no' }}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="muted">No publication worktrees have been created yet.</p>
+    {% endif %}
+  </article>
+  <article class="card" aria-labelledby="git-safety-heading">
+    <h2 id="git-safety-heading">Publication safety rules</h2>
+    <ul>
+      <li>Only verified, currently eligible publication artifacts may be selected.</li>
+      <li>Only <code>{{ view.public_artifact_root }}/</code> <code>.public.json</code> and <code>.manifest.json</code> paths may be staged.</li>
+      <li>Private audit manifests, transcripts, credentials, demo records, backups, queue databases, and pending research are refused.</li>
+      <li>Protected branches ({{ view.protected_branches|join(', ') }}) are never committed to or pushed.</li>
+      <li>Draft pull requests always target <code>{{ view.pr_base }}</code>; merge and production deployment do not exist.</li>
+      <li>Git and GitHub CLI commands use argument lists with no shell and never log or store credentials.</li>
+    </ul>
+  </article>
+</section>
+
+<section class="card" aria-labelledby="git-operations-heading" data-testid="git-operations">
+  <h2 id="git-operations-heading">Git publication operation history ({{ view.operations|length }})</h2>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th scope="col">Timestamp</th><th scope="col">Actor</th><th scope="col">Action</th><th scope="col">Source</th><th scope="col">Outcome</th><th scope="col">Branch / commit / URL</th><th scope="col">Summary</th></tr></thead>
+      <tbody>
+        {% for item in view.operations %}
+          <tr>
+            <td class="nowrap">{{ item.timestamp }}</td>
+            <td>{{ item.actor }}</td>
+            <td><code>{{ item.action }}</code></td>
+            <td><code>{{ item.source_id or '—' }}</code></td>
+            <td><span class="badge {{ 'ok' if item.outcome == 'ok' else 'danger' }}">{{ item.outcome }}</span></td>
+            <td>
+              {% if item.branch %}<code>{{ item.branch }}</code>{% endif %}
+              {% if item.commit_sha %}<br><code>{{ item.commit_sha|short_sha(16) }}</code>{% endif %}
+              {% if item.pr_url %}<br><a href="{{ item.pr_url }}" rel="noopener noreferrer">{{ item.pr_url }}</a>{% endif %}
+              {% if not item.branch and not item.commit_sha and not item.pr_url %}—{% endif %}
+            </td>
+            <td>{{ item.summary }}</td>
+          </tr>
+        {% else %}
+          <tr><td colspan="7" class="muted">No Git publication operations have been recorded yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

@@ -10,6 +10,7 @@ from bhf_agent.presentation.references import standard_reference_spans
 from framework.canonical_library.scripture import scripture_reference_overlaps
 
 from . import naked_bible as naked_bible_service
+from . import podcast_public
 from .naked_bible import public_observations
 from .naked_bible_editorial_preview import (
     build_observation_record,
@@ -147,8 +148,9 @@ class ResearchTrailService:
         anchors = trail.get("anchors") if isinstance(trail.get("anchors"), Mapping) else {}
         return {
             "schema_version": SCHEMA_VERSION,
-            "source_id": SOURCE_ID,
-            "source_label": SOURCE_LABEL,
+            "source_id": summary.get("source_id") or SOURCE_ID,
+            "source_label": summary.get("source_label") or SOURCE_LABEL,
+            **({"source_disclosure": trail.get("_source_disclosure") or ""} if trail.get("_source_id") else {}),
             "trail_id": normalized,
             "title": summary["title"],
             "description": summary["description"],
@@ -198,9 +200,14 @@ class ResearchTrailService:
         if match is None:
             return None
         index, step = match
-        summary_step = self._summaries(snapshot, preview=preview)[1].get(normalized, {}).get("steps", [])[index]
+        summary_entered = self._summaries(snapshot, preview=preview)[1].get(normalized, {})
+        summary_step = summary_entered.get("steps", [])[index]
+        trail_source_id = str(trail.get("_source_id") or SOURCE_ID)
+        trail_source_label = str(trail.get("_source_label") or SOURCE_LABEL)
+        is_generic_trail = bool(trail.get("_source_id"))
         resolved, unavailable_reason = self._resolve_observation(
             snapshot, str(step.get("observation_id") or ""), preview=preview,
+            source_id=trail_source_id,
         )
         trail_status = str(trail.get("status") or "draft")
         recorded_step_count = trail.get("recorded_step_count")
@@ -210,8 +217,9 @@ class ResearchTrailService:
             total_steps = len(steps)
         return {
             "schema_version": SCHEMA_VERSION,
-            "source_id": SOURCE_ID,
-            "source_label": SOURCE_LABEL,
+            "source_id": trail_source_id,
+            "source_label": trail_source_label,
+            **({"source_disclosure": trail.get("_source_disclosure") or ""} if is_generic_trail else {}),
             "trail_id": normalized,
             "trail_title": trail.get("title") or normalized,
             "trail_status": trail_status,
@@ -227,9 +235,10 @@ class ResearchTrailService:
             "step": {
                 "order": requested_order,
                 "observation_id": str(step.get("observation_id") or ""),
-                "source_id": SOURCE_ID,
+                "source_id": trail_source_id,
+                **({"source_label": trail_source_label} if is_generic_trail else {}),
                 "record_identity": (
-                    f"{SOURCE_ID}|{step.get('observation_id')}"
+                    f"{trail_source_id}|{step.get('observation_id')}"
                     if step.get("observation_id") else ""
                 ),
                 "episode_number": step.get("episode_number"),
@@ -255,16 +264,33 @@ class ResearchTrailService:
             return snapshot
         if preview:
             return load_preview_snapshot()
-        trails = naked_bible_service.public_trails()
-        signature = ("public", naked_bible_service.public_beta_signature(), tuple(sorted(self._public_ids())))
+        generic_snapshot = self._generic_snapshot()
+        trails = list(naked_bible_service.public_trails())
+        trails.extend(self._generic_trails(generic_snapshot))
+        signature = (
+            "public",
+            naked_bible_service.public_beta_signature(),
+            generic_snapshot.signature if generic_snapshot is not None else (),
+            tuple(sorted(self._public_ids())),
+        )
         with self._public_snapshot_lock:
             if self._public_snapshot_cache and self._public_snapshot_cache[0] == signature:
                 return self._public_snapshot_cache[1]
         public_records = self._public_observation_records()
         catalogue = naked_bible_service.load_archive()
+        episodes = {item.get("id"): item for item in catalogue.get("episodes", []) if item.get("id")}
+        if generic_snapshot is not None:
+            for source in generic_snapshot.generic_sources:
+                for observation in source.observations:
+                    episode_id = str(observation.get("episode_id") or "")
+                    if episode_id:
+                        episodes.setdefault(episode_id, {
+                            "id": episode_id,
+                            "title": observation.get("episode_title") or episode_id,
+                        })
         snapshot = {
             "archive": {"observations": list(public_records.values())},
-            "episodes": {item.get("id"): item for item in catalogue.get("episodes", []) if item.get("id")},
+            "episodes": episodes,
             "trails": trails,
             "verification_tasks": {},
             "signature": signature,
@@ -277,13 +303,31 @@ class ResearchTrailService:
         if preview and not self.editorial_preview_enabled:
             raise ResearchTrailError("local editorial preview is unavailable")
 
+    @staticmethod
+    def _generic_snapshot() -> Any:
+        try:
+            return podcast_public.snapshot()
+        except Exception:  # noqa: BLE001 - generic sources stay isolated from Naked Bible trails
+            return None
+
     def _public_observation_records(self) -> dict[str, dict[str, Any]]:
         records = self._public_observation_provider() or []
-        return {str(record.get("id")): dict(record) for record in records if record.get("id")}
+        combined = {str(record.get("id")): dict(record) for record in records if record.get("id")}
+        generic_snapshot = self._generic_snapshot() if self._public_observation_provider is naked_bible_service.public_observations else None
+        if generic_snapshot is not None:
+            for source in generic_snapshot.generic_sources:
+                for observation in source.observations:
+                    observation_id = str(observation.get("observation_id") or "")
+                    if observation_id and observation_id not in combined:
+                        combined[observation_id] = _generic_trail_observation(observation, source)
+        return combined
 
     def _public_ids(self) -> set[str]:
         if self._public_observation_provider is naked_bible_service.public_observations:
-            signature: Any = naked_bible_service.public_beta_signature()
+            signature: Any = (
+                naked_bible_service.public_beta_signature(),
+                podcast_public.public_source_signature(),
+            )
             with self._public_ids_lock:
                 cached = self._public_ids_cache
             if cached is not None and cached[0] == signature:
@@ -293,6 +337,21 @@ class ResearchTrailService:
                 self._public_ids_cache = (signature, set(ids))
             return ids
         return set(self._public_observation_records())
+
+    def _generic_trails(self, generic_snapshot: Any) -> list[dict[str, Any]]:
+        if generic_snapshot is None:
+            return []
+        result: list[dict[str, Any]] = []
+        for source in generic_snapshot.generic_sources:
+            for trail in source.trails:
+                copy = dict(trail)
+                copy["_source_id"] = source.source_id
+                copy["_source_label"] = source.label
+                copy["_source_disclosure"] = source.disclosure
+                copy["_public_verified"] = True
+                copy.setdefault("beta_disclosure", source.disclosure)
+                result.append(copy)
+        return result
 
     def _public_trails(self, snapshot: Mapping[str, Any]) -> list[dict[str, Any]]:
         public_ids = self._public_ids()
@@ -307,10 +366,25 @@ class ResearchTrailService:
 
     def _resolve_observation(
         self, snapshot: Mapping[str, Any], observation_id: str, *, preview: bool,
+        source_id: str = SOURCE_ID,
     ) -> tuple[dict[str, Any] | None, str]:
         if not observation_id:
             return None, _UNRESOLVED_REASON
         if not preview:
+            if source_id and source_id != SOURCE_ID:
+                try:
+                    source = podcast_public.snapshot().source(source_id)
+                except Exception:  # noqa: BLE001 - keep source-local resolution isolated
+                    source = None
+                if source is None:
+                    return None, _NOT_AVAILABLE_REASON
+                observation = next(
+                    (item for item in source.observations if str(item.get("observation_id") or "") == observation_id),
+                    None,
+                )
+                if observation is None:
+                    return None, _NOT_AVAILABLE_REASON
+                return _generic_trail_observation(observation, source), ""
             public = self._public_observation_records().get(observation_id)
             if public is None:
                 return None, _NOT_AVAILABLE_REASON
@@ -351,20 +425,34 @@ class ResearchTrailService:
             if observation.get("id")
         }
         public_ids = self._public_ids() if not preview else set()
+        generic_observation_maps: dict[str, dict[str, dict[str, Any]]] = {}
+        generic_snapshot = self._generic_snapshot()
+        if generic_snapshot is not None:
+            for source in generic_snapshot.generic_sources:
+                generic_observation_maps[source.source_id] = {
+                    str(item.get("observation_id") or ""): _generic_trail_observation(item, source)
+                    for item in source.observations
+                    if item.get("observation_id")
+                }
         summaries: list[dict[str, Any]] = []
         for trail in trails:
             trail_id = str(trail.get("trail_id") or "").strip()
             if not trail_id:
                 continue
+            trail_source_id = str(trail.get("_source_id") or SOURCE_ID)
+            trail_source_label = str(trail.get("_source_label") or SOURCE_LABEL)
+            is_generic_trail = bool(trail.get("_source_id"))
+            trail_disclosure = str(trail.get("beta_disclosure") or trail.get("_source_disclosure") or "")
+            source_observations = generic_observation_maps.get(trail_source_id, {}) if is_generic_trail else {}
             steps = []
             available_count = 0
             for index, step in enumerate(_ordered_steps(trail)):
                 observation_id = str(step.get("observation_id") or "")
-                observation = archive_observations.get(observation_id)
+                observation = source_observations.get(observation_id) if is_generic_trail else archive_observations.get(observation_id)
                 if preview:
                     is_available = observation is not None and observation.get("review_status") == "draft"
                 else:
-                    is_available = observation_id in public_ids
+                    is_available = (observation_id in source_observations) if is_generic_trail else (observation_id in public_ids)
                 if is_available:
                     available_count += 1
                 step_observation = observation or {}
@@ -376,8 +464,9 @@ class ResearchTrailService:
                 steps.append({
                     "order": _step_order(step, index),
                     "observation_id": observation_id,
-                    "source_id": SOURCE_ID,
-                    "record_identity": f"{SOURCE_ID}|{observation_id}" if observation_id else "",
+                    "source_id": trail_source_id,
+                    **({"source_label": trail_source_label} if is_generic_trail else {}),
+                    "record_identity": f"{trail_source_id}|{observation_id}" if observation_id else "",
                     "episode_number": step.get("episode_number"),
                     "source": step.get("source"),
                     "linking_rationale": step.get("linking_rationale") or "",
@@ -404,8 +493,8 @@ class ResearchTrailService:
                 total_steps = len(steps)
             summary = {
                 "schema_version": SCHEMA_VERSION,
-                "source_id": SOURCE_ID,
-                "source_label": SOURCE_LABEL,
+                "source_id": trail_source_id,
+                "source_label": trail_source_label,
                 "trail_id": trail_id,
                 "title": str(trail.get("title") or trail_id),
                 "description": str(trail.get("description") or ""),
@@ -428,8 +517,10 @@ class ResearchTrailService:
                 summary["community_beta"] = True
             if trail.get("review_label"):
                 summary["review_label"] = str(trail.get("review_label"))
-            if trail.get("beta_disclosure"):
-                summary["beta_disclosure"] = str(trail.get("beta_disclosure"))
+            if trail_disclosure:
+                summary["beta_disclosure"] = trail_disclosure
+            if trail.get("_source_disclosure"):
+                summary["source_disclosure"] = str(trail.get("_source_disclosure"))
             summaries.append(summary)
         summaries.sort(key=lambda item: item["trail_id"])
         by_id = {item["trail_id"]: item for item in summaries}
@@ -466,6 +557,9 @@ def _public_source_record(record: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _trail_is_public(trail: Mapping[str, Any], public_observation_ids: set[str]) -> bool:
+    if trail.get("_public_verified") is True:
+        steps = _ordered_steps(trail)
+        return bool(steps) and all(str(step.get("observation_id") or "") in public_observation_ids for step in steps)
     status = str(trail.get("status") or "").strip().casefold()
     if status not in {"published", "public_beta", "community_beta"}:
         return False
@@ -498,6 +592,75 @@ def _step_order(step: Mapping[str, Any], index: int) -> int:
     return _coerce_order(step.get("order"), index + 1)
 
 
+def _generic_trail_observation(observation: Mapping[str, Any], source: Any) -> dict[str, Any]:
+    speaker = observation.get("speaker") if isinstance(observation.get("speaker"), Mapping) else {}
+    locators = observation.get("source_locators") if isinstance(observation.get("source_locators"), list) else []
+    locator_text = "; ".join(
+        str(locator.get("label") or locator.get("value") or locator.get("type") or "")
+        for locator in locators if isinstance(locator, Mapping)
+    ).strip("; ")
+    episode_id = str(observation.get("episode_id") or "")
+    episode_title = str(observation.get("episode_title") or "Podcast observation")
+    publication_status = str(observation.get("publication_status") or "eligible").strip().casefold()
+    return {
+        "id": str(observation.get("observation_id") or ""),
+        "observation_id": str(observation.get("observation_id") or ""),
+        "source_id": source.source_id,
+        "source_label": source.label,
+        "source_name": source.source.get("name"),
+        "source_attribution": source.source.get("attribution"),
+        "source_disclosure": source.disclosure,
+        "source_url": observation.get("official_source_url"),
+        "episode": {"id": episode_id, "title": episode_title},
+        "episode_id": episode_id,
+        "episode_title": episode_title,
+        "original_explanation": observation.get("observation") or "",
+        "observation": observation.get("observation") or "",
+        "speaker": speaker.get("display_name") or "",
+        "speaker_detail": dict(speaker),
+        "evidence_classification": (observation.get("evidence_classifications") or [""])[0],
+        "research_domain": source.label,
+        "source_locator": locator_text,
+        "official_source_url": observation.get("official_source_url"),
+        "publication_status": publication_status,
+        "content_status": publication_status,
+        "review_status": "draft" if publication_status in {"public_beta", "community_beta", "community_review"} else "reviewed",
+        "review_label": observation.get("review_label") or "",
+        "beta_disclosure": source.disclosure,
+        "community_review": publication_status == "community_review",
+        "interpretive_qualifications": list(observation.get("interpretive_qualifications") or []),
+        "competing_interpretations": list(observation.get("competing_interpretations") or []),
+        "scripture_relationships": list(observation.get("scripture_relationships") or []),
+        "speaker_argument_summary": observation.get("speaker_argument_summary") or "",
+        "evidence_boundary_note": observation.get("evidence_boundary_note") or "",
+        "ai_assisted": bool(observation.get("ai_assisted")),
+        "ai_disclosure": observation.get("ai_disclosure"),
+        "provenance": observation.get("provenance") or {},
+        "source_metadata": {
+            "source_id": source.source_id,
+            "source_label": source.label,
+            "source_name": source.source.get("name"),
+            "source_attribution": source.source.get("attribution"),
+            "source_disclosure": source.disclosure,
+            "beta_disclosure": source.disclosure,
+            "episode": {"id": episode_id, "title": episode_title},
+            "speaker": dict(speaker),
+            "official_source_url": observation.get("official_source_url"),
+            "source_locators": list(locators),
+            "scripture_relationships": list(observation.get("scripture_relationships") or []),
+            "speaker_argument_summary": observation.get("speaker_argument_summary") or "",
+            "evidence_boundary_note": observation.get("evidence_boundary_note") or "",
+            "interpretive_qualifications": list(observation.get("interpretive_qualifications") or []),
+            "competing_interpretations": list(observation.get("competing_interpretations") or []),
+            "ai_assisted": bool(observation.get("ai_assisted")),
+            "ai_disclosure": observation.get("ai_disclosure"),
+            "provenance": observation.get("provenance") or {},
+            "publication_status": publication_status,
+            "review_label": observation.get("review_label") or "",
+        },
+    }
+
+
 def _observation_title(
     observation: Mapping[str, Any] | None, snapshot: Mapping[str, Any], observation_id: str,
 ) -> str:
@@ -505,6 +668,8 @@ def _observation_title(
         return observation_id or "Unavailable source observation"
     if observation.get("preview_title"):
         return str(observation.get("preview_title"))
+    if observation.get("episode_title"):
+        return str(observation.get("episode_title"))
     episode = snapshot.get("episodes", {}).get(observation.get("episode_id"))
     if not episode and isinstance(observation.get("episode"), Mapping):
         episode = observation.get("episode")

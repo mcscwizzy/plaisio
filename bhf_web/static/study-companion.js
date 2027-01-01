@@ -28,6 +28,7 @@
   let currentResearchState = null;
   let currentDetailId = "";
   let currentDetailSource = "";
+  let currentDetailSourceId = "";
   let currentTrailState = null;
   let currentDiscoveryRelationship = null;
   let selection = null;
@@ -86,10 +87,10 @@
     panel.querySelectorAll("[data-companion-action]").forEach((button) => {
       button.addEventListener("click", () => performPersonalAction(button.dataset.companionAction));
     });
+    panel.addEventListener("click", handleCompanionClick);
     panel.querySelector("[data-companion-discovery-retry]")?.addEventListener("click", () => {
       contextController?.invalidate?.(undefined, {load: true, refresh: true});
     });
-    panel.addEventListener("click", handleCompanionClick);
     actionStrip?.addEventListener("click", handlePassageAction);
     document.querySelector("[data-app-dock]")?.addEventListener("click", handlePrimaryNavigation);
     document.addEventListener("bhf:workspace-tab-changed", handleWorkspaceTabChanged);
@@ -426,7 +427,11 @@
       historyController?.replace(historySnapshot());
     }
     if (selection?.book && selection?.chapter) {
-      if (contextChange.changed && !restoringHistorySelection) currentDetailId = "";
+      if (contextChange.changed && !restoringHistorySelection) {
+        currentDetailId = "";
+        currentDetailSource = "";
+        currentDetailSourceId = "";
+      }
       if (contextChange.changed && isPassageContextResourceActive() && !managedNarrativeSelection) {
         void resourceRouter?.open?.(currentResource, {mode: currentMode});
       }
@@ -494,13 +499,14 @@
       scopeNote.textContent = note;
       scopeNote.hidden = !note;
     }
-    const rows = ranked.map(({item, resource, targetId, anchor, summary, caution}) => {
+    const rows = ranked.map(({item, resource, targetId, sourceId, anchor, summary, caution}) => {
       const row = document.createElement("li");
       const button = document.createElement("button");
       button.type = "button";
       button.className = "companion-discovery-entry";
       button.dataset.companionResource = resource;
       button.dataset.companionDetailId = targetId;
+      if (sourceId) button.dataset.companionSourceId = sourceId;
       const curation = item.curation && typeof item.curation === "object" ? item.curation : {};
       const curatedRelationship = item.record_kind === "curated_relationship";
       const sourceReferences = Array.isArray(curation.supporting_ckl_sources)
@@ -558,6 +564,7 @@
       const contentStatus = String(item.content_status || "").toLowerCase();
       const communityReview = item.community_review === true || contentStatus === "community_review" || item.publication_status === "community_review";
       const publicBeta = contentStatus === "public_beta" || contentStatus === "community_beta" || item.public_beta === true;
+      const podcastSourceLabel = String(item.source_label || item.source_metadata?.source_label || "").trim();
       const reviewLabel = item.domain === "ckl"
         ? (["approved", "reviewed"].includes(review)
           ? "Reviewed CKL scholarship"
@@ -565,8 +572,12 @@
         : communityReview
           ? "Community review · AI-assisted · not formally reviewed"
           : publicBeta
-            ? "Public beta · AI-assisted · not formally reviewed"
-            : "";
+            ? (item.domain === "podcast_public" && podcastSourceLabel
+              ? `${podcastSourceLabel} · AI-assisted public beta · not formally reviewed`
+              : "Public beta · AI-assisted · not formally reviewed")
+            : item.domain === "podcast_public" && review === "reviewed" && podcastSourceLabel
+              ? `Reviewed ${podcastSourceLabel} research`
+              : "";
       const metaParts = [...new Set([
         reviewLabel,
         evidenceLabel, relationshipLabel, scopeLabel,
@@ -1202,6 +1213,7 @@
     currentResource = null;
     currentDetailId = "";
     currentDetailSource = "";
+    currentDetailSourceId = "";
     currentTrailState = null;
     currentDiscoveryRelationship = null;
     delete shell.dataset.companionResource;
@@ -1338,6 +1350,9 @@
       && runtime.editorialPreviewEnabled === true
       ? "editorial_preview"
       : "";
+    currentDetailSourceId = resourceId === "naked_bible"
+      ? String(options.sourceId || options.detailSourceId || "").trim()
+      : "";
     currentDiscoveryRelationship = currentDetailId && options.discoveryRelationship
       && typeof options.discoveryRelationship === "object"
       ? options.discoveryRelationship
@@ -1349,6 +1364,7 @@
     if (options.history !== false && (previous?.resource !== resourceId
       || (previous?.detailId || "") !== currentDetailId
       || (previous?.detailSource || "") !== currentDetailSource
+      || (previous?.detailSourceId || "") !== currentDetailSourceId
       || discoveryRelationshipSignature(previous?.discoveryRelationship)
         !== discoveryRelationshipSignature(currentDiscoveryRelationship)
       || trailStateChanged)) {
@@ -1365,6 +1381,7 @@
       trigger: options.trigger,
       ...(currentDetailId ? {detailId: currentDetailId} : {}),
       ...(currentDetailSource ? {detailSource: currentDetailSource} : {}),
+      ...(currentDetailSourceId ? {sourceId: currentDetailSourceId} : {}),
       ...(currentDiscoveryRelationship ? {discoveryRelationship: currentDiscoveryRelationship} : {}),
       ...(resourceId === "browse_research" && currentResearchState ? {researchState: currentResearchState} : {}),
       ...(resourceId === "research_trail" && currentTrailState ? {trailReader: currentTrailState} : {}),
@@ -1463,6 +1480,7 @@
     currentResource = resourceId;
     currentDetailId = "";
     currentDetailSource = "";
+    currentDetailSourceId = "";
     currentDiscoveryRelationship = null;
     if (!options.preserveResourceRouter) resourceRouter?.close?.();
     shell.dataset.companionResource = resourceId;
@@ -1521,6 +1539,7 @@
         mode: resource.dataset.companionResourceMode,
         detailId: resource.dataset.companionDetailId,
         detailSource: resource.dataset.companionDetailSource,
+        sourceId: resource.dataset.companionSourceId || "",
         ...(researchState ? {researchState} : {}),
         ...(trailId ? {
           trailId,
@@ -1611,6 +1630,7 @@
       currentResource = "my-study";
       currentDetailId = "";
       currentDetailSource = "";
+      currentDetailSourceId = "";
       shell.dataset.companionResource = "my-study";
       shell.classList.add("is-resource-detail");
       overview.hidden = true;
@@ -1696,6 +1716,7 @@
         contextTopicId: snapshot.contextTopicId,
         detailId: snapshot.detailId,
         detailSource: snapshot.detailSource,
+        sourceId: snapshot.detailSourceId,
         discoveryRelationship: snapshot.discoveryRelationship,
         researchState: snapshot.researchState,
         trailReader: snapshot.trailReader,
@@ -1721,6 +1742,7 @@
       resource: currentResource,
       ...(currentResource && currentDetailId ? {detailId: currentDetailId} : {}),
       ...(currentResource && currentDetailId && currentDetailSource ? {detailSource: currentDetailSource} : {}),
+      ...(currentResource && currentDetailId && currentDetailSourceId ? {detailSourceId: currentDetailSourceId} : {}),
       ...(currentResource && currentDetailId && currentDiscoveryRelationship
         ? {discoveryRelationship: currentDiscoveryRelationship}
         : {}),

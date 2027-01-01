@@ -1,0 +1,188 @@
+{% extends "base.html" %}
+{% block title %}Dashboard{% endblock %}
+{% block content %}
+<div class="page-heading-row">
+  <div class="page-heading">
+    <p class="eyebrow">Guided research workspace</p>
+    <h1>Dashboard</h1>
+    <p class="lede">See what needs attention now, continue unfinished research, and follow the guided workflow from episodes to editorial review.</p>
+  </div>
+  <p class="hint">Updated {{ overview.generated_at }}</p>
+</div>
+
+{% if workflow and workflow.selected %}
+  <section class="card next-action-card" aria-labelledby="continue-research-heading" data-testid="dashboard-continue">
+    <div class="section-heading">
+      <div>
+        <p class="eyebrow">Current research job · {{ workflow.selected_job_id }}</p>
+        <h2 id="continue-research-heading">{{ workflow.state_label }}</h2>
+      </div>
+      <span class="badge {{ 'ok' if workflow.state == 'complete' else 'warn' if workflow.state in ['continue_research', 'import_results'] else 'info' }}">{{ workflow.selected.job.status.replace('_', ' ') }}</span>
+    </div>
+    <p>{{ workflow.state_description }}</p>
+    <p class="progress-line"><strong>{{ workflow.selected.completed_count }}</strong> completed · <strong>{{ workflow.selected.remaining_count }}</strong> remaining</p>
+    <div class="action-row">
+      {% if workflow.state == 'review_observations' %}
+        <a class="button" href="{{ workflow.review_href }}">Review observations</a>
+        <a class="button secondary" href="/research?job_id={{ workflow.selected_job_id|urlencode }}">Open research flow</a>
+      {% elif workflow.state == 'complete' %}
+        <a class="button" href="/research?job_id={{ workflow.selected_job_id|urlencode }}">Open research flow</a>
+        <a class="button secondary" href="/podcasts">Start next research</a>
+      {% else %}
+        <a class="button" href="/research?job_id={{ workflow.selected_job_id|urlencode }}">Continue Research</a>
+        {% if workflow.state == 'run_freebuff' %}<a class="button secondary" href="/research?job_id={{ workflow.selected_job_id|urlencode }}#run-freebuff">Copy prompt</a>{% endif %}
+      {% endif %}
+    </div>
+  </section>
+{% else %}
+  <section class="card next-action-card" aria-labelledby="continue-research-heading" data-testid="dashboard-continue">
+    <p class="eyebrow">Get started</p>
+    <h2 id="continue-research-heading">No research job yet</h2>
+    <p>Select normalized episodes from a podcast source to start a guided research job.</p>
+    <div class="action-row"><a class="button" href="/podcasts">Select episodes</a></div>
+  </section>
+{% endif %}
+
+<section class="stats-grid" aria-label="Key statistics">
+  <article class="stat-card" data-testid="stat-sources">
+    <p class="stat-label">Podcast sources</p>
+    <p class="stat-value">{{ overview.source_count }}</p>
+    <p class="stat-note">{{ overview.registry_episode_count }} episodes ready in the private workspace</p>
+  </article>
+  <article class="stat-card" data-testid="stat-jobs">
+    <p class="stat-label">Research jobs</p>
+    <p class="stat-value">{{ overview.job_count }}</p>
+    <p class="stat-note">{{ overview.completed_job_episode_count }} of {{ overview.queued_episode_count }} episodes completed</p>
+  </article>
+  <article class="stat-card{% if overview.review.pending_backlog %} warn{% endif %}" data-testid="stat-review">
+    <p class="stat-label">Pending reviews</p>
+    <p class="stat-value">{{ overview.review.pending_backlog }}</p>
+    <p class="stat-note">{{ overview.review.observation_count }} observations · {{ overview.review.stale_approval_count }} stale approvals</p>
+  </article>
+  <article class="stat-card{% if overview.error_count %} danger{% endif %}" data-testid="stat-errors">
+    <p class="stat-label">Errors to check</p>
+    <p class="stat-value">{{ overview.error_count }}</p>
+    <p class="stat-note">Recorded worker and queue errors</p>
+  </article>
+  <article class="stat-card" data-testid="stat-sessions">
+    <p class="stat-label">Open session records</p>
+    <p class="stat-value">{{ overview.active_session_count }}</p>
+    <p class="stat-note">A session record does not prove an external process is running</p>
+  </article>
+</section>
+
+<section class="grid-2">
+  <article class="card" aria-labelledby="actions-heading">
+    <h2 id="actions-heading">Work that needs attention</h2>
+    <ul class="action-list">
+      <li>
+        <strong>Editorial review</strong>
+        <span>{{ overview.review.pending_backlog }} observation(s) need a human decision.</span>
+        <a class="button secondary compact" href="/review?pending_only=yes">Open Review</a>
+      </li>
+      <li>
+        <strong>Research continuation</strong>
+        <span>Finish incomplete jobs and generate continuation prompts only for unfinished episodes.</span>
+        <a class="button secondary compact" href="/research">Open Research</a>
+      </li>
+      {% if overview.error_count %}
+        <li>
+          <strong>Recorded errors</strong>
+          <span>{{ overview.error_count }} error(s) recorded. Details are in Advanced views.</span>
+          <a class="button secondary compact" href="/queue">Open queue diagnostics</a>
+        </li>
+      {% endif %}
+      <li>
+        <strong>Publication readiness</strong>
+        <span>Check rights decisions, review decisions, and artifact readiness in plain language.</span>
+        <a class="button secondary compact" href="/publish">Open Publish</a>
+      </li>
+    </ul>
+  </article>
+
+  <article class="card" aria-labelledby="jobs-heading">
+    <div class="section-heading">
+      <h2 id="jobs-heading">Research jobs</h2>
+      <a href="/podcasts">Select episodes</a>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th scope="col">Job</th><th scope="col">Podcast</th><th scope="col">Status</th><th scope="col">Progress</th><th scope="col">Next</th></tr></thead>
+        <tbody>
+          {% for job in overview.jobs %}
+            <tr>
+              <td><a href="/research?job_id={{ job.job_id|urlencode }}">{{ job.job_id }}</a></td>
+              <td>{{ job.source_id }}</td>
+              <td><span class="badge {{ job.status }}">{{ job.status.replace('_', ' ') }}</span></td>
+              <td>{{ job.completed_count }}/{{ job.episode_count }}</td>
+              <td><a href="/research?job_id={{ job.job_id|urlencode }}">Open Research</a></td>
+            </tr>
+          {% else %}
+            <tr><td colspan="5" class="muted">No research jobs yet. <a href="/podcasts">Select episodes</a> to start.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </article>
+</section>
+
+<details>
+  <summary>Workspace details and recent activity</summary>
+  <div class="grid-2">
+    <section>
+      <h3>Active session records</h3>
+      {% if overview.active_sessions %}
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th scope="col">Job</th><th scope="col">Session</th><th scope="col">Adapter</th><th scope="col">Lease ends</th><th scope="col">Assigned</th></tr></thead>
+            <tbody>
+              {% for item in overview.active_sessions %}
+                <tr>
+                  <td><a href="/research?job_id={{ item.job_id|urlencode }}">{{ item.job_id }}</a></td>
+                  <td><code>{{ item.session_id }}</code></td>
+                  <td>{{ item.adapter_label }}</td>
+                  <td>{{ item.lease_expires_at }}</td>
+                  <td>{{ item.assigned_episode_count }}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% else %}
+        <p class="muted">No open session records.</p>
+      {% endif %}
+      <h3>Recent errors</h3>
+      {% if overview.recent_errors %}
+        <ul class="error-list">
+          {% for error in overview.recent_errors %}
+            <li><code>{{ error.error_code }}</code> · {{ error.job_id }}: {{ error.message }}</li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <p class="muted">No recorded errors.</p>
+      {% endif %}
+    </section>
+    <section>
+      <h3>Recent activity</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">Time</th><th scope="col">Action</th><th scope="col">Actor</th><th scope="col">Summary</th></tr></thead>
+          <tbody>
+            {% for item in overview.recent_activity[:10] %}
+              <tr>
+                <td class="nowrap">{{ item.timestamp }}</td>
+                <td><code>{{ item.action }}</code></td>
+                <td>{{ item.actor }}</td>
+                <td>{{ item.summary }}</td>
+              </tr>
+            {% else %}
+              <tr><td colspan="4" class="muted">No recorded activity yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <p class="hint">Advanced diagnostics: <a href="/queue">queue</a> · <a href="/worker">worker</a> · <a href="/quality">research quality</a> · <a href="/settings">settings</a></p>
+    </section>
+  </div>
+</details>
+{% endblock %}

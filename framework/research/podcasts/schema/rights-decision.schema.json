@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PLAISIO podcast rights decision",
+  "description": "Version 1.0 independent rights decision. Acquisition, processing, quotation, and publication are separate decisions. Only granted permits the corresponding action.",
+  "type": "object",
+  "required": ["status", "scope", "evidence_ref", "decided_at", "decided_by", "notes"],
+  "properties": {
+    "status": {"enum": ["unknown", "not_requested", "requested", "granted", "denied", "not_applicable"]},
+    "scope": {"type": "string", "minLength": 1},
+    "evidence_ref": {"type": ["string", "null"]},
+    "decided_at": {"type": ["string", "null"], "pattern": "^\\d{4}-\\d{2}-\\d{2}$"},
+    "decided_by": {"type": ["string", "null"]},
+    "notes": {"type": "string"}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"status": {"enum": ["granted", "denied", "not_applicable"]}}},
+      "then": {
+        "properties": {
+          "evidence_ref": {"type": "string", "minLength": 1},
+          "decided_at": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$"}
+        }
+      }
+    }
+  ],
+  "additionalProperties": false
+}

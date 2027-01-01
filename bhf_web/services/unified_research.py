@@ -26,6 +26,7 @@ from framework.canonical_library.scripture import scripture_reference_overlaps
 from ..map_service import get_biblical_place_markers, get_map_routes
 from .naked_bible import passage_observations as public_passage_observations
 from .naked_bible import public_beta_signature, public_observations
+from . import podcast_public
 from .naked_bible_editorial_preview import (
     COLLECTIONS,
     collection_observations,
@@ -52,6 +53,20 @@ SOURCE_LABELS = {
     "biblical_geography": "Biblical Geography",
     "naked_bible_podcast": "Naked Bible Podcast",
 }
+
+
+def _source_label_map() -> dict[str, str]:
+    labels = dict(SOURCE_LABELS)
+    try:
+        for descriptor in podcast_public.snapshot().descriptors:
+            labels[descriptor.source_id] = descriptor.label
+    except Exception:  # noqa: BLE001 - keep static labels if public source metadata is unavailable
+        pass
+    return labels
+
+
+def _source_label(source_id: str) -> str:
+    return _source_label_map().get(source_id, source_id)
 _SECTION_TO_SUBJECT = {subject_id: subject_id for subject_id, _label in SUBJECTS}
 _LANGUAGE_TYPES = LANGUAGE_TYPES
 _canonical_subjects = canonical_subjects
@@ -74,6 +89,591 @@ def _request_scope(method):
             return method(*args, **kwargs)
 
     return wrapper
+
+
+_MISSING = object()
+
+
+class _CompactCatalogueRecord:
+    """Compact index row that hydrates the canonical record on demand."""
+
+    __slots__ = (
+        "record_identity", "id", "source_id", "source_label",
+        "evidence_classification", "references", "subject_ids", "collection",
+        "review_status", "content_status", "publication_status",
+        "community_review", "community_review_collection",
+        "_kind", "_observation", "_source",
+    )
+
+    def __init__(
+        self,
+        *,
+        record_identity: str,
+        record_id: str,
+        source_id: str,
+        source_label: str,
+        evidence_classification: str,
+        references: tuple[str, ...],
+        subject_ids: tuple[str, ...],
+        collection: str,
+        review_status: Any,
+        content_status: Any,
+        publication_status: Any,
+        community_review: bool,
+        community_review_collection: Any,
+        kind: str,
+        observation: Mapping[str, Any],
+        source: Any = None,
+    ) -> None:
+        self.record_identity = record_identity
+        self.id = record_id
+        self.source_id = source_id
+        self.source_label = source_label
+        self.evidence_classification = evidence_classification
+        self.references = references
+        self.subject_ids = subject_ids
+        self.collection = collection
+        self.review_status = review_status
+        self.content_status = content_status
+        self.publication_status = publication_status
+        self.community_review = community_review
+        self.community_review_collection = community_review_collection
+        self._kind = kind
+        self._observation = observation
+        self._source = source
+
+    def materialize(self) -> dict[str, Any]:
+        if self._kind == "podcast_public":
+            return _from_podcast_public(self._observation, source=self._source)
+        return _from_naked_bible(self._observation, editorial=False)
+
+    def get(self, key: str, default: Any = None) -> Any:
+        value = getattr(self, key, _MISSING)
+        return default if value is _MISSING else value
+
+    def __getitem__(self, key: str) -> Any:
+        value = getattr(self, key, _MISSING)
+        if value is _MISSING:
+            raise KeyError(key)
+        return value
+
+    def __contains__(self, key: str) -> bool:
+        return hasattr(self, key)
+
+
+def _materialize_catalogue_row(row: Any) -> dict[str, Any]:
+    if isinstance(row, _CompactCatalogueRecord):
+        return row.materialize()
+    return row
+
+
+class _MaterializedRecordView:
+    """Read-only list-like view that hydrates compact rows on access."""
+
+    __slots__ = ("_rows",)
+
+    def __init__(self, rows: list[Any]) -> None:
+        self._rows = rows
+
+    def __len__(self) -> int:
+        return len(self._rows)
+
+    def __getitem__(self, index: Any) -> Any:
+        if isinstance(index, slice):
+            return [_materialize_catalogue_row(row) for row in self._rows[index]]
+        return _materialize_catalogue_row(self._rows[index])
+
+    def __iter__(self):
+        for row in self._rows:
+            yield _materialize_catalogue_row(row)
+
+
+class _CompactFieldPool:
+    """Share repeated immutable index fields across compact rows."""
+
+    __slots__ = ("tuples", "strings")
+
+    def __init__(self) -> None:
+        self.tuples: dict[tuple[Any, ...], tuple[Any, ...]] = {}
+        self.strings: dict[str, str] = {}
+
+    def intern_tuple(self, values: Any) -> tuple[Any, ...]:
+        key = tuple(values)
+        existing = self.tuples.get(key)
+        if existing is None:
+            self.tuples[key] = key
+            return key
+        return existing
+
+    def intern_string(self, value: Any) -> Any:
+        if not isinstance(value, str) or not value:
+            return value
+        existing = self.strings.get(value)
+        if existing is None:
+            self.strings[value] = value
+            return value
+        return existing
+
+
+def _compact_catalogue_row(
+    record: Mapping[str, Any],
+    *,
+    kind: str,
+    observation: Mapping[str, Any],
+    source: Any,
+    pool: _CompactFieldPool,
+) -> _CompactCatalogueRecord:
+    references: list[str] = []
+    for anchor in record.get("references", []):
+        reference = anchor.get("reference") if isinstance(anchor, Mapping) else anchor
+        references.append(str(reference or ""))
+    return _CompactCatalogueRecord(
+        record_identity=str(record.get("record_identity") or ""),
+        record_id=str(record.get("id") or ""),
+        source_id=str(record.get("source_id") or ""),
+        source_label=str(record.get("source_label") or ""),
+        evidence_classification=pool.intern_string(record.get("evidence_classification") or ""),
+        references=pool.intern_tuple(references),
+        subject_ids=pool.intern_tuple(record.get("subject_ids", ())),
+        collection=pool.intern_string(record.get("collection") or ""),
+        review_status=pool.intern_string(record.get("review_status")),
+        content_status=pool.intern_string(record.get("content_status")),
+        publication_status=pool.intern_string(record.get("publication_status")),
+        community_review=record.get("community_review") is True,
+        community_review_collection=record.get("community_review_collection"),
+        kind=kind,
+        observation=observation,
+        source=source,
+    )
+
+
+def _compact_podcast_row(observation: Mapping[str, Any], source: Any, pool: _CompactFieldPool) -> _CompactCatalogueRecord:
+    record = _from_podcast_public(observation, source=source)
+    return _compact_catalogue_row(record, kind="podcast_public", observation=observation, source=source, pool=pool)
+
+
+def _compact_naked_row(observation: Mapping[str, Any], pool: _CompactFieldPool) -> _CompactCatalogueRecord:
+    record = _from_naked_bible(observation, editorial=False)
+    return _compact_catalogue_row(record, kind="naked_bible", observation=observation, source=None, pool=pool)
+
+
+def _collect_searchable_parts(record: Mapping[str, Any]) -> set[str]:
+    """Collect unique searchable token parts without recursive helper overhead."""
+    parts: set[str] = set()
+    add = parts.add
+    stack: list[Any] = [
+        value for key, value in record.items()
+        if key not in {"navigation", "draft_only"}
+    ]
+    while stack:
+        value = stack.pop()
+        value_type = type(value)
+        if value_type is str:
+            add(value)
+        elif value_type is dict:
+            stack.extend(value.values())
+        elif value_type is list or value_type is tuple:
+            stack.extend(value)
+        elif value_type is set:
+            stack.extend(value)
+        elif isinstance(value, Mapping):
+            stack.extend(value.values())
+        elif isinstance(value, (list, tuple, set)):
+            stack.extend(value)
+        elif value is None:
+            add("")
+        else:
+            add(str(value))
+    return parts
+
+
+def _add_searchable_values(parts: set[str], value: Any) -> None:
+    if type(value) is str:
+        parts.add(value)
+        return
+    value_type = type(value)
+    if value is None:
+        parts.add("")
+        return
+    if value_type is dict:
+        stack: list[Any] = list(value.values())
+    elif value_type is list or value_type is tuple or value_type is set:
+        stack = list(value)
+    elif isinstance(value, Mapping):
+        stack = list(value.values())
+    elif isinstance(value, (list, tuple, set)):
+        stack = list(value)
+    else:
+        parts.add(str(value))
+        return
+    while stack:
+        current = stack.pop()
+        current_type = type(current)
+        if current_type is str:
+            parts.add(current)
+        elif current_type is dict:
+            stack.extend(current.values())
+        elif current_type is list or current_type is tuple or current_type is set:
+            stack.extend(current)
+        elif isinstance(current, Mapping):
+            stack.extend(current.values())
+        elif isinstance(current, (list, tuple, set)):
+            stack.extend(current)
+        elif current is None:
+            parts.add("")
+        else:
+            parts.add(str(current))
+
+
+def _add_normalized_reference_parts(parts: set[str], values: Any) -> int:
+    """Mirror ``_normalize_references`` values without allocating entries."""
+    if not isinstance(values, (list, tuple)):
+        return 0
+    seen: set[tuple[str, str, str]] = set()
+    count = 0
+    for value in values:
+        data = value if type(value) is dict else value if isinstance(value, Mapping) else _as_mapping(value)
+        reference = (
+            str(data.get("reference") or data.get("scripture_reference") or "").strip()
+            if data else str(value or "").strip()
+        )
+        relationship = (
+            str(data.get("relationship") or data.get("relationship_type") or "").strip()
+            if data else ""
+        )
+        if not reference:
+            continue
+        signature = (reference, relationship, str(data.get("scope") or "") if data else "")
+        if signature in seen:
+            continue
+        seen.add(signature)
+        count += 1
+        parts.add(reference)
+        if relationship:
+            parts.add(relationship)
+        if data:
+            scope_value = data.get("relationship_scope") or data.get("scope")
+            if scope_value:
+                _add_searchable_values(parts, scope_value)
+            for key in (
+                "notes",
+                "association_status",
+                "review_label",
+                "grounding_status",
+                "relationship_basis",
+                "reference_role",
+            ):
+                entry = data.get(key)
+                if entry:
+                    _add_searchable_values(parts, entry)
+    return count
+
+
+def _podcast_public_searchable_parts(item: Mapping[str, Any], source: Any) -> set[str]:
+    parts: set[str] = set()
+    add = parts.add
+    speaker = item.get("speaker") if isinstance(item.get("speaker"), Mapping) else {}
+    locators = item.get("source_locators") if isinstance(item.get("source_locators"), list) else []
+    relationships = (
+        item.get("scripture_relationships")
+        if isinstance(item.get("scripture_relationships"), list) else []
+    )
+    seen_references: set[tuple[str, str]] = set()
+    built_reference_entry = False
+    for relationship in relationships:
+        if not isinstance(relationship, Mapping):
+            continue
+        built_reference_entry = True
+        reference = str(relationship.get("reference") or "").strip()
+        relation = str(relationship.get("relationship_type") or "").strip()
+        if not reference:
+            continue
+        signature = (reference, relation)
+        if signature in seen_references:
+            continue
+        seen_references.add(signature)
+        add(reference)
+        if relation:
+            add(relation)
+        basis = str(relationship.get("relationship_basis") or "")
+        if basis:
+            add(basis)
+        role = str(relationship.get("role") or "")
+        if role:
+            add(role)
+    if not built_reference_entry:
+        for role_key, relationship_type in (
+            ("primary_scripture_references", "primary_passage"),
+            ("related_scripture_references", "supporting_scripture"),
+        ):
+            for raw_reference in item.get(role_key) or []:
+                if not isinstance(raw_reference, str) or not raw_reference.strip():
+                    continue
+                reference = raw_reference.strip()
+                signature = (reference, relationship_type)
+                if signature in seen_references:
+                    continue
+                seen_references.add(signature)
+                add(reference)
+                add(relationship_type)
+    locator_text = podcast_public.locator_text(locators)
+    observation_id = str(item.get("observation_id") or "")
+    episode_id = str(item.get("episode_id") or "")
+    episode_title = str(item.get("episode_title") or "Podcast observation")
+    publication_status = str(item.get("publication_status") or "eligible").strip().casefold()
+    community_review = publication_status == "community_review"
+    public_beta = publication_status in {"public_beta", "community_beta", "community_review"}
+    source_id = str(source.source_id)
+    source_label = str(source.label or source.source.get("name") or source_id)
+    disclosure = str(source.disclosure or item.get("ai_disclosure") or "")
+    add(f"{source_id}|{observation_id}")
+    add(observation_id)
+    add(source_id)
+    add(source_label)
+    add(str(episode_title or "Research observation"))
+    add(str(item.get("observation") or ""))
+    add("research_observation")
+    evidence = (item.get("evidence_classifications") or [""])[0]
+    add(str(evidence or ""))
+    add("recorded Scripture relationship" if seen_references else "no supported passage anchor recorded")
+    subjects: list[str] = []
+    for raw_subject in item.get("research_subjects") or []:
+        subject = str(raw_subject)
+        if subject in SUBJECT_LABELS and subject not in subjects:
+            subjects.append(subject)
+    for subject in subjects:
+        add(subject)
+        add(SUBJECT_LABELS[subject])
+    episode_source_id = f"{source_id}:episode:{episode_id}"
+    add(episode_source_id)
+    for value in (
+        episode_title,
+        speaker.get("display_name"),
+        source.source.get("name"),
+        locator_text,
+        item.get("official_source_url"),
+        "podcast_episode",
+    ):
+        if value not in (None, "", []):
+            _add_searchable_values(parts, value)
+    add("draft" if public_beta else "reviewed")
+    add(publication_status if public_beta else "publication_eligible")
+    qualifications = item.get("interpretive_qualifications") or []
+    if qualifications not in (None, "", [], {}):
+        _add_searchable_values(parts, qualifications)
+    source_metadata_values = (
+        source_id,
+        source_label,
+        source.source.get("name"),
+        source.source.get("attribution"),
+        source.source.get("rights_statement"),
+        disclosure,
+        speaker,
+        episode_id,
+        episode_title,
+        item.get("official_source_url"),
+        locators,
+        relationships,
+        item.get("speaker_argument_summary"),
+        item.get("evidence_boundary_note"),
+        item.get("competing_interpretations") or [],
+        item.get("interpretive_qualifications") or [],
+        item.get("original_language_observations") or [],
+        bool(item.get("ai_assisted")),
+        item.get("ai_disclosure"),
+        item.get("provenance") or {},
+        publication_status,
+        item.get("review_label"),
+        disclosure,
+        item.get("rights_statement"),
+        source.dataset.get("source_artifact_version"),
+        source.artifact_sha256,
+    )
+    for value in source_metadata_values:
+        _add_searchable_values(parts, value)
+    add(source_label)
+    add(publication_status)
+    _add_searchable_values(parts, item.get("review_label") or "")
+    add(disclosure)
+    if public_beta:
+        add("True")
+        add(str(bool(community_review)))
+        if community_review:
+            add("community_review")
+    return parts
+
+
+def _naked_bible_searchable_parts(item: Mapping[str, Any]) -> set[str]:
+    parts: set[str] = set()
+    add = parts.add
+    relationships = list(item.get("scripture_relationships") or [])
+    anchors = item.get("applicable_passage_anchors")
+    references = list(anchors if isinstance(anchors, list) else relationships)
+    episode = item.get("episode") or {}
+    evidence = item.get("evidence_classification") or item.get("evidence_category")
+    subjects = _naked_bible_subjects(item, evidence)
+    scope = item.get("preview_collection") or item.get("research_collection") or ""
+    publication_status = str(item.get("publication_status") or "").strip().casefold()
+    community_review = bool(item.get("community_review")) or publication_status == "community_review"
+    public_beta = publication_status in {"public_beta", "community_beta", "community_review"}
+    raw_id = str(item.get("id") or "")
+    add(f"naked_bible_podcast|{raw_id}")
+    add(raw_id)
+    add("naked_bible_podcast")
+    add(SOURCE_LABELS.get("naked_bible_podcast", "naked_bible_podcast"))
+    title = item.get("preview_title") or episode.get("title") or item.get("research_domain") or "Naked Bible Podcast observation"
+    add(str(title or "Research observation"))
+    summary = (
+        item.get("original_explanation")
+        or item.get("preview_summary")
+        or item.get("short_reader_summary")
+        or item.get("summary")
+        or ""
+    )
+    add(str(summary or ""))
+    add("research_observation")
+    add(str(evidence or ""))
+    reference_count = _add_normalized_reference_parts(parts, references)
+    add("recorded Scripture relationship" if reference_count else "no supported passage anchor recorded")
+    subject_ids: list[str] = []
+    for raw_subject in subjects:
+        subject = str(raw_subject)
+        if subject in SUBJECT_LABELS and subject not in subject_ids:
+            subject_ids.append(subject)
+    for subject in subject_ids:
+        add(subject)
+        add(SUBJECT_LABELS[subject])
+    source_values = (
+        episode.get("title") or "Naked Bible Podcast",
+        item.get("speaker"),
+        item.get("source_locator"),
+        item.get("official_source_url") or episode.get("episode_url"),
+        "podcast_episode",
+    )
+    for value in source_values:
+        if value not in (None, "", []):
+            _add_searchable_values(parts, value)
+    review_status = item.get("review_status")
+    if review_status is not None:
+        _add_searchable_values(parts, review_status)
+    content_status = (
+        "community_review" if community_review and public_beta else (
+            "community_beta" if public_beta and publication_status == "community_beta" else (
+                "public_beta" if public_beta else item.get("content_status") or item.get("publication_status") or "publication_eligible"
+            )
+        )
+    )
+    _add_searchable_values(parts, content_status)
+    qualifications = item.get("interpretive_qualifications", [])
+    if qualifications not in (None, "", [], {}):
+        _add_searchable_values(parts, qualifications)
+    for value in (
+        item.get("speaker"),
+        episode.get("episode_number"),
+        episode.get("title"),
+        item.get("official_source_url") or episode.get("episode_url"),
+        episode.get("transcript_url"),
+        item.get("source_locator"),
+        item.get("comparative_literature", []),
+        item.get("competing_interpretations", []),
+        item.get("verification_status"),
+        item.get("community_review_reasons", []),
+    ):
+        _add_searchable_values(parts, value)
+    if scope:
+        _add_searchable_values(parts, scope)
+    raw_domain = item.get("research_domain")
+    if raw_domain:
+        add(str(raw_domain))
+    if public_beta:
+        add("True")
+        _add_searchable_values(parts, publication_status or "public_beta")
+        add(str(bool(community_review)))
+        _add_searchable_values(parts, item.get("review_label") or (
+            "Community review · AI-assisted · not formally reviewed scholarship"
+            if community_review
+            else "Public beta · AI-assisted · not formally reviewed scholarship"
+        ))
+        _add_searchable_values(parts, bool(item.get("placeholder")))
+        _add_searchable_values(parts, item.get("beta_disclosure") or "")
+        if community_review:
+            add("community_review")
+        if item.get("transcript_overlap_corrected"):
+            add("True")
+    return parts
+
+
+class _SearchableTextIndex:
+    """Compact inverted token index with exact substring matching semantics."""
+
+    __slots__ = ("rows", "postings", "token_count", "record_count")
+
+    def __init__(self, rows: list[Any]) -> None:
+        self.rows = rows
+        self.record_count = len(rows)
+        postings: dict[str, list[int]] = {}
+        part_lists: dict[str, list[int]] = {}
+        token_count = 0
+        for record_index, row in enumerate(rows):
+            if isinstance(row, _CompactCatalogueRecord):
+                if row._kind == "podcast_public":
+                    parts = _podcast_public_searchable_parts(row._observation, row._source)
+                else:
+                    parts = _naked_bible_searchable_parts(row._observation)
+            else:
+                parts = _collect_searchable_parts(row)
+            token_count += len(parts)
+            for part in parts:
+                values = part_lists.get(part)
+                if values is None:
+                    token = part.casefold()
+                    values = postings.get(token)
+                    if values is None:
+                        values = []
+                        postings[token] = values
+                    part_lists[part] = values
+                values.append(record_index)
+        converted: dict[str, int | tuple[int, ...]] = {}
+        for token, values in postings.items():
+            converted[token] = values[0] if len(values) == 1 else tuple(values)
+        self.postings = converted
+        self.token_count = token_count
+
+    def matches(self, query: str) -> set[int]:
+        needle = query.casefold()
+        if any(character.isspace() for character in needle):
+            # Phrase or whitespace queries may cross token boundaries; use the
+            # exact joined searchable text for those rare queries.
+            return {
+                record_index
+                for record_index, row in enumerate(self.rows)
+                if needle in _searchable_text(_materialize_catalogue_row(row))
+            }
+        result: set[int] = set()
+        for token, value in self.postings.items():
+            if needle in token:
+                if type(value) is int:
+                    result.add(value)
+                else:
+                    result.update(value)
+        return result
+
+    def estimated_bytes(self) -> int:
+        token_bytes = sum(len(token.encode("utf-8")) + 49 for token in self.postings)
+        posting_bytes = 0
+        for value in self.postings.values():
+            if type(value) is int:
+                posting_bytes += 8
+            else:
+                posting_bytes += 40 + 8 * len(value)
+        return token_bytes + posting_bytes
+
+    def __len__(self) -> int:
+        return self.record_count
+
+    def __iter__(self):
+        for row in self.rows:
+            yield _searchable_text(_materialize_catalogue_row(row))
 
 
 class _CatalogueFilterIndex:
@@ -189,22 +789,24 @@ class _ReferenceSpanIndex:
 
 class _ResearchCatalogueIndex:
     __slots__ = (
-        "records", "record_count", "source_ids", "source_templates", "all_source_counts",
-        "all_facets", "canonical_record_ids", "canonical_search_cache",
-        "canonical_reference_cache", "lock", "filter_index", "searchable_texts_cache",
-        "reference_index", "scope_facets_cache",
+        "rows", "records", "record_count", "source_ids", "source_templates",
+        "all_source_counts", "all_facets", "canonical_record_ids",
+        "canonical_search_cache", "canonical_reference_cache", "lock",
+        "filter_index", "searchable_texts_cache", "reference_index",
+        "scope_facets_cache", "materialized_cache",
     )
 
     def __init__(
         self,
         *,
-        records: list[dict[str, Any]],
+        records: list[Any],
         source_templates: dict[str, dict[str, Any]],
         canonical_record_ids: set[int],
         canonical_search_cache: dict[int, str],
         canonical_reference_cache: dict[int, tuple[Any, ...]],
     ) -> None:
-        self.records = records
+        self.rows = records
+        self.records = _MaterializedRecordView(records)
         self.record_count = len(records)
         self.source_ids = tuple(str(record.get("source_id") or "") for record in records)
         self.source_templates = source_templates
@@ -215,39 +817,60 @@ class _ResearchCatalogueIndex:
         self.canonical_reference_cache = canonical_reference_cache
         self.lock = threading.Lock()
         self.filter_index: _CatalogueFilterIndex | None = None
-        self.searchable_texts_cache: tuple[str, ...] | None = None
+        self.searchable_texts_cache: _SearchableTextIndex | None = None
         self.reference_index: _ReferenceSpanIndex | None = None
         self.scope_facets_cache: dict[tuple[str, ...], dict[str, list[dict[str, Any]]]] = {}
+        self.materialized_cache: dict[int, dict[str, Any]] = {}
+
+    def materialize(self, record_index: int) -> dict[str, Any]:
+        row = self.rows[record_index]
+        if not isinstance(row, _CompactCatalogueRecord):
+            return row
+        with self.lock:
+            cached = self.materialized_cache.get(record_index)
+            if cached is not None:
+                return cached
+            record = row.materialize()
+            if len(self.materialized_cache) >= 256:
+                self.materialized_cache.pop(next(iter(self.materialized_cache)))
+            self.materialized_cache[record_index] = record
+            return record
 
     def ensure_filter_index(self) -> _CatalogueFilterIndex:
         if self.filter_index is None:
             with self.lock:
                 if self.filter_index is None:
-                    self.filter_index = _CatalogueFilterIndex(self.records)
+                    self.filter_index = _CatalogueFilterIndex(self.rows)
         return self.filter_index
 
-    def ensure_searchable_texts(self) -> tuple[str, ...]:
+    def ensure_searchable_texts(self) -> _SearchableTextIndex:
         if self.searchable_texts_cache is None:
             with self.lock:
                 if self.searchable_texts_cache is None:
-                    texts: list[str] = []
-                    canonical_ids = self.canonical_record_ids
-                    canonical_cache = self.canonical_search_cache
-                    for record in self.records:
-                        text = _searchable_text(record)
-                        texts.append(text)
-                        record_key = id(record)
-                        if record_key in canonical_ids:
-                            canonical_cache[record_key] = text
-                    self.searchable_texts_cache = tuple(texts)
+                    self.searchable_texts_cache = _SearchableTextIndex(self.rows)
         return self.searchable_texts_cache
+
+    def prime_canonical_search_cache(self, indices: Any) -> None:
+        if not self.canonical_record_ids:
+            return
+        with self.lock:
+            for record_index in indices:
+                row = self.rows[record_index]
+                if isinstance(row, _CompactCatalogueRecord):
+                    continue
+                record_key = id(row)
+                if (
+                    record_key in self.canonical_record_ids
+                    and record_key not in self.canonical_search_cache
+                ):
+                    self.canonical_search_cache[record_key] = _searchable_text(row)
 
     def ensure_reference_index(self) -> _ReferenceSpanIndex:
         if self.reference_index is None:
             with self.lock:
                 if self.reference_index is None:
                     self.reference_index = _ReferenceSpanIndex(
-                        self.records,
+                        self.rows,
                         self.canonical_record_ids,
                         self.canonical_reference_cache,
                     )
@@ -274,7 +897,7 @@ class _ResearchCatalogueIndex:
                 cached = self.scope_facets_cache.get(scope_key)
                 if cached is None:
                     cached = _facets_for_indices(
-                        self.records,
+                        self.rows,
                         base_indices if base_indices is not None else range(self.record_count),
                     )
                     self.scope_facets_cache[scope_key] = cached
@@ -314,6 +937,7 @@ def _clone_facets(facets: dict[str, list[dict[str, Any]]]) -> dict[str, list[dic
 
 
 def _facets_for_indices(records: list[dict[str, Any]], indices: Any) -> dict[str, list[dict[str, Any]]]:
+    labels = _source_label_map()
     subjects: Counter[str] = Counter()
     sources: Counter[str] = Counter()
     evidence: Counter[str] = Counter()
@@ -331,7 +955,7 @@ def _facets_for_indices(records: list[dict[str, Any]], indices: Any) -> dict[str
             for key, _ in SUBJECTS if subjects[key]
         ],
         "sources": [
-            {"id": key, "label": SOURCE_LABELS[key], "count": sources[key]}
+            {"id": key, "label": labels.get(key, key), "count": sources[key]}
             for key in sorted(sources)
         ],
         "evidence_classifications": [
@@ -561,6 +1185,46 @@ class UnifiedResearchService:
                 source_results["naked_bible_podcast"] = _source_result(
                     "naked_bible_podcast", [], complete=False, failed=True, reason=type(exc).__name__
                 )
+            passage_reference = _passage_reference(normalized)
+            try:
+                generic_snapshot = podcast_public.snapshot()
+            except Exception:  # noqa: BLE001 - public podcast config must not hide Naked Bible
+                generic_snapshot = None
+            if generic_snapshot is not None:
+                for descriptor in generic_snapshot.descriptors:
+                    if descriptor.adapter != podcast_public.GENERIC_ADAPTER:
+                        continue
+                    loaded = generic_snapshot.source(descriptor.source_id)
+                    if loaded is None:
+                        status = next(
+                            (entry for entry in generic_snapshot.statuses if entry.source_id == descriptor.source_id),
+                            None,
+                        )
+                        source_results[descriptor.source_id] = _source_result(
+                            descriptor.source_id, [], complete=False, failed=True,
+                            reason=status.reason if status else "PUBLICATION_SOURCE_UNAVAILABLE",
+                            label=descriptor.label,
+                        )
+                        continue
+                    try:
+                        generic_rows = []
+                        for item in loaded.observations:
+                            row = _from_podcast_public(item, source=loaded)
+                            if not _matches_reference_filter(row, passage_reference):
+                                continue
+                            if not _matches_selected_verses(row, normalized, selected_spans=selected_spans):
+                                continue
+                            generic_rows.append(row)
+                        source_results[descriptor.source_id] = _source_result(
+                            descriptor.source_id, generic_rows, complete=True,
+                            label=descriptor.label,
+                        )
+                        records.extend(generic_rows)
+                    except Exception as exc:  # noqa: BLE001 - one public podcast source stays isolated
+                        source_results[descriptor.source_id] = _source_result(
+                            descriptor.source_id, [], complete=False, failed=True,
+                            reason=type(exc).__name__, label=descriptor.label,
+                        )
         else:
             records, source_results = self._load_catalogue_sources()
         if scope in COLLECTIONS and scope not in PUBLIC_COLLECTIONS and not preview:
@@ -691,9 +1355,12 @@ class UnifiedResearchService:
     def _load_catalogue_sources(
         self,
         library: Any = None,
+        *,
+        compact: bool = False,
     ) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
         source_results: dict[str, dict[str, Any]] = {}
-        records: list[dict[str, Any]] = []
+        records: list[Any] = []
+        field_pool = _CompactFieldPool() if compact else None
         try:
             active_library = library if library is not None else self.narrative_service.canonical_library_provider()
             ckl_records = self._canonical_records(active_library)
@@ -747,7 +1414,11 @@ class UnifiedResearchService:
             )
 
         try:
-            bible_rows = [_from_naked_bible(item, editorial=False) for item in public_observations()]
+            bible_rows = (
+                [_compact_naked_row(item, field_pool) for item in public_observations()]
+                if compact and field_pool is not None
+                else [_from_naked_bible(item, editorial=False) for item in public_observations()]
+            )
             source_results["naked_bible_podcast"] = _source_result(
                 "naked_bible_podcast", bible_rows, complete=True
             )
@@ -756,6 +1427,46 @@ class UnifiedResearchService:
             source_results["naked_bible_podcast"] = _source_result(
                 "naked_bible_podcast", [], complete=False, failed=True, reason=type(exc).__name__
             )
+
+        try:
+            generic_snapshot = podcast_public.snapshot()
+        except Exception as exc:  # noqa: BLE001 - keep other library adapters available
+            generic_snapshot = None
+        if generic_snapshot is not None:
+            for descriptor in generic_snapshot.descriptors:
+                if descriptor.adapter != podcast_public.GENERIC_ADAPTER:
+                    continue
+                loaded = generic_snapshot.source(descriptor.source_id)
+                if loaded is None:
+                    status = next(
+                        (entry for entry in generic_snapshot.statuses if entry.source_id == descriptor.source_id),
+                        None,
+                    )
+                    source_results[descriptor.source_id] = _source_result(
+                        descriptor.source_id, [], complete=False, failed=True,
+                        reason=status.reason if status else "PUBLICATION_SOURCE_UNAVAILABLE",
+                        label=descriptor.label,
+                    )
+                    continue
+                try:
+                    generic_rows = (
+                        [_compact_podcast_row(item, loaded, field_pool) for item in loaded.observations]
+                        if compact and field_pool is not None
+                        else [
+                            _from_podcast_public(item, source=loaded)
+                            for item in loaded.observations
+                        ]
+                    )
+                    source_results[descriptor.source_id] = _source_result(
+                        descriptor.source_id, generic_rows, complete=True,
+                        label=descriptor.label,
+                    )
+                    records.extend(generic_rows)
+                except Exception as exc:  # noqa: BLE001 - one public podcast source stays isolated
+                    source_results[descriptor.source_id] = _source_result(
+                        descriptor.source_id, [], complete=False, failed=True,
+                        reason=type(exc).__name__, label=descriptor.label,
+                    )
         return records, source_results
 
     def _catalogue_dataset_signature(self, library: Any) -> tuple[Any, ...]:
@@ -776,6 +1487,7 @@ class UnifiedResearchService:
             _sqlite_path_signature(study_path),
             _sqlite_path_signature(ckl_path),
             public_beta_signature(),
+            podcast_public.public_source_signature(),
             id(public_observations),
             id(get_biblical_place_markers),
             id(get_map_routes),
@@ -794,9 +1506,9 @@ class UnifiedResearchService:
             if gc_was_enabled:
                 gc.disable()
             try:
-                records, source_results = self._load_catalogue_sources(library)
+                records, source_results = self._load_catalogue_sources(library, compact=True)
                 templates = {source_id: dict(record) for source_id, record in source_results.items()}
-                deduped = _deduplicate(records)
+                deduped = _deduplicate_rows(records)
                 deduped.sort(key=lambda item: item["record_identity"])
                 new_index = _ResearchCatalogueIndex(
                     records=deduped,
@@ -808,7 +1520,11 @@ class UnifiedResearchService:
             finally:
                 if gc_was_enabled:
                     gc.enable()
-            if not any(template.get("status") == "failed" for template in templates.values()):
+            generic_ids = {source.source_id for source in podcast_public.snapshot().generic_sources}
+            if not any(
+                template.get("status") == "failed" and source_id not in generic_ids
+                for source_id, template in templates.items()
+            ):
                 self._catalogue_index = new_index
                 self._catalogue_index_signature = signature
             return new_index
@@ -857,11 +1573,10 @@ class UnifiedResearchService:
                     if search_text:
                         query_spans = _filter_reference_spans(search_text)
                         overlap_matches = index.reference_overlap_indices(query_spans) if query_spans else set()
-                        texts = index.ensure_searchable_texts()
-                        needle = search_text.casefold()
+                        text_matches = index.ensure_searchable_texts().matches(search_text)
                         base_matches = [
                             record_index for record_index in candidates
-                            if record_index in overlap_matches or needle in texts[record_index]
+                            if record_index in overlap_matches or record_index in text_matches
                         ]
                     else:
                         base_matches = candidates
@@ -869,13 +1584,12 @@ class UnifiedResearchService:
                 candidates = list(base_indices) if base_indices is not None else range(index.record_count)
                 query_spans = _filter_reference_spans(search_text)
                 overlap_matches = index.reference_overlap_indices(query_spans) if query_spans else set()
-                texts = index.ensure_searchable_texts()
-                needle = search_text.casefold()
+                text_matches = index.ensure_searchable_texts().matches(search_text)
                 base_matches = [
                     record_index for record_index in candidates
-                    if record_index in overlap_matches or needle in texts[record_index]
+                    if record_index in overlap_matches or record_index in text_matches
                 ]
-            facets = _facets_for_indices(index.records, base_matches)
+            facets = _facets_for_indices(index.rows, base_matches)
         else:
             base_matches = list(base_indices) if base_indices is not None else []
             facets = _clone_facets(index.scope_facets(scope_key, base_indices))
@@ -928,7 +1642,9 @@ class UnifiedResearchService:
             page_indices = matched[offset:offset + bounded_limit]
             matched_by_source = Counter(index.source_ids[record_index] for record_index in matched)
 
-        page = [index.records[record_index] for record_index in page_indices]
+        page = [index.materialize(record_index) for record_index in page_indices]
+        if search_text:
+            index.prime_canonical_search_cache(page_indices)
         known_more = offset + len(page) < known
         result_sources: list[dict[str, Any]] = []
         for source_id, template in index.source_templates.items():
@@ -1030,13 +1746,14 @@ def _source_result(
     reason: Any = None,
     reported_total: Any = None,
     draft_only: bool = False,
+    label: str | None = None,
 ) -> dict[str, Any]:
     status = "failed" if failed else "unavailable" if unavailable else "empty" if not records else "success"
     if not complete and not unavailable and not failed:
         status = "partial"
     return {
         "id": source_id,
-        "label": SOURCE_LABELS[source_id],
+        "label": label or SOURCE_LABELS.get(source_id, source_id),
         "status": status,
         "completeness": "complete" if complete else "unknown" if unavailable or failed else "partial",
         "total_matching_records": int(reported_total) if reported_total is not None and complete else len(records) if complete else None,
@@ -1356,6 +2073,118 @@ def _from_naked_bible(item: Mapping[str, Any], *, editorial: bool) -> dict[str, 
     return record
 
 
+def _from_podcast_public(item: Mapping[str, Any], *, source: Any) -> dict[str, Any]:
+    speaker = item.get("speaker") if isinstance(item.get("speaker"), Mapping) else {}
+    locators = item.get("source_locators") if isinstance(item.get("source_locators"), list) else []
+    relationships = item.get("scripture_relationships") if isinstance(item.get("scripture_relationships"), list) else []
+    references: list[dict[str, Any]] = []
+    for relationship in relationships:
+        if not isinstance(relationship, Mapping):
+            continue
+        references.append({
+            "reference": str(relationship.get("reference") or ""),
+            "relationship": str(relationship.get("relationship_type") or ""),
+            "relationship_basis": str(relationship.get("relationship_basis") or ""),
+            "reference_role": str(relationship.get("role") or ""),
+        })
+    if not references:
+        for role_key, relationship_type in (
+            ("primary_scripture_references", "primary_passage"),
+            ("related_scripture_references", "supporting_scripture"),
+        ):
+            for reference in item.get(role_key) or []:
+                if isinstance(reference, str) and reference.strip():
+                    references.append({
+                        "reference": reference.strip(),
+                        "relationship": relationship_type,
+                    })
+    locator_text = podcast_public.locator_text(locators)
+    observation_id = str(item.get("observation_id") or "")
+    episode_id = str(item.get("episode_id") or "")
+    episode_title = str(item.get("episode_title") or "Podcast observation")
+    publication_status = str(item.get("publication_status") or "eligible").strip().casefold()
+    community_review = publication_status == "community_review"
+    public_beta = publication_status in {"public_beta", "community_beta", "community_review"}
+    source_id = str(source.source_id)
+    source_label = str(source.label or source.source.get("name") or source_id)
+    disclosure = str(source.disclosure or item.get("ai_disclosure") or "")
+    record = _record(
+        source_id,
+        observation_id,
+        title=episode_title,
+        summary=item.get("observation") or "",
+        evidence=(item.get("evidence_classifications") or [""])[0],
+        references=references,
+        sources=[{
+            "id": f"{source_id}:episode:{episode_id}",
+            "title": episode_title,
+            "author": speaker.get("display_name"),
+            "publisher": source.source.get("name"),
+            "locator": locator_text,
+            "url": item.get("official_source_url"),
+            "source_type": "podcast_episode",
+        }],
+        subjects=item.get("research_subjects") or [],
+        record_kind="research_observation",
+        navigation={
+            "kind": "podcast_public_observation",
+            "target_id": observation_id,
+            "source_id": source_id,
+        },
+        relationship_basis=(
+            "recorded Scripture relationship" if references
+            else "general research without a supported passage anchor"
+        ),
+        review_status="draft" if public_beta else "reviewed",
+        content_status=(
+            publication_status if public_beta else "publication_eligible"
+        ),
+        qualifications=item.get("interpretive_qualifications") or [],
+        source_metadata={
+            "source_id": source_id,
+            "source_label": source_label,
+            "source_name": source.source.get("name"),
+            "source_attribution": source.source.get("attribution"),
+            "source_rights_statement": source.source.get("rights_statement"),
+            "source_disclosure": disclosure,
+            "speaker": speaker,
+            "episode_id": episode_id,
+            "episode_title": episode_title,
+            "official_source_url": item.get("official_source_url"),
+            "source_locators": locators,
+            "scripture_relationships": relationships,
+            "speaker_argument_summary": item.get("speaker_argument_summary"),
+            "evidence_boundary_note": item.get("evidence_boundary_note"),
+            "competing_interpretations": item.get("competing_interpretations") or [],
+            "interpretive_qualifications": item.get("interpretive_qualifications") or [],
+            "original_language_observations": item.get("original_language_observations") or [],
+            "ai_assisted": bool(item.get("ai_assisted")),
+            "ai_disclosure": item.get("ai_disclosure"),
+            "provenance": item.get("provenance") or {},
+            "publication_status": publication_status,
+            "review_label": item.get("review_label"),
+            "beta_disclosure": disclosure,
+            "rights_statement": item.get("rights_statement"),
+            "source_artifact_version": source.dataset.get("source_artifact_version"),
+            "source_artifact_sha256": source.artifact_sha256,
+        },
+        collection="",
+        draft_only=False,
+        raw_domain=source_label,
+        source_label=source_label,
+    )
+    record["publication_status"] = publication_status
+    record["review_label"] = item.get("review_label") or ""
+    record["beta_disclosure"] = disclosure
+    if public_beta:
+        record["public_beta"] = True
+        record["community_beta"] = True
+        record["community_review"] = community_review
+    if community_review:
+        record["community_review_collection"] = "community_review"
+    return record
+
+
 def _record(
     source_id: str,
     raw_id: str,
@@ -1380,6 +2209,7 @@ def _record(
     draft_only: bool = False,
     search_extra: Any = "",
     raw_domain: Any = "",
+    source_label: str | None = None,
     _normalized_references: list[dict[str, Any]] | None = None,
     _normalized_sources: list[dict[str, Any]] | None = None,
     _subject_ids: list[str] | None = None,
@@ -1396,7 +2226,7 @@ def _record(
         "record_identity": f"{source_id}|{raw_id}",
         "id": raw_id,
         "source_id": source_id,
-        "source_label": SOURCE_LABELS[source_id],
+        "source_label": source_label or SOURCE_LABELS.get(source_id, source_id),
         "title": str(title or "Research observation"),
         "summary": str(summary or ""),
         "record_kind": str(record_kind or "research_observation"),
@@ -1467,6 +2297,12 @@ def _normalize_references(values: Any) -> list[dict[str, Any]]:
             grounding_status = data.get("grounding_status")
             if grounding_status:
                 entry["grounding_status"] = grounding_status
+            relationship_basis = data.get("relationship_basis")
+            if relationship_basis:
+                entry["relationship_basis"] = relationship_basis
+            reference_role = data.get("reference_role")
+            if reference_role:
+                entry["reference_role"] = reference_role
         result.append(entry)
     return result
 
@@ -1633,12 +2469,16 @@ def _matches_text(
 
 
 def _facets(records: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+    labels = _source_label_map()
     subjects = Counter(subject for record in records for subject in record["subject_ids"])
     sources = Counter(record["source_id"] for record in records)
     evidence = Counter(record["evidence_classification"] for record in records if record.get("evidence_classification"))
     return {
         "subjects": [{"id": key, "label": SUBJECT_LABELS[key], "count": subjects[key]} for key, _ in SUBJECTS if subjects[key]],
-        "sources": [{"id": key, "label": SOURCE_LABELS[key], "count": sources[key]} for key in sorted(sources)],
+        "sources": [
+            {"id": key, "label": labels.get(key, key), "count": sources[key]}
+            for key in sorted(sources)
+        ],
         "evidence_classifications": [{"id": key, "label": key.replace("_", " "), "count": evidence[key]} for key in sorted(evidence)],
     }
 
@@ -1666,6 +2506,34 @@ def _deduplicate(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
             prior["original_relationship_types"] = list(dict.fromkeys([
                 *prior.get("original_relationship_types", []), *record["original_relationship_types"],
             ]))
+    return list(result.values())
+
+
+def _deduplicate_rows(records: list[Any]) -> list[Any]:
+    result: dict[str, Any] = {}
+    for record in records:
+        identity = str(record.get("record_identity") or "")
+        if not identity:
+            continue
+        prior = result.get(identity)
+        if prior is None:
+            result[identity] = record
+            continue
+        prior_full = deepcopy(_materialize_catalogue_row(prior))
+        incoming = _materialize_catalogue_row(record)
+        refs = _normalize_references([*prior_full.get("references", []), *incoming.get("references", [])])
+        prior_full["references"] = refs
+        if refs and prior_full.get("relationship_basis") == "no supported passage anchor recorded":
+            prior_full["relationship_basis"] = incoming.get("relationship_basis") or "recorded source relationship"
+        prior_full["subject_ids"] = list(dict.fromkeys([*prior_full.get("subject_ids", []), *incoming.get("subject_ids", [])]))
+        prior_full["subject_labels"] = [SUBJECT_LABELS[value] for value in prior_full["subject_ids"]]
+        prior_full["sources"] = _normalize_sources([*prior_full.get("sources", []), *incoming.get("sources", [])])
+        if incoming.get("original_relationship_types"):
+            prior_full["original_relationship_types"] = list(dict.fromkeys([
+                *prior_full.get("original_relationship_types", []),
+                *incoming["original_relationship_types"],
+            ]))
+        result[identity] = prior_full
     return list(result.values())
 
 

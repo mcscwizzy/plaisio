@@ -1,0 +1,242 @@
+{% extends "base.html" %}
+{% block title %}Research Quality{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <p class="eyebrow">Automated review aids — not scholarly approval</p>
+  <h1>Research Quality</h1>
+  <p class="lede">{{ view.disclaimer }}</p>
+</div>
+
+<form method="get" action="/quality" class="filters" aria-label="Filter quality signals by source">
+  <div class="field wide">
+    <label for="quality-source">Source</label>
+    <select id="quality-source" name="source_id">
+      <option value="">All sources</option>
+      {% for source in view.sources %}
+        <option value="{{ source.source_id }}" {% if view.source_filter == source.source_id %}selected{% endif %}>{{ source.name }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="field"><button type="submit">Filter quality report</button></div>
+  <div class="field"><a class="button secondary" href="/quality">Reset</a></div>
+</form>
+
+<section class="stats-grid" aria-label="Quality summary">
+  <article class="stat-card" data-testid="quality-observations">
+    <p class="stat-label">Observations checked</p>
+    <p class="stat-value">{{ view.report.observation_count }}</p>
+    <p class="stat-note">Synchronized accepted observations</p>
+  </article>
+  <article class="stat-card{% if view.duplicate_candidate_group_count %} warn{% endif %}" data-testid="quality-duplicates">
+    <p class="stat-label">Duplicate content groups</p>
+    <p class="stat-value">{{ view.duplicate_candidate_group_count }}</p>
+    <p class="stat-note">PRI5 duplicate/content candidates</p>
+  </article>
+  <article class="stat-card{% if view.conflict_group_count %} warn{% endif %}" data-testid="quality-conflicts">
+    <p class="stat-label">Conflicting interpretation overlaps</p>
+    <p class="stat-value">{{ view.conflict_group_count }}</p>
+    <p class="stat-note">Retained separately, manual review required</p>
+  </article>
+  <article class="stat-card{% if view.grounding_issues %} warn{% endif %}" data-testid="quality-grounding">
+    <p class="stat-label">Grounding issues</p>
+    <p class="stat-value">{{ view.grounding_issues|length }}</p>
+    <p class="stat-note">Automated grounding status or flags</p>
+  </article>
+  <article class="stat-card{% if view.missing_provenance %} warn{% endif %}" data-testid="quality-provenance">
+    <p class="stat-label">Missing provenance items</p>
+    <p class="stat-value">{{ view.missing_provenance|length }}</p>
+    <p class="stat-note">Locators, anchors, fingerprints, speaker, disclosure</p>
+  </article>
+  <article class="stat-card{% if view.incomplete_coverage %} warn{% endif %}" data-testid="quality-coverage">
+    <p class="stat-label">Incomplete coverage</p>
+    <p class="stat-value">{{ view.incomplete_coverage|length }}</p>
+    <p class="stat-note">{{ view.invalid_references|length }} observation validation issue(s)</p>
+  </article>
+</section>
+
+<section class="card" aria-labelledby="duplicate-heading" data-testid="quality-duplicate-section">
+  <h2 id="duplicate-heading">Duplicate candidates ({{ view.duplicate_candidate_group_count }})</h2>
+  <p class="hint">Exact or near-duplicate content groups are retained for human disposition. Content with conflicting interpretations appears as a conflicting-interpretation overlap and requires an explicit conflict disposition.</p>
+  {% for group in view.duplicate_candidates %}
+    <article class="card card-note">
+      <div class="badge-row">
+        <span class="badge warn">{{ group.kind.replace('_', ' ') }}</span>
+        <span class="badge neutral">{{ group.scope.replace('_', ' ') }}</span>
+        <span class="badge neutral">{{ group.member_count }} members</span>
+        <code>{{ group.group_id }}</code>
+      </div>
+      <p class="hint">Action: {{ group.action.replace('_', ' ') }} · auto-merged: {{ 'yes' if group.auto_combined else 'no' }} · auto-deleted: {{ 'yes' if group.auto_deleted else 'no' }} · manual review required: {{ 'yes' if group.manual_review_required else 'no' }}</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">Observation</th><th scope="col">Source / episode</th><th scope="col">Speaker</th><th scope="col">Scripture</th><th scope="col">Status</th></tr></thead>
+          <tbody>
+            {% for member in group.members %}
+              <tr>
+                <td><a href="/review?observation_id={{ member.observation_id|urlencode }}"><code>{{ member.observation_id }}</code></a></td>
+                <td><code>{{ member.source_id }}</code><br><code>{{ member.episode_id }}</code></td>
+                <td>{{ member.speaker.display_name if member.speaker else '—' }}<br><span class="hint">{{ member.speaker.attribution_status if member.speaker else '' }}</span></td>
+                <td>{{ member.primary_scripture_references|join(', ') or '—' }}</td>
+                <td><span class="badge neutral">draft: {{ member.review_status }}</span></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% if group.pair_relationships %}
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th scope="col">Pair</th><th scope="col">Exact</th><th scope="col">Similarity</th><th scope="col">Same speaker</th><th scope="col">Different speakers</th><th scope="col">Interpretations conflict</th><th scope="col">References conflict</th></tr></thead>
+            <tbody>
+              {% for pair in group.pair_relationships %}
+                <tr>
+                  <td><code>{{ pair.left_observation_id }}</code><br><code>{{ pair.right_observation_id }}</code></td>
+                  <td>{{ 'yes' if pair.exact else 'no' }}</td>
+                  <td>{{ pair.similarity }}</td>
+                  <td>{{ 'yes' if pair.same_speaker else 'no' }}</td>
+                  <td>{{ 'yes' if pair.different_speakers else 'no' }}</td>
+                  <td>{{ 'yes' if pair.interpretations_conflict else 'no' }}</td>
+                  <td>{{ 'yes' if pair.references_conflict else 'no' }}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% endif %}
+    </article>
+  {% else %}
+    <p class="muted">No duplicate content groups detected for this filter.</p>
+  {% endfor %}
+</section>
+
+<section class="card" aria-labelledby="conflict-heading" data-testid="quality-conflict-section">
+  <h2 id="conflict-heading">Conflicting interpretations ({{ view.conflict_group_count }})</h2>
+  {% if view.conflict_candidates %}
+    {% for group in view.conflict_candidates %}
+      <article class="card card-note">
+        <p><span class="badge warn">{{ group.kind.replace('_', ' ') }}</span> <span class="badge neutral">{{ group.scope.replace('_', ' ') }}</span> <code>{{ group.group_id }}</code> · {{ group.action.replace('_', ' ') }}</p>
+        <ul>
+          {% for member in group.members %}
+            <li><a href="/review?observation_id={{ member.observation_id|urlencode }}"><code>{{ member.observation_id }}</code></a> · {{ member.episode_id }} · interpretations signature <code>{{ member.interpretations_signature_sha256|short_sha }}</code></li>
+          {% endfor %}
+        </ul>
+        <p class="hint">Compiler/duplicate engine reason codes: {{ group.reason_codes|join(', ') }}. Observations are never auto-combined or deleted.</p>
+      </article>
+    {% endfor %}
+  {% else %}
+    <p class="muted">No conflicting interpretation overlaps detected for this filter.</p>
+  {% endif %}
+</section>
+
+<section class="grid-2">
+  <article class="card" aria-labelledby="grounding-heading" data-testid="quality-grounding-section">
+    <h2 id="grounding-heading">Grounding issues ({{ view.grounding_issues|length }})</h2>
+    {% if view.grounding_issues %}
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">Observation</th><th scope="col">Grounding status</th><th scope="col">Flags</th><th scope="col">Review state</th></tr></thead>
+          <tbody>
+            {% for item in view.grounding_issues %}
+              <tr>
+                <td><a href="/review?observation_id={{ item.observation_id|urlencode }}"><code>{{ item.observation_id }}</code></a></td>
+                <td><span class="badge {{ item.automated_grounding_status }}">{{ item.automated_grounding_status.replace('_', ' ') }}</span></td>
+                <td>{{ item.flags|join(', ') if item.flags else '—' }}</td>
+                <td><span class="badge {{ item.review_state }}">{{ item.review_state.replace('_', ' ') }}</span></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="muted">No automated grounding issues for this filter.</p>
+    {% endif %}
+    <h3>Invalid references / structural validation ({{ view.invalid_references|length }})</h3>
+    {% if view.invalid_references %}
+      {% for item in view.invalid_references %}
+        <div class="notice error">
+          <p><a href="/review?observation_id={{ item.observation_id|urlencode }}"><code>{{ item.observation_id }}</code></a></p>
+          <ul class="error-list">
+            {% for err in item.errors %}
+              <li><code>{{ err.code }}</code>{% if err.path %} at <code>{{ err.path }}</code>{% endif %}: {{ err.message }}</li>
+            {% endfor %}
+          </ul>
+        </div>
+      {% endfor %}
+    {% else %}
+      <p class="muted">No structural validation errors detected in the stored observations.</p>
+    {% endif %}
+  </article>
+
+  <article class="card" aria-labelledby="provenance-heading" data-testid="quality-provenance-section">
+    <h2 id="provenance-heading">Missing provenance ({{ view.missing_provenance|length }})</h2>
+    {% if view.missing_provenance %}
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">Observation</th><th scope="col">Reasons</th><th scope="col">Locators</th><th scope="col">Review state</th></tr></thead>
+          <tbody>
+            {% for item in view.missing_provenance %}
+              <tr>
+                <td><a href="/review?observation_id={{ item.observation_id|urlencode }}"><code>{{ item.observation_id }}</code></a><br><span class="hint">{{ item.episode_id }}</span></td>
+                <td>{% for reason in item.reasons %}<span class="badge warn">{{ reason.replace('_', ' ') }}</span> {% endfor %}</td>
+                <td>{{ item.locator_count }}</td>
+                <td><span class="badge {{ item.review_state }}">{{ item.review_state.replace('_', ' ') }}</span></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="muted">No provenance warnings for this filter.</p>
+    {% endif %}
+    <p class="hint">Automated report counts: duplicate groups {{ view.report.duplicate_group_count }}, conflict overlaps {{ view.report.conflict_overlap_group_count }}, unanchored {{ view.report.unanchored_observation_ids|length }}, unconfirmed speaker {{ view.report.unconfirmed_speaker_observation_ids|length }}, missing AI disclosure {{ view.report.missing_ai_disclosure_observation_ids|length }}.</p>
+  </article>
+</section>
+
+<section class="card" aria-labelledby="coverage-heading" data-testid="quality-coverage-section">
+  <h2 id="coverage-heading">Incomplete coverage ({{ view.incomplete_coverage|length }})</h2>
+  {% if view.coverage_error %}
+    <div class="notice error">Coverage report error: {{ view.coverage_error }}</div>
+  {% endif %}
+  {% if view.coverage %}
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th scope="col">Job</th><th scope="col">Episode</th><th scope="col">Episode status</th><th scope="col">Coverage status</th><th scope="col">Complete</th><th scope="col">Chunks covered / total</th><th scope="col">Missing chunks</th><th scope="col">Completion conflict</th><th scope="col">Checkpoints</th></tr></thead>
+        <tbody>
+          {% for row in view.coverage %}
+            <tr>
+              <td><a href="/queue?job_id={{ row.job_id|urlencode }}">{{ row.job_id }}</a><br><span class="badge {{ row.job_status }}">{{ row.job_status.replace('_', ' ') }}</span></td>
+              <td><code>{{ row.episode_id }}</code></td>
+              <td><span class="badge {{ row.episode_status }}">{{ row.episode_status.replace('_', ' ') }}</span></td>
+              <td>{{ row.coverage_status }}</td>
+              <td><span class="badge {{ 'ok' if row.complete else 'warn' }}">{{ 'yes' if row.complete else 'no' }}</span></td>
+              <td>{{ row.covered_chunk_indices|length }} / {{ row.total_chunks }}</td>
+              <td>{{ row.missing_chunk_indices|join(', ') if row.missing_chunk_indices else '—' }}</td>
+              <td>{{ 'yes' if row.completion_claim_conflict else 'no' }}</td>
+              <td>{{ row.accepted_checkpoint_count }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="muted">No job coverage reports are available.</p>
+  {% endif %}
+  {% if view.report.episodes %}
+    <h3>Per-episode report</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th scope="col">Episode</th><th scope="col">Observations</th><th scope="col">Review states</th><th scope="col">Grounding statuses</th></tr></thead>
+        <tbody>
+          {% for key, item in view.report.episodes.items() %}
+            <tr>
+              <td><code>{{ item.episode_id }}</code></td>
+              <td>{{ item.observation_count }}</td>
+              <td>{% for state, count in item.review_states.items() %}<span class="badge {{ state }}">{{ state.replace('_', ' ') }}: {{ count }}</span> {% endfor %}</td>
+              <td>{% for status, count in item.grounding_statuses.items() %}<span class="badge {{ status }}">{{ status.replace('_', ' ') }}: {{ count }}</span> {% endfor %}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+</section>
+{% endblock %}

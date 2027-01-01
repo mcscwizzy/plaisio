@@ -378,7 +378,7 @@ def test_lx6_offline_manifest_exposes_optional_lexicon_pack():
     assert "lexicon" in manifest["offline_boundary"]["available"]
     assert "lexiconPack" in manifest["client_stores"]
     packs = {pack["id"]: pack for pack in manifest["packs"]}
-    assert list(packs) == ["core", "study", "maps", "sources", "archaeology", "lexicon"]
+    assert list(packs) == ["core", "study", "maps", "sources", "archaeology", "lexicon", "podcast_public"]
     assert packs["core"]["required"] is True
     lexicon = packs["lexicon"]
     assert lexicon["required"] is False
@@ -732,7 +732,7 @@ def test_lx6_offline_pack_is_opt_in_and_service_worker_never_caches_it():
     assert 'cache: "no-store"' in sw
     assert "lexicon-offline.js?v=20261227lx6" in sw
     assert "lexicon-offline-pack.js?v=20261227lx6" in sw
-    assert 'const CACHE_VERSION = "v89"' in sw
+    assert 'const CACHE_VERSION = "v90"' in sw
     assert "lexicon-offline-pack.js" in template
     # Script order: offline DB and engine load before the pack manager, and the
     # manager loads before workspace initialization.

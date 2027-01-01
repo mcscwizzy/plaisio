@@ -50,6 +50,7 @@
     passage_maps: "Maps",
     archaeology_passage_resolver: "Archaeology sources",
     naked_bible_podcast: "Naked Bible Podcast",
+    podcast_public: "Podcast research",
   };
   const PHYSICAL_GEOGRAPHY = new Set([
     "physical_place", "physical_region", "political_territory", "route", "archaeological_site",
@@ -2077,6 +2078,10 @@
     if (navigation.kind === "canonical_object") return {label: "Open research record"};
     if (navigation.kind === "archaeology_item") return {label: "Open archaeology record"};
     if (navigation.kind === "naked_bible_observation") return {label: "Open Naked Bible observation"};
+    if (navigation.kind === "podcast_public_observation") {
+      const sourceLabel = readerText(item?.source_label || item?.source_metadata?.source_label) || "podcast research";
+      return {label: `Open ${sourceLabel} observation`};
+    }
     if (
       navigation.selection_required === true
       && ["map_place", "map_route", "map_record", "map_manuscript"].includes(navigation.kind)
@@ -2221,7 +2226,8 @@
       appendCurationSummary(document, view, followedRelationship.curation, {trail, options, relationship: followedRelationship});
     }
 
-    const category = readerText(item?.domain).toLowerCase() === "naked_bible"
+    const itemDomain = readerText(item?.domain).toLowerCase();
+    const category = ["naked_bible", "podcast_public"].includes(itemDomain)
       ? readerEvidenceLabel(item)
       : evidenceCategoryLabel(item);
     if (category && category !== "Evidence type not recorded") appendTextElement(document, view, "p", category, "narrative-explorer-evidence-distinction");
@@ -2404,7 +2410,7 @@
     const domain = readerText(item?.domain).toLowerCase();
     if (domain === "maps") return item?.record_kind === "route" ? "Map route record" : "Map place record";
     if (domain === "archaeology") return "Archaeology record";
-    if (domain === "naked_bible") return nakedBibleEvidenceLabel(item);
+    if (["naked_bible", "podcast_public"].includes(domain)) return nakedBibleEvidenceLabel(item);
     if (domain && domain !== "ckl") return "Related source record";
     return evidenceCategoryLabel(item);
   }

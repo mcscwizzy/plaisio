@@ -161,7 +161,7 @@ profiles therefore request the current research interface instead of reusing
 stale versions, while upgrades remove only old shell/static caches and preserve
 `bhf-api-v*` responses and IndexedDB personal study data (notes, highlights,
 saved studies, imported translations, and offline packs). The current shell
-cache is `bhf-shell-v89` and `bhf-static-v89`. Reader accessibility refinements
+cache is `bhf-shell-v90` and `bhf-static-v90`. Reader accessibility refinements
 refresh `style.css`, `styles/fonts.css`, `styles/reader.css`,
 `styles/companion.css`, `reader-appearance.js`, `htmx-lite.js`, and
 `study-companion.js` with `20261228reader1` keys, and precache the self-hosted

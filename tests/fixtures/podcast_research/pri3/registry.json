@@ -1,0 +1,129 @@
+{
+  "schema_version": "1.0",
+  "registry_revision": 1,
+  "sources": [
+    {
+      "schema_version": "1.0",
+      "source_id": "pri3-teaching",
+      "collection_id": "pri3-teaching",
+      "podcast": {
+        "name": "PRI3 Synthetic Teaching Podcast",
+        "publisher": "Example Media (synthetic)",
+        "hosts": [
+          {
+            "person_id": "pri3-teaching:person:teacher-one",
+            "name": "Teacher One (synthetic)",
+            "role": "host"
+          }
+        ],
+        "guests": [],
+        "official_website": "https://teaching.example.invalid/",
+        "rss_feed_url": "https://teaching.example.invalid/feed.xml",
+        "language": "en",
+        "series": [
+          {
+            "series_id": "pri3-teaching:main-series",
+            "title": "Main Series (synthetic)",
+            "hosts": [
+              "pri3-teaching:person:teacher-one"
+            ]
+          }
+        ]
+      },
+      "episode_id_policy": {
+        "scheme": "source-prefixed-hash",
+        "prefix": "pri3-teaching:ep-",
+        "identity_primary": "source_guid",
+        "identity_fallbacks": [
+          "canonical_episode_url",
+          "title_legacy"
+        ]
+      },
+      "official_hosts": [
+        "teaching.example.invalid"
+      ],
+      "episode_catalogue_path": null,
+      "episodes": [],
+      "seasons": [
+        {
+          "season_number": 1,
+          "title": "Season One (synthetic)"
+        }
+      ],
+      "transcript": {
+        "availability_policy": "official_link_only_until_rights_decided",
+        "locator_types": [
+          "page",
+          "timestamp",
+          "chunk",
+          "paragraph"
+        ],
+        "acquisition_method": "official_public_url",
+        "max_quotation_words": 0,
+        "quotation_requires_permission": true
+      },
+      "attribution": {
+        "display_name": "The Example Teaching Archive (synthetic)",
+        "required_text": "Synthetic example attribution: cite the podcast, episode title, speaker, and official episode link.",
+        "source_link_required": true
+      },
+      "rights": {
+        "acquisition": {
+          "status": "granted",
+          "scope": "Obtain the synthetic official transcript for local research processing.",
+          "evidence_ref": "synthetic-pri3-acquisition-grant-001",
+          "decided_at": "2026-02-01",
+          "decided_by": "Synthetic Reviewer",
+          "notes": "Synthetic fixture permission for PRI3 tests only."
+        },
+        "processing": {
+          "status": "granted",
+          "scope": "Process the synthetic transcript for research extraction, including AI-assisted processing.",
+          "evidence_ref": "synthetic-pri3-processing-grant-001",
+          "decided_at": "2026-02-01",
+          "decided_by": "Synthetic Reviewer",
+          "notes": "Synthetic fixture permission for PRI3 tests only."
+        },
+        "quotation": {
+          "status": "denied",
+          "scope": "Publish any verbatim excerpt. Default limit is zero words.",
+          "evidence_ref": "synthetic-pri3-quotation-denial-001",
+          "decided_at": "2026-02-01",
+          "decided_by": "Synthetic Reviewer",
+          "notes": "Synthetic fixture denial for PRI3 tests only."
+        },
+        "publication": {
+          "status": "unknown",
+          "scope": "Publish derived synthetic observations.",
+          "evidence_ref": null,
+          "decided_at": null,
+          "decided_by": null,
+          "notes": "Synthetic placeholder. No publication permission is claimed."
+        }
+      },
+      "provenance": {
+        "origin": "synthetic_fixture",
+        "discovered_via": "PRI3 synthetic fixture",
+        "discovered_at": "2026-02-01",
+        "notes": "Synthetic fixture for PRI3 stage tests only."
+      },
+      "fingerprints": {
+        "podcast_metadata_sha256": "2bd69e2d0f9d521a37724ede38dae091117275beb8d1798969bf08e999d078f6",
+        "episode_catalogue_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "last_reviewed_at": "2026-02-01"
+      },
+      "adapter": {
+        "id": "generic-rss-html",
+        "version": "1.0"
+      },
+      "publication": {
+        "allowed_channels": [
+          "draft_only"
+        ],
+        "disclosure": "Synthetic PRI3 fixture disclosure. Draft research only. Transcript reuse permission is synthetic and not real.",
+        "public_artifact_path": null
+      },
+      "revision": 1
+    }
+  ]
+}

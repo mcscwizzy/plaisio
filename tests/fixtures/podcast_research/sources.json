@@ -1,0 +1,466 @@
+{
+  "schema_version": "1.0",
+  "registry_revision": 1,
+  "sources": [
+    {
+      "schema_version": "1.0",
+      "source_id": "example-podcast",
+      "collection_id": "example-podcast",
+      "podcast": {
+        "name": "The Example Scripture Podcast",
+        "publisher": "Example Media (synthetic)",
+        "hosts": [
+          {
+            "person_id": "example-podcast:person:host-one",
+            "name": "Host One (synthetic)",
+            "role": "host"
+          }
+        ],
+        "guests": [
+          {
+            "person_id": "example-podcast:person:guest-one",
+            "name": "Guest One (synthetic)",
+            "role": "guest"
+          }
+        ],
+        "official_website": "https://example-podcast.example.invalid/",
+        "rss_feed_url": "https://example-podcast.example.invalid/feed.xml",
+        "language": "en",
+        "series": [
+          {
+            "series_id": "example-podcast:main-series",
+            "title": "Main Series (synthetic)",
+            "hosts": [
+              "example-podcast:person:host-one"
+            ]
+          }
+        ]
+      },
+      "episode_id_policy": {
+        "scheme": "source-prefixed-hash",
+        "prefix": "example-podcast:ep-",
+        "identity_primary": "source_guid",
+        "identity_fallbacks": [
+          "canonical_episode_url",
+          "title_legacy"
+        ]
+      },
+      "official_hosts": [
+        "example-podcast.example.invalid"
+      ],
+      "episode_catalogue_path": null,
+      "episodes": [
+        {
+          "schema_version": "1.0",
+          "episode_id": "example-podcast:ep-0001",
+          "series_id": "example-podcast:main-series",
+          "season_number": 1,
+          "episode_number": 1,
+          "title": "Synthetic Episode About a Passage",
+          "publication_date": "2026-01-15",
+          "episode_url": "https://example-podcast.example.invalid/episodes/0001",
+          "media_url": "https://example-podcast.example.invalid/media/0001.mp3",
+          "duration_seconds": 2520,
+          "duration_text": "42:00",
+          "speakers": [
+            {
+              "person_id": "example-podcast:person:host-one",
+              "role": "host"
+            },
+            {
+              "person_id": "example-podcast:person:guest-one",
+              "role": "guest"
+            }
+          ],
+          "contributors": [],
+          "source_guid": "synthetic-guid-0001",
+          "source_accessibility": "accessible",
+          "metadata_verification_status": "verified",
+          "verification_sources": [
+            "https://example-podcast.example.invalid/episodes/0001"
+          ],
+          "verified_at": "2026-01-20",
+          "transcript": {
+            "availability": "linked_unchecked",
+            "official_url": "https://example-podcast.example.invalid/transcripts/0001.pdf",
+            "locator_types": [
+              "page",
+              "timestamp",
+              "chunk",
+              "paragraph"
+            ],
+            "authorized_source_reference": "Synthetic official public episode transcript.",
+            "page_count": 20
+          },
+          "revision": 1,
+          "source_record_sha256": "baeeee530537ec7f3d2ac5fcd32b5bc950a158ac9c2ebe3d25add6be196c138c"
+        }
+      ],
+      "seasons": [
+        {
+          "season_number": 1,
+          "title": "Season One (synthetic)"
+        }
+      ],
+      "transcript": {
+        "availability_policy": "official_link_only_until_rights_decided",
+        "locator_types": [
+          "page",
+          "timestamp",
+          "chunk",
+          "paragraph"
+        ],
+        "acquisition_method": "official_public_url",
+        "max_quotation_words": 0,
+        "quotation_requires_permission": true
+      },
+      "attribution": {
+        "display_name": "The Example Scripture Podcast (synthetic)",
+        "required_text": "Synthetic example attribution: cite the podcast, episode title, speaker, and official episode link.",
+        "source_link_required": true
+      },
+      "rights": {
+        "acquisition": {
+          "status": "unknown",
+          "scope": "Obtain the official transcript for local research processing.",
+          "evidence_ref": null,
+          "decided_at": null,
+          "decided_by": null,
+          "notes": "Synthetic placeholder. No permission is claimed."
+        },
+        "processing": {
+          "status": "unknown",
+          "scope": "Process the transcript for research extraction, including AI-assisted processing.",
+          "evidence_ref": null,
+          "decided_at": null,
+          "decided_by": null,
+          "notes": "Synthetic placeholder. No permission is claimed."
+        },
+        "quotation": {
+          "status": "unknown",
+          "scope": "Publish any verbatim excerpt. Default limit is zero words.",
+          "evidence_ref": null,
+          "decided_at": null,
+          "decided_by": null,
+          "notes": "Synthetic placeholder. No permission is claimed."
+        },
+        "publication": {
+          "status": "unknown",
+          "scope": "Publish derived research observations, including offline/PWA availability.",
+          "evidence_ref": null,
+          "decided_at": null,
+          "decided_by": null,
+          "notes": "Synthetic placeholder. No permission is claimed."
+        }
+      },
+      "provenance": {
+        "origin": "synthetic_fixture",
+        "discovered_via": "PRI2 synthetic fixture",
+        "discovered_at": "2026-02-01",
+        "notes": "Synthetic fixture for PRI2 validation tests only."
+      },
+      "fingerprints": {
+        "podcast_metadata_sha256": "b096476d1d98bd62537c6d87deed042dae364714a939e2a7fd648a2d9d95516d",
+        "episode_catalogue_sha256": "d0f4e70bb89e5777892f3a33f982d6673543a3de576954bb8dbf1ed2735218e5",
+        "last_reviewed_at": "2026-02-01"
+      },
+      "adapter": {
+        "id": "generic-rss-html",
+        "version": "1.0"
+      },
+      "publication": {
+        "allowed_channels": [
+          "draft_only"
+        ],
+        "disclosure": "Synthetic example disclosure. AI-assisted draft research. Not formally reviewed scholarship. Transcript reuse permission is not verified.",
+        "public_artifact_path": null
+      },
+      "revision": 1
+    },
+    {
+      "schema_version": "1.0",
+      "source_id": "example-teaching",
+      "collection_id": "example-teaching",
+      "podcast": {
+        "name": "The Example Teaching Archive",
+        "publisher": "Example Media (synthetic)",
+        "hosts": [
+          {
+            "person_id": "example-teaching:person:teacher-one",
+            "name": "Teacher One (synthetic)",
+            "role": "host"
+          }
+        ],
+        "guests": [],
+        "official_website": "https://teaching.example.invalid/",
+        "rss_feed_url": "https://teaching.example.invalid/feed.xml",
+        "language": "en",
+        "series": [
+          {
+            "series_id": "example-teaching:main-series",
+            "title": "Main Series (synthetic)",
+            "hosts": [
+              "example-teaching:person:teacher-one"
+            ]
+          }
+        ]
+      },
+      "episode_id_policy": {
+        "scheme": "source-prefixed-hash",
+        "prefix": "example-teaching:ep-",
+        "identity_primary": "source_guid",
+        "identity_fallbacks": [
+          "canonical_episode_url",
+          "title_legacy"
+        ]
+      },
+      "official_hosts": [
+        "teaching.example.invalid"
+      ],
+      "episode_catalogue_path": null,
+      "episodes": [
+        {
+          "schema_version": "1.0",
+          "episode_id": "example-teaching:ep-0001",
+          "series_id": "example-teaching:main-series",
+          "season_number": 1,
+          "episode_number": 1,
+          "title": "Synthetic Teaching Episode",
+          "publication_date": "2026-01-15",
+          "episode_url": "https://teaching.example.invalid/episodes/0001",
+          "media_url": "https://teaching.example.invalid/media/0001.mp3",
+          "duration_seconds": 3600,
+          "duration_text": "60:00",
+          "speakers": [
+            {
+              "person_id": "example-teaching:person:teacher-one",
+              "role": "teacher"
+            }
+          ],
+          "contributors": [],
+          "source_guid": "synthetic-guid-teaching-0001",
+          "source_accessibility": "accessible",
+          "metadata_verification_status": "verified",
+          "verification_sources": [
+            "https://teaching.example.invalid/episodes/0001"
+          ],
+          "verified_at": "2026-01-20",
+          "transcript": {
+            "availability": "linked_unchecked",
+            "official_url": "https://teaching.example.invalid/transcripts/0001.pdf",
+            "locator_types": [
+              "page",
+              "chunk",
+              "paragraph"
+            ],
+            "authorized_source_reference": "Synthetic official public episode transcript.",
+            "page_count": 12
+          },
+          "revision": 1,
+          "source_record_sha256": "367bb1154f6cd04f9e3227e3a5154ecc86a562e6a10ef275da64d45142d003e0"
+        }
+      ],
+      "seasons": [
+        {
+          "season_number": 1,
+          "title": "Season One (synthetic)"
+        }
+      ],
+      "transcript": {
+        "availability_policy": "official_link_only_until_rights_decided",
+        "locator_types": [
+          "page",
+          "chunk",
+          "paragraph"
+        ],
+        "acquisition_method": "official_public_url",
+        "max_quotation_words": 0,
+        "quotation_requires_permission": true
+      },
+      "attribution": {
+        "display_name": "The Example Teaching Archive (synthetic)",
+        "required_text": "Synthetic example attribution: cite the podcast, episode title, speaker, and official episode link.",
+        "source_link_required": true
+      },
+      "rights": {
+        "acquisition": {
+          "status": "granted",
+          "scope": "Obtain the synthetic official transcript for local research processing.",
+          "evidence_ref": "synthetic-acquisition-rule-001",
+          "decided_at": "2026-02-01",
+          "decided_by": "Synthetic Reviewer",
+          "notes": "Synthetic fixture permission record for tests only."
+        },
+        "processing": {
+          "status": "granted",
+          "scope": "Process the synthetic transcript for research extraction, including AI-assisted processing.",
+          "evidence_ref": "synthetic-processing-rule-001",
+          "decided_at": "2026-02-01",
+          "decided_by": "Synthetic Reviewer",
+          "notes": "Synthetic fixture permission record for tests only."
+        },
+        "quotation": {
+          "status": "denied",
+          "scope": "Publish any verbatim excerpt. Default limit is zero words.",
+          "evidence_ref": "synthetic-quotation-denial-001",
+          "decided_at": "2026-02-01",
+          "decided_by": "Synthetic Reviewer",
+          "notes": "Synthetic fixture denial for tests only."
+        },
+        "publication": {
+          "status": "granted",
+          "scope": "Publish derived synthetic observations in the community beta fixture channel.",
+          "evidence_ref": "synthetic-publication-grant-001",
+          "decided_at": "2026-02-02",
+          "decided_by": "Synthetic Reviewer",
+          "notes": "Synthetic fixture permission record for tests only."
+        }
+      },
+      "provenance": {
+        "origin": "synthetic_fixture",
+        "discovered_via": "PRI2 synthetic fixture",
+        "discovered_at": "2026-02-01",
+        "notes": "Synthetic fixture for PRI2 validation tests only."
+      },
+      "fingerprints": {
+        "podcast_metadata_sha256": "703f72d394c8a4927b59d9df6229a37b50a00f3f3fa3c31a5705ba4633e92857",
+        "episode_catalogue_sha256": "b61442b63377b0185f16fd2732d387eccbbbc4f6abdcbc44f69c974fd63d310d",
+        "last_reviewed_at": "2026-02-01"
+      },
+      "adapter": {
+        "id": "generic-rss-html",
+        "version": "1.0"
+      },
+      "publication": {
+        "allowed_channels": [
+          "draft_only",
+          "community_beta"
+        ],
+        "disclosure": "Synthetic example disclosure. AI-assisted draft research. Not formally reviewed scholarship. Transcript reuse permission is not verified.",
+        "public_artifact_path": null
+      },
+      "revision": 1
+    },
+    {
+      "schema_version": "1.0",
+      "source_id": "example-interviews",
+      "collection_id": "example-interviews",
+      "podcast": {
+        "name": "Example Interview Podcast",
+        "publisher": "Example Media (synthetic)",
+        "hosts": [
+          {
+            "person_id": "example-interviews:person:interviewer-one",
+            "name": "Interviewer One (synthetic)",
+            "role": "host"
+          }
+        ],
+        "guests": [],
+        "official_website": "https://interviews.example.invalid/",
+        "rss_feed_url": "https://interviews.example.invalid/feed.xml",
+        "language": "en",
+        "series": [
+          {
+            "series_id": "example-interviews:main-series",
+            "title": "Main Series (synthetic)",
+            "hosts": [
+              "example-interviews:person:interviewer-one"
+            ]
+          }
+        ]
+      },
+      "episode_id_policy": {
+        "scheme": "source-prefixed-hash",
+        "prefix": "example-interviews:ep-",
+        "identity_primary": "source_guid",
+        "identity_fallbacks": [
+          "canonical_episode_url",
+          "title_legacy"
+        ]
+      },
+      "official_hosts": [
+        "interviews.example.invalid"
+      ],
+      "episode_catalogue_path": "tests/fixtures/podcast_research/catalogues/example-interviews-episodes.json",
+      "episodes": null,
+      "seasons": [
+        {
+          "season_number": 1,
+          "title": "Season One (synthetic)"
+        }
+      ],
+      "transcript": {
+        "availability_policy": "official_link_only_until_rights_decided",
+        "locator_types": [
+          "timestamp",
+          "paragraph"
+        ],
+        "acquisition_method": "official_public_url",
+        "max_quotation_words": 0,
+        "quotation_requires_permission": true
+      },
+      "attribution": {
+        "display_name": "Example Interview Podcast (synthetic)",
+        "required_text": "Synthetic example attribution: cite the podcast, episode title, speaker, and official episode link.",
+        "source_link_required": true
+      },
+      "rights": {
+        "acquisition": {
+          "status": "unknown",
+          "scope": "Obtain the official transcript for local research processing.",
+          "evidence_ref": null,
+          "decided_at": null,
+          "decided_by": null,
+          "notes": "Synthetic placeholder. No permission is claimed."
+        },
+        "processing": {
+          "status": "unknown",
+          "scope": "Process the transcript for research extraction, including AI-assisted processing.",
+          "evidence_ref": null,
+          "decided_at": null,
+          "decided_by": null,
+          "notes": "Synthetic placeholder. No permission is claimed."
+        },
+        "quotation": {
+          "status": "unknown",
+          "scope": "Publish any verbatim excerpt. Default limit is zero words.",
+          "evidence_ref": null,
+          "decided_at": null,
+          "decided_by": null,
+          "notes": "Synthetic placeholder. No permission is claimed."
+        },
+        "publication": {
+          "status": "unknown",
+          "scope": "Publish derived research observations, including offline/PWA availability.",
+          "evidence_ref": null,
+          "decided_at": null,
+          "decided_by": null,
+          "notes": "Synthetic placeholder. No permission is claimed."
+        }
+      },
+      "provenance": {
+        "origin": "synthetic_fixture",
+        "discovered_via": "PRI2 synthetic fixture",
+        "discovered_at": "2026-02-01",
+        "notes": "Synthetic fixture for PRI2 validation tests only."
+      },
+      "fingerprints": {
+        "podcast_metadata_sha256": "998051367537751e686e18b7f53897a71405bbfd81b834c401206947f55ddb2a",
+        "episode_catalogue_sha256": "17dd008e58a8545b03fabe06016bb5f30652bb8fe617cb3e7d8d198bce9127ad",
+        "last_reviewed_at": "2026-02-01"
+      },
+      "adapter": {
+        "id": "generic-rss-html",
+        "version": "1.0"
+      },
+      "publication": {
+        "allowed_channels": [
+          "draft_only"
+        ],
+        "disclosure": "Synthetic example disclosure. AI-assisted draft research. Not formally reviewed scholarship. Transcript reuse permission is not verified.",
+        "public_artifact_path": null
+      },
+      "revision": 1
+    }
+  ]
+}

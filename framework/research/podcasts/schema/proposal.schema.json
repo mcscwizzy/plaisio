@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PLAISIO podcast worker proposal envelope",
+  "description": "Version 1.0 private proposal file. Proposal files are local state and never committed. proposal_sha256 is the canonical hash of this envelope excluding proposal_sha256 itself.",
+  "type": "object",
+  "required": [
+    "schema_version", "proposal_id", "job_id", "source_id", "episode_id",
+    "prompt_sha256", "input_fingerprint", "session", "proposed_at", "observations"
+  ],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "proposal_id": {"type": "string", "pattern": ":prop:.+:[0-9a-f]{8}$"},
+    "job_id": {"type": "string", "minLength": 1},
+    "source_id": {"type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"},
+    "episode_id": {"type": "string", "minLength": 1},
+    "prompt_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "input_fingerprint": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "proposal_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "session": {
+      "type": "object",
+      "required": ["worker_adapter", "model_label", "budget_minutes", "started_at", "ended_at"],
+      "properties": {
+        "worker_adapter": {"type": "string", "minLength": 1},
+        "session_id": {"type": ["string", "null"]},
+        "model_label": {"type": "string", "minLength": 1},
+        "budget_minutes": {"type": "integer", "minimum": 1},
+        "started_at": {"type": "string"},
+        "ended_at": {"type": ["string", "null"]}
+      },
+      "additionalProperties": false
+    },
+    "proposed_at": {"type": "string"},
+    "episode_coverage_notes": {"type": ["string", "null"]},
+    "chunk_coverage": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["chunk_index", "complete"],
+        "properties": {
+          "chunk_index": {"type": "integer", "minimum": 0},
+          "char_start": {"type": ["integer", "null"], "minimum": 0},
+          "char_end": {"type": ["integer", "null"], "minimum": 0},
+          "paragraph_start": {"type": ["integer", "null"], "minimum": 1},
+          "paragraph_end": {"type": ["integer", "null"], "minimum": 1},
+          "complete": {"type": "boolean"},
+          "notes": {"type": ["string", "null"]}
+        },
+        "additionalProperties": false
+      }
+    },
+    "observations": {
+      "type": "array",
+      "items": {"$ref": "observation.schema.json"}
+    },
+    "non_research_reason": {"type": ["string", "null"]}
+  },
+  "additionalProperties": false
+}

@@ -1,0 +1,561 @@
+{% extends "base.html" %}
+{% block title %}Editorial Review{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <p class="eyebrow">Human editorial review</p>
+  <h1>Editorial Review</h1>
+  <p class="lede">Inspect observations, source locators, Scripture relationships, automated grounding signals, revision comparisons, and audit history. Only a named human reviewer can edit observations or record approval, rejection, changes requested, or withholding. Automated signals never approve records.</p>
+</div>
+
+<form method="get" action="/review" class="filters" aria-label="Review filters">
+  <div class="field">
+    <label for="review-source">Source</label>
+    <select id="review-source" name="source_id">
+      <option value="">All sources</option>
+      {% for source in view.sources %}
+        <option value="{{ source.source_id }}" {% if view.filters.source_id == source.source_id %}selected{% endif %}>{{ source.name }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="field wide">
+    <label for="review-episode">Episode ID</label>
+    <input id="review-episode" name="episode_id" value="{{ view.filters.episode_id }}" placeholder="e.g. pri5-workshop:ep-duplicate-a">
+  </div>
+  <div class="field">
+    <label for="review-state">Review state</label>
+    <select id="review-state" name="review_state">
+      <option value="">Any</option>
+      {% for state in view.review_states %}
+        <option value="{{ state }}" {% if view.filters.review_state == state %}selected{% endif %}>{{ state.replace('_', ' ') }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="field">
+    <label class="checkbox-label"><input type="checkbox" name="pending_only" value="yes" {% if view.filters.pending_only %}checked{% endif %}> Pending only</label>
+  </div>
+  <div class="field"><button type="submit">Filter observations</button></div>
+  <div class="field"><a class="button secondary" href="/review">Reset</a></div>
+</form>
+
+<p class="hint" data-testid="review-count">Showing {{ view.listing.count }} observation(s) · pending in view: {{ view.listing.pending_count }} · sync created {{ view.sync_result.revisions_created }} revision(s) / {{ view.sync_result.observations_already_current }} already current.</p>
+
+{% if not can('review') %}
+  <div class="notice warning">Read-only session: sign in with the human reviewer token to edit observations, compare decisions, or record editorial decisions.</div>
+{% endif %}
+
+{% if view.inspection %}
+  {% set obs = view.inspection %}
+  {% set observation = obs.observation %}
+  {% set grounding = obs.grounding %}
+  {% set duplicate_signals = obs.duplicate_signals %}
+  {% set locators = obs.locators %}
+  <article class="card" aria-labelledby="observation-heading" data-testid="observation-detail">
+    <div class="section-heading">
+      <div>
+        <p class="eyebrow">Observation review</p>
+        <h2 id="observation-heading" class="break">{{ (observation.observation or 'Research claim')[:110] }}{% if (observation.observation or '')|length > 110 %}…{% endif %}</h2>
+      </div>
+      <a class="button secondary compact" href="/review?source_id={{ view.filters.source_id|urlencode }}">Back to observation list</a>
+    </div>
+    <div class="badge-row">
+      <span class="badge {{ obs.review_state }}">{{ obs.review_state.replace('_', ' ') }}</span>
+      <span class="badge {{ 'ok' if obs.approval_binding_valid else 'warn' }}">approval binding {{ 'valid' if obs.approval_binding_valid else 'not valid' }}</span>
+      <span class="badge neutral">revision {{ obs.revision }}</span>
+      <span class="badge {{ grounding.automated_grounding_status }}">grounding: {{ grounding.automated_grounding_status.replace('_', ' ') }}</span>
+      <span class="badge neutral">{{ observation.speaker.display_name if observation.speaker else 'speaker unknown' }}</span>
+    </div>
+    <p><strong>Podcast and episode:</strong> {{ obs.source_name or obs.source_id }} · {{ obs.episode_title or observation.episode_id }}</p>
+    <h3>Research claim</h3>
+    <div class="observation-text" data-testid="observation-text">{{ observation.observation }}</div>
+    <div class="action-row review-quick-actions" aria-label="Editorial actions">
+      {% if can('review') %}
+        <a class="button compact" href="/review?observation_id={{ obs.observation_id|urlencode }}&decision=approved#decision-heading" data-decision-shortcut="approved">Approve…</a>
+        <a class="button secondary compact" href="#edit-heading" data-decision-shortcut="edit">Edit…</a>
+        <a class="button secondary compact" href="/review?observation_id={{ obs.observation_id|urlencode }}&decision=rejected#decision-heading" data-decision-shortcut="rejected">Reject…</a>
+        <a class="button secondary compact" href="/review?observation_id={{ obs.observation_id|urlencode }}&decision=withheld#decision-heading" data-decision-shortcut="withheld">Withhold…</a>
+      {% else %}
+        <span class="hint">Read-only session: reviewer actions require the human reviewer token.</span>
+      {% endif %}
+    </div>
+
+    <details>
+      <summary>Raw identifiers and provenance diagnostics</summary>
+      <div class="summary-grid">
+        <p><strong>Observation ID</strong><code>{{ obs.observation_id }}</code></p>
+        <p><strong>Source</strong><code>{{ obs.provenance.source_id }}</code></p>
+        <p><strong>Episode</strong><code>{{ obs.provenance.episode_id }}</code></p>
+        <p><strong>Official source URL</strong><span class="break">{{ obs.provenance.official_source_url or '—' }}</span></p>
+        <p><strong>Source registry revision</strong>{{ obs.provenance.source_registry_revision or '—' }}</p>
+        <p><strong>Proposal fingerprint</strong><code>{{ obs.provenance.proposal_sha256 or '—' }}</code></p>
+        <p><strong>Transcript fingerprint</strong><code>{{ obs.provenance.transcript_sha256 or '—' }}</code></p>
+        <p><strong>Checkpoint revision</strong>{{ obs.provenance.checkpoint_revision or '—' }}</p>
+        <p><strong>Content sha256</strong><code>{{ obs.content_sha256 }}</code></p>
+        <p><strong>Provenance sha256</strong><code>{{ obs.provenance_sha256 }}</code></p>
+      </div>
+    </details>
+    <h3>Evidence locators</h3>
+    {% if locators %}
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">Locator</th><th scope="col">Type</th><th scope="col">Reference</th><th scope="col">Basis / transcript</th></tr></thead>
+          <tbody>
+            {% for locator in locators %}
+              <tr>
+                <td><code>{{ locator.get('locator_id') or '—' }}</code></td>
+                <td>{{ locator.get('type') or locator.get('locator_type') or '—' }}</td>
+                <td>
+                  {% if locator.get('type') == 'page' %}page {{ locator.get('page') }}
+                  {% elif locator.get('type') == 'timestamp' %}{{ locator.get('timestamp_start') or locator.get('start_timestamp') or '' }}–{{ locator.get('timestamp_end') or locator.get('end_timestamp') or '' }}
+                  {% elif locator.get('type') == 'chunk' %}chunk {{ locator.get('chunk_index') }} · chars {{ locator.get('char_start') }}–{{ locator.get('char_end') }}
+                  {% elif locator.get('type') == 'paragraph' %}paragraphs {{ locator.get('paragraph_start') }}–{{ locator.get('paragraph_end') }}
+                  {% else %}—{% endif %}
+                </td>
+                <td>{{ locator.get('basis_note') or locator.get('excerpt') or locator.get('notes') or '—' }}{% if locator.get('official_source_url') %}<br><span class="hint break">{{ locator.get('official_source_url') }}</span>{% endif %}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="notice warning">No source locators are present for this observation.</div>
+    {% endif %}
+
+    <div class="grid-2">
+      <section>
+        <h3>Speaker and argument</h3>
+        <dl class="detail-list">
+          <dt>Display name</dt><dd>{{ observation.speaker.display_name if observation.speaker else '—' }}</dd>
+          <dt>Role</dt><dd>{{ observation.speaker.role if observation.speaker else '—' }}</dd>
+          <dt>Attribution</dt><dd><span class="badge {{ 'warn' if observation.speaker and observation.speaker.attribution_status == 'unconfirmed' else 'ok' }}">{{ observation.speaker.attribution_status if observation.speaker else '—' }}</span></dd>
+          <dt>Person ID</dt><dd><code>{{ observation.speaker.person_id if observation.speaker and observation.speaker.person_id else '—' }}</code></dd>
+          <dt>Speaker argument</dt><dd>{{ observation.speaker_argument.summary if observation.speaker_argument else '—' }}</dd>
+          <dt>Anchor status</dt><dd>{{ observation.anchor_status or '—' }}</dd>
+          <dt>AI-assisted</dt><dd>{{ 'yes' if observation.ai_assisted else 'no' }}</dd>
+          <dt>AI disclosure</dt><dd>{{ observation.ai_disclosure or '—' }}</dd>
+          <dt>Evidence boundary</dt><dd>{{ observation.evidence_boundary_note or '—' }}</dd>
+        </dl>
+      </section>
+      <section>
+        <h3>Scripture relationships and grounding</h3>
+        <p><strong>Primary references:</strong> {{ observation.primary_scripture_references|join(', ') or '—' }}</p>
+        <p><strong>Related references:</strong> {{ observation.related_scripture_references|join(', ') or '—' }}</p>
+        {% if observation.scripture_relationships %}
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th scope="col">Reference</th><th scope="col">Role</th><th scope="col">Type</th><th scope="col">Basis</th><th scope="col">Locator</th></tr></thead>
+              <tbody>
+                {% for rel in observation.scripture_relationships %}
+                  <tr>
+                    <td>{{ rel.reference }}</td>
+                    <td>{{ rel.role }}</td>
+                    <td>{{ rel.relationship_type }}</td>
+                    <td>{{ rel.relationship_basis or rel.get('basis') or '—' }} · {{ rel.basis_note or '' }}</td>
+                    <td><code>{{ rel.source_locator_id or '—' }}</code></td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        {% endif %}
+        <p><strong>Automated grounding status:</strong> <span class="badge {{ grounding.automated_grounding_status }}">{{ grounding.automated_grounding_status.replace('_', ' ') }}</span> · reviewed: {{ 'yes' if grounding.reviewed else 'no' }} · truth established: {{ 'yes' if grounding.truth_established else 'no' }} · publication eligibility granted: {{ 'yes' if grounding.publication_eligibility_granted else 'no' }}</p>
+        <p class="hint">Lexical overlap alone establishes truth: {{ 'yes' if grounding.lexical_overlap_alone_establishes_truth else 'no' }}.</p>
+        {% if grounding.flags %}<p><strong>Grounding flags:</strong> {% for flag in grounding.flags %}<span class="badge warn">{{ flag }}</span> {% endfor %}</p>{% endif %}
+        {% if grounding.issues %}
+          <ul>
+            {% for issue in grounding.issues %}<li><code>{{ issue.code or 'issue' }}</code> {{ issue.message or issue }}</li>{% endfor %}
+          </ul>
+        {% endif %}
+        {% if grounding.untrusted_instruction_candidates %}
+          <div class="notice warning"><strong>Untrusted instruction candidates detected:</strong> {{ grounding.untrusted_instruction_candidates|join('; ') }}</div>
+        {% endif %}
+        {% if grounding.relationship_checks %}
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th scope="col">Reference</th><th scope="col">Basis</th><th scope="col">Type</th><th scope="col">Term check</th><th scope="col">Locator</th><th scope="col">Issues</th></tr></thead>
+              <tbody>
+                {% for check in grounding.relationship_checks %}
+                  <tr>
+                    <td>{{ check.reference }}</td>
+                    <td>{{ check.relationship_basis }}</td>
+                    <td>{{ check.relationship_type }}</td>
+                    <td>{{ check.term_check }}{% if check.term_found %} · term found{% endif %}</td>
+                    <td><code>{{ check.locator_id or '—' }}</code></td>
+                    <td>{{ check.issues|join(', ') if check.issues else '—' }}</td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        {% endif %}
+        <p><strong>Review state:</strong> <span class="badge {{ obs.review_state }}">{{ obs.review_state.replace('_', ' ') }}</span> · <strong>Reviewer identity present:</strong> {{ 'yes' if obs.reviewer_identity_present else 'no' }} · <strong>Reviewed at:</strong> {{ obs.reviewed_at or '—' }}</p>
+        {% if obs.binding and obs.binding.staleness_reasons %}
+          <div class="notice warning">Approval binding staleness: {{ obs.binding.staleness_reasons|join(', ') }}</div>
+        {% endif %}
+        <h3>Classification and grounding</h3>
+        <p><strong>Research subjects:</strong> {{ observation.research_subjects|join(', ') or '—' }}</p>
+        <p><strong>Evidence classifications:</strong> {{ observation.evidence_classifications|join(', ') or '—' }}</p>
+        <p><strong>Duplicate and conflict signals:</strong> {% if duplicate_signals.duplicate_signal %}<span class="badge warn">duplicate candidate</span>{% else %}<span class="badge neutral">no duplicate signal</span>{% endif %} {% if duplicate_signals.conflict_signal %}<span class="badge warn">conflicting interpretation overlap</span>{% else %}<span class="badge neutral">no conflict signal</span>{% endif %}</p>
+        <details>
+          <summary>Duplicate and conflict signal diagnostics</summary>
+          {% for group in duplicate_signals.groups %}
+            <p class="hint"><code>{{ group.group_id }}</code> · {{ group.kind }} · {{ group.scope }} · {{ group.action }}</p>
+          {% else %}
+            <p class="muted">No signal groups.</p>
+          {% endfor %}
+        </details>
+      </section>
+    </div>
+
+    <section class="card card-note" aria-labelledby="conflicts-heading" data-testid="observation-conflicts">
+      <h3 id="conflicts-heading">Conflicts and competing interpretations</h3>
+      <p>{% if duplicate_signals.conflict_signal %}<span class="badge warn">conflicting interpretation overlap</span>{% else %}<span class="badge neutral">no conflict signal</span>{% endif %}</p>
+      {% if observation.competing_interpretations %}
+        <ul>
+          {% for item in observation.competing_interpretations %}
+            <li><strong>{{ item.get('position') or item.get('view') or item.get('summary') or 'Interpretation' }}</strong>{% if item.get('advocate_or_tradition') %} · {{ item.get('advocate_or_tradition') }}{% endif %}{% if item.get('speaker_assessment') or item.get('speaker_position') %} · {{ item.get('speaker_assessment') or item.get('speaker_position') }}{% endif %}{% if item.get('basis') or item.get('evidence_note') %} · {{ item.get('basis') or item.get('evidence_note') }}{% endif %}</li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <p class="muted">No competing interpretations recorded.</p>
+      {% endif %}
+      {% if observation.interpretive_qualifications %}
+        <p><strong>Interpretive qualifications:</strong> {{ observation.interpretive_qualifications|join(' · ') }}</p>
+      {% endif %}
+    </section>
+
+    <details>
+      <summary>Verified evidence, qualifications, competing interpretations, and full observation JSON</summary>
+      <h3>Verified evidence</h3>
+      {% if observation.verified_evidence %}
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th scope="col">Statement</th><th scope="col">Status</th><th scope="col">Verification sources</th></tr></thead>
+            <tbody>
+              {% for item in observation.verified_evidence %}
+                <tr>
+                  <td>{{ item.statement }}</td>
+                  <td><span class="badge {{ 'ok' if item.verification_status in ['verified', 'partially_verified'] else 'warn' }}">{{ item.verification_status }}</span></td>
+                  <td>{{ item.verification_sources|join(', ') if item.verification_sources else '—' }}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% else %}
+        <p class="muted">No verified evidence entries recorded.</p>
+      {% endif %}
+      <h3>Interpretive qualifications</h3>
+      <p>{{ observation.interpretive_qualifications|join(' · ') if observation.interpretive_qualifications else '—' }}</p>
+      <h3>Competing interpretations</h3>
+      {% if observation.competing_interpretations %}
+        <ul>
+          {% for item in observation.competing_interpretations %}
+            <li><strong>{{ item.get('position') or item.get('view') or item.get('summary') or 'Interpretation' }}</strong>{% if item.get('advocate_or_tradition') %} · {{ item.get('advocate_or_tradition') }}{% endif %}{% if item.get('speaker_assessment') or item.get('speaker_position') %} · {{ item.get('speaker_assessment') or item.get('speaker_position') }}{% endif %}{% if item.get('basis') or item.get('evidence_note') %} · {{ item.get('basis') or item.get('evidence_note') }}{% endif %}</li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <p class="muted">None recorded.</p>
+      {% endif %}
+      <h3>Full observation JSON</h3>
+      <pre class="code-block">{{ obs.json_snapshot }}</pre>
+    </details>
+
+    <h3>Revision comparison</h3>
+    {% if obs.revisions|length > 1 %}
+      <form method="get" action="/review" class="filters" aria-label="Compare observation revisions">
+        <input type="hidden" name="observation_id" value="{{ obs.observation_id }}">
+        <div class="field">
+          <label for="compare-from">From revision</label>
+          <select id="compare-from" name="compare_from">
+            {% for rev in obs.revisions %}
+              <option value="{{ rev.revision }}" {% if view.compare and view.compare.from_revision == rev.revision %}selected{% endif %}>{{ rev.revision }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="field">
+          <label for="compare-to">To revision</label>
+          <select id="compare-to" name="compare_to">
+            {% for rev in obs.revisions %}
+              <option value="{{ rev.revision }}" {% if view.compare and view.compare.to_revision == rev.revision %}selected{% endif %}>{{ rev.revision }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="field"><button type="submit" class="secondary">Compare revisions</button></div>
+      </form>
+      {% if view.compare %}
+        <div class="card card-note">
+          <p><strong>Compare v{{ view.compare.from_revision }} → v{{ view.compare.to_revision }}</strong> · changed fields: {{ view.compare.changed_fields|join(', ') if view.compare.changed_fields else 'none' }} · material changed: {{ 'yes' if view.compare.material_changed else 'no' }} · approval invalidated: {{ 'yes' if view.compare.approval_invalidated else 'no' }}</p>
+          <pre class="code-block">{{ view.compare|pretty_json }}</pre>
+        </div>
+      {% endif %}
+    {% endif %}
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th scope="col">Revision</th><th scope="col">Parent</th><th scope="col">Created at</th><th scope="col">Created by</th><th scope="col">Actor kind</th><th scope="col">Change reason</th><th scope="col">Content sha</th></tr></thead>
+        <tbody>
+          {% for rev in obs.revisions|reverse %}
+            <tr>
+              <td>{{ rev.revision }}</td>
+              <td>{{ rev.parent_revision or '—' }}</td>
+              <td class="nowrap">{{ rev.created_at }}</td>
+              <td>{{ rev.created_by }}</td>
+              <td><span class="badge neutral">{{ rev.actor_kind }}</span></td>
+              <td>{{ rev.change_reason or '—' }}</td>
+              <td><code>{{ rev.content_sha256|short_sha }}</code></td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <h3>Review decisions and audit</h3>
+    {% if obs.decisions %}
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">Decision</th><th scope="col">Reviewer</th><th scope="col">Decided at</th><th scope="col">Revision</th><th scope="col">Dispositions</th><th scope="col">Notes</th></tr></thead>
+          <tbody>
+            {% for dec in obs.decisions|reverse %}
+              <tr>
+                <td><span class="badge {{ dec.decision }}">{{ dec.decision.replace('_', ' ') }}</span></td>
+                <td>{{ dec.reviewer_id }} <span class="badge neutral">{{ dec.actor_kind }}</span></td>
+                <td class="nowrap">{{ dec.decided_at }}</td>
+                <td>{{ dec.revision }}</td>
+                <td>grounding: {{ dec.grounding_disposition or '—' }}<br>duplicate: {{ dec.duplicate_disposition or '—' }}<br>conflict: {{ dec.conflict_disposition or '—' }}</td>
+                <td>{{ dec.notes or '—' }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="muted">No editorial decisions recorded for this observation.</p>
+    {% endif %}
+    {% if obs.audit_history %}
+      <details>
+        <summary>Audit events ({{ obs.audit_history|length }})</summary>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th scope="col">Timestamp</th><th scope="col">Actor</th><th scope="col">Kind</th><th scope="col">Action</th><th scope="col">Revision</th></tr></thead>
+            <tbody>
+              {% for event in obs.audit_history|reverse %}
+                <tr>
+                  <td class="nowrap">{{ event.timestamp }}</td>
+                  <td>{{ event.actor }}</td>
+                  <td>{{ event.actor_kind }}</td>
+                  <td><code>{{ event.action }}</code></td>
+                  <td>{{ event.revision or '—' }}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </details>
+    {% endif %}
+    {% if obs.validation_errors %}
+      <div class="notice error">
+        <strong>Structural validation errors:</strong>
+        <ul class="error-list">
+          {% for item in obs.validation_errors %}<li><code>{{ item.code }}</code>{% if item.path %} at <code>{{ item.path }}</code>{% endif %}: {{ item.message }}</li>{% endfor %}
+        </ul>
+      </div>
+    {% endif %}
+
+    {% if can('review') %}
+      <div class="grid-2">
+        <section class="card card-note" aria-labelledby="edit-heading">
+          <h2 id="edit-heading">Edit observation content</h2>
+          <p class="hint">Edits create a new append-only revision and invalidate any prior approval. Protected fields (review status, rights, provenance, identity, publication status) cannot be edited. Structural validation rejects malformed references, locators, speaker attribution, disclosure, and unverified evidence marked as verified.</p>
+          <form method="post" action="/review/{{ obs.observation_id|urlencode }}/edit" class="stack-form" data-loading-form>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <div class="field">
+              <label for="edit-reviewer">Human reviewer identity</label>
+              <input id="edit-reviewer" name="reviewer_id" required placeholder="Your name or human reviewer ID">
+            </div>
+            <div class="field">
+              <label for="edit-reason">Edit reason</label>
+              <input id="edit-reason" name="reason" required placeholder="Why is this revision needed?">
+            </div>
+            <div class="field">
+              <label for="edit-observation">Observation text</label>
+              <textarea id="edit-observation" name="observation" rows="4" required>{{ observation.observation }}</textarea>
+            </div>
+            <div class="field">
+              <label for="edit-boundary">Evidence boundary note</label>
+              <textarea id="edit-boundary" name="evidence_boundary_note" rows="2">{{ observation.evidence_boundary_note or '' }}</textarea>
+            </div>
+            <div class="field">
+              <label for="edit-disclosure">AI disclosure</label>
+              <input id="edit-disclosure" name="ai_disclosure" value="{{ observation.ai_disclosure or '' }}">
+            </div>
+            <div class="field">
+              <label for="edit-primary">Primary Scripture references (comma-separated normalized references)</label>
+              <input id="edit-primary" name="primary_scripture_references" value="{{ observation.primary_scripture_references|join(', ') }}">
+            </div>
+            <div class="field">
+              <label for="edit-related">Related Scripture references (comma-separated normalized references)</label>
+              <input id="edit-related" name="related_scripture_references" value="{{ observation.related_scripture_references|join(', ') }}">
+            </div>
+            <div class="field">
+              <label for="edit-subjects">Research subjects (comma-separated subject IDs)</label>
+              <input id="edit-subjects" name="research_subjects" value="{{ observation.research_subjects|join(', ') }}">
+            </div>
+            <div class="field">
+              <label for="edit-classifications">Evidence classifications (comma-separated)</label>
+              <input id="edit-classifications" name="evidence_classifications" value="{{ observation.evidence_classifications|join(', ') }}">
+            </div>
+            <details>
+              <summary>Advanced structured fields (JSON)</summary>
+              <div class="field">
+                <label for="edit-speaker-json">speaker JSON</label>
+                <textarea id="edit-speaker-json" name="speaker_json" rows="5">{{ obs.advanced_json.speaker_json }}</textarea>
+              </div>
+              <div class="field">
+                <label for="edit-argument-json">speaker_argument JSON (summary and source_locators)</label>
+                <textarea id="edit-argument-json" name="speaker_argument_json" rows="8">{{ obs.advanced_json.speaker_argument_json }}</textarea>
+              </div>
+              <div class="field">
+                <label for="edit-evidence-json">verified_evidence JSON</label>
+                <textarea id="edit-evidence-json" name="verified_evidence_json" rows="6">{{ obs.advanced_json.verified_evidence_json }}</textarea>
+              </div>
+              <div class="field">
+                <label for="edit-competing-json">competing_interpretations JSON</label>
+                <textarea id="edit-competing-json" name="competing_interpretations_json" rows="6">{{ obs.advanced_json.competing_interpretations_json }}</textarea>
+              </div>
+            </details>
+            <div class="action-row"><button type="submit">Save new revision</button></div>
+          </form>
+        </section>
+
+        <section class="card card-note" aria-labelledby="decision-heading">
+          <h2 id="decision-heading">Record editorial decision</h2>
+          <p class="hint">Human decision only. Approval is bound to the current revision, content hash, and provenance hash. If automated grounding is not confirmed, a reviewer grounding disposition may be required; duplicate or conflicting signals require explicit dispositions.</p>
+          <form method="post" action="/review/{{ obs.observation_id|urlencode }}/decision" class="stack-form" data-loading-form>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <div class="field">
+              <label for="decision-reviewer">Human reviewer identity</label>
+              <input id="decision-reviewer" name="reviewer_id" required placeholder="Your name or human reviewer ID">
+            </div>
+            <div class="field">
+              <label for="decision-value">Decision</label>
+              <select id="decision-value" name="decision" required>
+                <option value="">Select a decision</option>
+                {% for decision in view.decision_options %}
+                  <option value="{{ decision }}" {% if view.preselected_decision == decision %}selected{% endif %}>{{ decision.replace('_', ' ') }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="form-grid">
+              <div class="field">
+                <label for="decision-grounding">Grounding disposition</label>
+                <select id="decision-grounding" name="grounding_disposition">
+                  <option value="">— none —</option>
+                  {% for value in view.grounding_options %}
+                    <option value="{{ value }}" {% if value == 'accepted_with_limitations' and grounding.automated_grounding_status not in ['confirmed', 'not_applicable'] %}selected{% endif %}>{{ value.replace('_', ' ') }}</option>
+                  {% endfor %}
+                </select>
+              </div>
+              <div class="field">
+                <label for="decision-duplicate">Duplicate disposition</label>
+                <select id="decision-duplicate" name="duplicate_disposition">
+                  <option value="">— none —</option>
+                  {% for value in view.duplicate_options %}<option value="{{ value }}">{{ value.replace('_', ' ') }}</option>{% endfor %}
+                </select>
+              </div>
+              <div class="field">
+                <label for="decision-conflict">Conflict disposition</label>
+                <select id="decision-conflict" name="conflict_disposition">
+                  <option value="">— none —</option>
+                  {% for value in view.conflict_options %}<option value="{{ value }}">{{ value.replace('_', ' ') }}</option>{% endfor %}
+                </select>
+              </div>
+              <div class="field">
+                <label for="decision-label">Review label (optional)</label>
+                <input id="decision-label" name="review_label">
+              </div>
+            </div>
+            <div class="field">
+              <label for="decision-notes">Review notes (required for rejected, changes requested, withheld)</label>
+              <textarea id="decision-notes" name="notes" rows="3">{{ obs.review_notes or '' }}</textarea>
+            </div>
+            <label class="checkbox-label"><input type="checkbox" name="confirm" value="yes" data-confirm-checkbox> I confirm this is my explicit human editorial decision for revision {{ obs.revision }}.</label>
+            <div class="action-row"><button type="submit" data-confirm-submit disabled>Record editorial decision</button></div>
+          </form>
+        </section>
+      </div>
+    {% endif %}
+  </article>
+{% else %}
+  <section aria-labelledby="observation-list-heading">
+    <div class="section-heading">
+      <h2 id="observation-list-heading">Observations</h2>
+      <a href="/quality">Open Research Quality</a>
+    </div>
+    {% if can('review') %}
+      <form id="batch-review-form" method="post" action="/review/batch" class="card card-note stack-form" data-loading-form>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <h3>Explicit batch review</h3>
+        <p class="hint">Select observations below, then record a batch approval as a named human reviewer. Every selected observation passes the same approval preconditions; blocked observations are reported and never auto-approved.</p>
+        <div class="form-grid">
+          <div class="field">
+            <label for="batch-reviewer">Human reviewer identity</label>
+            <input id="batch-reviewer" name="reviewer_id" required placeholder="Your name or human reviewer ID">
+          </div>
+          <div class="field">
+            <label for="batch-grounding">Shared grounding disposition for batch approval</label>
+            <select id="batch-grounding" name="grounding_disposition">
+              <option value="">— none —</option>
+              {% for value in view.grounding_options %}<option value="{{ value }}">{{ value.replace('_', ' ') }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="field full">
+            <label for="batch-notes">Batch notes</label>
+            <textarea id="batch-notes" name="notes" rows="2"></textarea>
+          </div>
+        </div>
+        <label class="checkbox-label"><input type="checkbox" name="confirm" value="yes" data-confirm-checkbox> I confirm this explicit human batch approval for the selected observations.</label>
+        <div class="action-row"><button type="submit" data-confirm-submit disabled>Approve selected observations (batch)</button></div>
+    {% endif %}
+    {% for item in view.listing['items'] %}
+      <article class="episode-card" data-testid="observation-card">
+        <div class="badge-row">
+          {% if can('review') %}<input type="checkbox" name="observation_ids" value="{{ item.observation_id }}" aria-label="Select {{ item.observation_id }} for batch approval" form="batch-review-form">{% endif %}
+          <span class="badge {{ item.review_state }}">{{ item.review_state.replace('_', ' ') }}</span>
+          <span class="badge {{ item.automated_grounding_status }}">grounding: {{ item.automated_grounding_status.replace('_', ' ') }}</span>
+          {% if item.duplicate_signals.duplicate_signal %}<span class="badge warn">duplicate candidate</span>{% endif %}
+          {% if item.duplicate_signals.conflict_signal %}<span class="badge warn">conflicting interpretations</span>{% endif %}
+          <span class="badge neutral">revision {{ item.revision }}</span>
+        </div>
+        <p class="eyebrow">Research claim</p>
+        <h3 data-testid="observation-claim"><a href="/review?observation_id={{ item.observation_id|urlencode }}">{{ item.observation_preview or item.observation_id }}</a></h3>
+        <p class="meta"><strong>Podcast and episode:</strong> {{ item.source_name or item.source_id }} · {{ item.episode_title or item.episode_id }}</p>
+        <div class="summary-grid">
+          <p><strong>Scripture references</strong>{{ item.primary_scripture_references|join(', ') or '—' }}{% if item.related_scripture_references %} · related: {{ item.related_scripture_references|join(', ') }}{% endif %}</p>
+          <p><strong>Classification</strong>{{ item.evidence_classifications|join(', ') if item.evidence_classifications is defined else '—' }}</p>
+          <p><strong>Grounding</strong><span class="badge {{ item.automated_grounding_status }}">{{ item.automated_grounding_status.replace('_', ' ') }}</span>{% if item.grounding_flags %} · {{ item.grounding_flags|join(', ') }}{% endif %}</p>
+          <p><strong>Evidence locators</strong>{{ item.locator_count if item.locator_count is defined else (item.locators|length if item.locators is defined else 0) }} recorded</p>
+          <p><strong>Conflicts</strong>{% if item.duplicate_signals.conflict_signal %}<span class="badge warn">conflicting interpretations</span>{% else %}none detected{% endif %}{% if item.competing_interpretations %} · {{ item.competing_interpretations|length }} competing interpretation(s){% endif %}</p>
+        </div>
+        <details>
+          <summary>Speaker, raw identifiers, and detailed diagnostics</summary>
+          <p class="hint">Observation ID: <code>{{ item.observation_id }}</code> · episode ID: <code>{{ item.episode_id }}</code> · source ID: <code>{{ item.source_id }}</code></p>
+          <p class="hint">Speaker: {{ item.speaker.display_name if item.speaker else 'unknown' }}{% if item.speaker %} ({{ item.speaker.attribution_status }}){% endif %} · revision {{ item.revision }}{% if item.grounding_flags %} · grounding flags: {{ item.grounding_flags|join(', ') }}{% endif %}</p>
+        </details>
+        <p class="action-row">
+          <a class="button secondary compact" href="/review?observation_id={{ item.observation_id|urlencode }}">Inspect observation</a>
+          {% if can('review') %}
+            <a class="button compact" href="/review?observation_id={{ item.observation_id|urlencode }}&decision=approved#decision-heading">Approve…</a>
+            <a class="button secondary compact" href="/review?observation_id={{ item.observation_id|urlencode }}#edit-heading">Edit…</a>
+            <a class="button secondary compact" href="/review?observation_id={{ item.observation_id|urlencode }}&decision=rejected#decision-heading">Reject…</a>
+            <a class="button secondary compact" href="/review?observation_id={{ item.observation_id|urlencode }}&decision=withheld#decision-heading">Withhold…</a>
+          {% endif %}
+        </p>
+      </article>
+    {% else %}
+      <p class="muted">No observations match these filters. Complete a synthetic ingestion batch and ingest its proposals, or clear filters.</p>
+    {% endfor %}
+    {% if can('review') %}
+      </form>
+    {% endif %}
+  </section>
+{% endif %}
+{% endblock %}

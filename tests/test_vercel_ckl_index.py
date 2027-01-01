@@ -252,19 +252,14 @@ def test_vercel_config_runs_source_build_and_includes_ckl_and_tyndale_runtime_in
     )
     includes = vercel_config["functions"]["bhf_web/app.py"]["includeFiles"]
     assert isinstance(includes, str)
-    patterns = (
-        includes[1:-1].split(",")
-        if includes.startswith("{") and includes.endswith("}")
-        else [includes]
-    )
-    assert set(patterns) == {
-        "framework/canonical_library/**",
-        "framework/lexical/**",
-        "framework/commentary/data/tyndale.sqlite",
-        "bhf_web/data/naked_bible_public.json",
-        "bhf_web/data/naked_bible_public_beta.json",
-        "bhf_web/data/naked_bible_community_beta.json",
-    }
+    assert len(includes) <= 256
+    assert "bhf_web/data/**" not in includes
+    assert "framework/canonical_library/**" in includes
+    assert "framework/lexical/**" in includes
+    assert "framework/commentary/data/tyndale.sqlite" in includes
+    assert "bhf_web/data/naked_bible_*.json" in includes
+    assert "bhf_web/data/podcast_public_sources.json" in includes
+    assert "bhf_web/data/podcast-publication/*/*.{public,manifest}.json" in includes
     public_catalogue = repository_root / "bhf_web/data/naked_bible_public.json"
     assert public_catalogue.is_file()
     public_payload = json.loads(public_catalogue.read_text(encoding="utf-8"))

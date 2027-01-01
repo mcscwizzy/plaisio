@@ -212,6 +212,7 @@
             routeOptions.detailId,
             routeOptions.discoveryRelationship,
             routeOptions.detailSource,
+            routeOptions.sourceId,
           );
         } else if (resourceId === "naked_bible_preview") {
           await renderNakedBiblePassagePreview(selection, requestSequence, controller.signal);
@@ -1020,6 +1021,10 @@
         await openNakedBibleDetail(targetId);
         return true;
       }
+      if (destination.kind === "podcast_public_observation") {
+        await openNakedBibleDetail(targetId, null, "", destination.source_id || item.source_id || "");
+        return true;
+      }
       const physicalKinds = new Set([
         "physical_place", "physical_region", "political_territory", "route", "archaeological_site",
       ]);
@@ -1225,6 +1230,13 @@
                 targetId,
                 acknowledgeFocus: true,
               },
+            });
+          } else if (record.navigation?.kind === "podcast_public_observation"
+            || (record.source_id && !["canonical_knowledge_library", "archaeology", "naked_bible_podcast", "biblical_geography"].includes(record.source_id))) {
+            options.openResource?.("naked_bible", {
+              detailId: targetId,
+              sourceId: record.source_id || record.navigation?.source_id || "",
+              label: `${record.source_label || "Podcast"} observation`,
             });
           }
         },
@@ -2457,7 +2469,7 @@
     }
 
     function nakedBibleDetailBody(detail, discoveryRelationship = null) {
-      const title = detail.episode?.title || "Naked Bible Podcast observation";
+      const title = detail.episode?.title || detail.observation_title || "Podcast observation";
       const betaStatuses = ["public_beta", "community_review", "community_beta"];
       const communityReview = detail.community_review === true || detail.publication_status === "community_review" || detail.content_status === "community_review";
       const communityBeta = detail.publication_status === "community_beta" || detail.content_status === "community_beta" || detail.release === "community_beta";
@@ -2472,9 +2484,12 @@
       const body = resourceBody(title, subtitle);
       appendDiscoveryRelationship(body, discoveryRelationship);
       if (discoveryRelationship) appendFullRecordHeading(body);
+      if (detail.source_label && detail.source_label !== "Naked Bible Podcast") appendDiscoveryField(body, "Podcast source", detail.source_label);
+      if (detail.source_attribution) appendDiscoveryField(body, "Source attribution", detail.source_attribution);
       if (detail.review_label) appendDiscoveryField(body, "Review label", detail.review_label);
       if (detail.placeholder) appendDiscoveryField(body, "Placeholder", "This record is a placeholder because its archived content cannot responsibly be exposed pending editorial review. Attribution and official episode links are retained.");
-      if (publicBeta) appendDiscoveryField(body, communityReview ? "Community review disclosure" : "Public beta disclosure", detail.beta_disclosure || "Community beta research: AI-assisted observation drafted from the episode and not formally reviewed scholarship. Transcript reuse permission is not verified.");
+      if (detail.source_disclosure && !publicBeta) appendDiscoveryField(body, "Source disclosure", detail.source_disclosure);
+      if (publicBeta) appendDiscoveryField(body, communityReview ? "Community review disclosure" : "Public beta disclosure", detail.beta_disclosure || detail.source_disclosure || "Community beta research: AI-assisted observation drafted from the episode and not formally reviewed scholarship. Transcript reuse permission is not verified.");
       if (communityReview && Array.isArray(detail.community_review_reasons) && detail.community_review_reasons.length) {
         appendDiscoveryField(body, "Community review reasons", detail.community_review_reasons.join(" · "));
       }
@@ -2485,7 +2500,11 @@
       ].filter(Boolean).join(" · "));
       appendDiscoveryField(body, "Speaker", detail.speaker);
       appendDiscoveryField(body, "Source locator", detail.source_locator);
-      appendDiscoveryField(body, "Evidence classification", detail.evidence_classification?.replaceAll("_", " "));
+      appendDiscoveryField(body, "Evidence classification", (detail.evidence_classification || detail.evidence_classifications?.[0])?.replaceAll("_", " "));
+      if (Array.isArray(detail.research_subjects) && detail.research_subjects.length) appendDiscoveryField(body, "Research subjects", detail.research_subjects.join(" · "));
+      if (detail.speaker_detail?.role) appendDiscoveryField(body, "Speaker role", String(detail.speaker_detail.role).replaceAll("_", " "));
+      if (detail.source_name) appendDiscoveryField(body, "Publishing source", detail.source_name);
+      if (detail.rights_statement) appendDiscoveryField(body, "Rights statement", detail.rights_statement);
       if (detail.editorial_preview || publicBeta) appendDiscoveryField(body, "Verification status", detail.verification_status?.label);
       (detail.interpretive_qualifications || []).forEach((note, index) => appendDiscoveryField(body, index ? "Additional qualification" : "Interpretive qualification", note));
       (detail.competing_interpretations || []).forEach((note, index) => appendDiscoveryField(body, index ? "Additional interpretation" : "Competing interpretation", note));
@@ -2523,7 +2542,7 @@
       return body;
     }
 
-    async function openNakedBibleDetail(observationId, discoveryRelationship = null, detailSource = "") {
+    async function openNakedBibleDetail(observationId, discoveryRelationship = null, detailSource = "", sourceId = "") {
       const normalized = String(observationId || "").trim();
       if (!normalized) return;
       sequence += 1;
@@ -2532,11 +2551,15 @@
       controller = new AbortController();
       renderLoading(host, "Loading episode research…");
       try {
-        const previewRequested = detailSource === "editorial_preview"
+        const normalizedSource = String(sourceId || "").trim();
+        const genericSource = normalizedSource && normalizedSource !== "naked_bible_podcast";
+        const previewRequested = !genericSource && detailSource === "editorial_preview"
           && window.BHFRuntimeConfig?.editorialPreviewEnabled === true;
         const endpoint = previewRequested
           ? `/api/research/naked-bible/editorial-preview/observations/${encodeURIComponent(normalized)}`
-          : `/api/research/naked-bible/observations/${encodeURIComponent(normalized)}`;
+          : genericSource
+            ? `/api/research/podcast-sources/${encodeURIComponent(normalizedSource)}/observations/${encodeURIComponent(normalized)}`
+            : `/api/research/naked-bible/observations/${encodeURIComponent(normalized)}`;
         const detail = await requestJson(endpoint, controller.signal);
         if (requestSequence !== sequence) return;
         commit(nakedBibleDetailBody(detail, discoveryRelationship));
