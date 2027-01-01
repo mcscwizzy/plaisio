@@ -3,9 +3,18 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from playwright.sync_api import expect
+import pytest
 
 from tests.playwright.support import open_home, select_passage
+
+
+playwright_sync = pytest.importorskip(
+    "playwright.sync_api",
+    reason="Playwright Chromium tests require the optional playwright dependency.",
+)
+expect = playwright_sync.expect
+
+pytestmark = [pytest.mark.playwright]
 
 
 def _open_app(page, base_url: str) -> None:
