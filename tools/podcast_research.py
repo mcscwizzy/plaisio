@@ -38,6 +38,7 @@ from framework.research.podcasts.pipeline import (
     recover_state,
     run_acquisition,
     run_discovery,
+    run_local_import,
     run_normalization,
     run_refresh,
     run_verification,
@@ -432,6 +433,54 @@ def _cmd_normalize(args: argparse.Namespace) -> int:
     return _run_stage_command(args, run_normalization, "normalization")
 
 
+def _cmd_import_local(args: argparse.Namespace) -> int:
+    source, error = _resolve_stage_source(args)
+    if error is not None:
+        payload = {"stage": "acquisition", "method": "operator_local_import", "source_id": args.source, "status": "error", "errors": [error], "error": error}
+        _print_json(payload)
+        return 1
+    assert source is not None
+    try:
+        state_root = resolve_state_root(args.state_dir, root=ROOT)
+    except SecurityError as exc:
+        payload = {
+            "stage": "acquisition",
+            "method": "operator_local_import",
+            "source_id": args.source,
+            "status": "error",
+            "error": exc.as_dict(),
+            "errors": [exc.as_dict()],
+        }
+        _print_json(payload)
+        return 1
+    store = StateStore(state_root, dry_run=args.dry_run)
+    try:
+        summary = run_local_import(
+            source,
+            store=store,
+            episode_id=args.episode,
+            file_path=args.file,
+            clock=_stage_clock,
+            content_type=args.content_type,
+            provider=args.provider,
+            provider_reference=args.provider_reference,
+            dry_run=args.dry_run,
+            force=args.force,
+            base_dir=Path(args.base_dir),
+        )
+    except SecurityError as exc:
+        summary = {
+            "stage": "acquisition",
+            "method": "operator_local_import",
+            "source_id": args.source,
+            "status": "error",
+            "error": exc.as_dict(),
+            "errors": [exc.as_dict()],
+        }
+    _print_json(summary)
+    return _stage_exit_code(summary)
+
+
 def _cmd_refresh(args: argparse.Namespace) -> int:
     return _run_stage_command(args, run_refresh, "refresh")
 
@@ -607,6 +656,24 @@ def build_parser() -> argparse.ArgumentParser:
     normalize = sub.add_parser("normalize", aliases=["normalization"], help="normalize authorized local transcripts deterministically")
     _add_stage_arguments(normalize)
     normalize.set_defaults(handler=_cmd_normalize)
+
+    import_local = sub.add_parser(
+        "import-local",
+        help="import an authorized operator-supplied local transcript file into the ignored cache",
+    )
+    import_local.add_argument("--source", required=True)
+    import_local.add_argument("--episode", required=True)
+    import_local.add_argument("--file", required=True, help="local file inside <state-dir>/imports/<source_id>/")
+    import_local.add_argument("--content-type", default=None, help="declared content type (default: infer from extension)")
+    import_local.add_argument("--provider", default=None, help="third-party transcript provider label (provenance only)")
+    import_local.add_argument("--provider-reference", default=None, help="provider reference for provenance (not official host approval)")
+    import_local.add_argument("--registry", default=str(DEFAULT_REGISTRY))
+    import_local.add_argument("--base-dir", default=str(ROOT))
+    import_local.add_argument("--state-dir", default=None)
+    import_local.add_argument("--dry-run", action="store_true")
+    import_local.add_argument("--force", action="store_true")
+    import_local.add_argument("--json", action="store_true")
+    import_local.set_defaults(handler=_cmd_import_local)
 
     refresh = sub.add_parser("refresh", help="bounded same-URL transcript refresh with checksum revalidation")
     _add_stage_arguments(refresh)

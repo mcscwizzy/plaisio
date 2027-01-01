@@ -103,6 +103,10 @@ Authorship guidance:
    both fingerprints and `last_reviewed_at`.
 5. Keep synthetic test sources in `tests/fixtures/podcast_research/sources.json`;
    keep the tracked registry limited to reviewed compatibility sources.
+6. The generic RSS/HTML adapter reads standard `itunes:season` and
+   `itunes:episode` values. Two items with distinct non-empty GUIDs remain
+   separate candidates even when they share a generic `<link>` URL. It does
+   not require transcript files to be present for metadata-only onboarding.
 
 Recompute registry fingerprints with the helpers or by updating the fixture
 generator used for tests. The tracked registry currently validates with zero

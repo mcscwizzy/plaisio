@@ -353,6 +353,25 @@ provenance.
 - Cache manifest entries keep requested/final URL, redirects, retrieval time,
   HTTP status, content type, byte size, checksum, cache path, rights decision
   reference, and retrieval provenance.
+- WebVTT and SRT normalization preserve cue start/end timestamps as timestamp
+  locators. `WEBVTT`, `NOTE`/`STYLE`/`REGION` blocks, cue identifiers, cue
+  indexes, and cue settings are structural markup and are not emitted as
+  transcript text. SRT cue timestamps accept comma or period milliseconds.
+- Authorized operator-assisted local transcript imports use CLI
+  `import-local` / `run_local_import`. Acquisition must be `granted`; input
+  files must be regular files inside `<state>/imports/<source_id>/` (no
+  symlinks, traversal, or files outside that directory), with a supported
+  content type. Imported bytes use the existing checksum-addressed cache and
+  acquisition checkpoint contract, so normalization runs unchanged and
+  processing rights remain enforced at normalization. Manifest entries record
+  `acquisition_method: "operator_local_import"`, a `local_import` object (file
+  name, relative import path, checksum, imported time, content type, provider,
+  provider reference, operator-supplied flag), and `retrieval_provenance`
+  (`network_request: false`). `origin_url` stays the official episode/transcript
+  reference; provider references are provenance only and do not expand
+  `official_hosts`. Re-importing identical bytes is idempotent with zero
+  writes; changed bytes create a new acquisition revision and keep earlier
+  blobs and checkpoints.
 
 ## Worker proposal envelope
 

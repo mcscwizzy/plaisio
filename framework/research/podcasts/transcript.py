@@ -27,7 +27,7 @@ CHUNK_MAX_CHARS = 800
 
 BRACKET_TIMESTAMP_RE = re.compile(r"^\[(\d{1,2}:\d{2}(?::\d{2})?)\]\s*(.*)$")
 CUE_TIMESTAMP_RE = re.compile(
-    r"^(\d{1,2}:\d{2}(?::\d{2})?)(?:\.\d+)?\s*-->\s*(\d{1,2}:\d{2}(?::\d{2})?)(?:\.\d+)?(?:\s+.*)?$"
+    r"^(\d{1,2}:\d{2}(?::\d{2})?)(?:[.,]\d+)?\s*-->\s*(\d{1,2}:\d{2}(?::\d{2})?)(?:[.,]\d+)?(?:\s+.*)?$"
 )
 WORD_SPAN_RE = re.compile(r"\S+")
 
@@ -136,18 +136,37 @@ def _normalize_source_text(data: bytes) -> str:
 def _parse_timed_lines(text: str, page_number: int | None) -> tuple[list[_Paragraph], list[dict[str, Any]]] | None:
     """Parse timed transcript lines if timestamp markers are present.
 
-    Supported forms are ``[HH:MM:SS] text`` lines and ``HH:MM:SS --> HH:MM:SS``
-    cue lines with text on following lines. Returns ``None`` when no timestamp
+    Supported forms are ``[HH:MM:SS] text`` lines, WebVTT cue blocks, and SRT
+    cue blocks with ``HH:MM:SS,mmm --> HH:MM:SS,mmm`` or
+    ``HH:MM:SS.mmm --> HH:MM:SS.mmm`` cue lines. WebVTT headers, cue
+    identifiers, numbered cue indexes, NOTE/STYLE/REGION blocks, and blank
+    separators are not transcript text. Returns ``None`` when no timestamp
     markers exist so callers can use plain/paragraph mode.
     """
 
     lines = text.split("\n")
-    has_marker = any(
-        BRACKET_TIMESTAMP_RE.match(line.strip()) or CUE_TIMESTAMP_RE.match(line.strip())
-        for line in lines
-    )
-    if not has_marker:
+    stripped_lines = [line.strip() for line in lines]
+    marker_kinds: list[str | None] = []
+    for line in stripped_lines:
+        if BRACKET_TIMESTAMP_RE.match(line):
+            marker_kinds.append("bracket")
+        elif CUE_TIMESTAMP_RE.match(line):
+            marker_kinds.append("cue")
+        else:
+            marker_kinds.append(None)
+    if not any(marker_kinds):
         return None
+    cue_blocks = "cue" in marker_kinds
+    cue_identifier_indexes: set[int] = set()
+    if cue_blocks:
+        for index, stripped in enumerate(stripped_lines):
+            if marker_kinds[index] or not stripped:
+                continue
+            next_index = index + 1
+            if next_index < len(stripped_lines) and marker_kinds[next_index] == "cue":
+                previous_blank = index == 0 or not stripped_lines[index - 1]
+                if previous_blank:
+                    cue_identifier_indexes.add(index)
     paragraphs: list[_Paragraph] = []
     segments: list[dict[str, Any]] = []
     current_start: str | None = None
@@ -171,24 +190,41 @@ def _parse_timed_lines(text: str, page_number: int | None) -> tuple[list[_Paragr
         })
 
     seen_marker = False
-    for raw_line in lines:
-        stripped = raw_line.strip()
-        bracket = BRACKET_TIMESTAMP_RE.match(stripped)
-        cue = CUE_TIMESTAMP_RE.match(stripped)
-        if bracket:
+    skipping_block = False
+    for index, stripped in enumerate(stripped_lines):
+        kind = marker_kinds[index]
+        if skipping_block:
+            if not stripped:
+                skipping_block = False
+            continue
+        if kind == "bracket":
             flush()
             seen_marker = True
+            bracket = BRACKET_TIMESTAMP_RE.match(stripped)
+            assert bracket is not None
             current_start = bracket.group(1)
             current_end = None
             remainder = bracket.group(2).strip()
             if remainder:
                 buffer.append(remainder)
-        elif cue:
+        elif kind == "cue":
             flush()
             seen_marker = True
+            cue = CUE_TIMESTAMP_RE.match(stripped)
+            assert cue is not None
             current_start = cue.group(1)
             current_end = cue.group(2)
-        elif not seen_marker and (not stripped or stripped.upper().startswith("WEBVTT") or stripped.isdigit()):
+        elif not seen_marker and cue_blocks:
+            # Everything before the first cue marker is a header, note block,
+            # or cue identifier, never transcript text.
+            if stripped.upper().startswith(("NOTE", "STYLE", "REGION")):
+                skipping_block = True
+            continue
+        elif not seen_marker:
+            if not stripped or stripped.upper().startswith("WEBVTT") or stripped.isdigit():
+                continue
+            buffer.append(stripped)
+        elif index in cue_identifier_indexes:
             continue
         elif stripped == "" and not buffer:
             continue
@@ -196,6 +232,8 @@ def _parse_timed_lines(text: str, page_number: int | None) -> tuple[list[_Paragr
             flush()
             current_start = None
             current_end = None
+        elif cue_blocks and not buffer and current_start is None and stripped.upper().startswith(("NOTE", "STYLE", "REGION")):
+            skipping_block = True
         else:
             buffer.append(stripped)
     flush()

@@ -39,6 +39,7 @@ from .pipeline import (
     recover_state,
     run_acquisition,
     run_discovery,
+    run_local_import,
     run_normalization,
     run_verification,
 )
@@ -146,6 +147,7 @@ __all__ = [
     "round_trip_archive",
     "run_acquisition",
     "run_discovery",
+    "run_local_import",
     "run_normalization",
     "run_verification",
     "transcript_fingerprint",
