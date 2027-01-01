@@ -2,7 +2,7 @@
 
 Applies to the private, local-only PLAISIO Research Console under
 `tools/research_console/` on branch `feature/podcast-research-ingestion`
-(draft PR #143). This runbook covers start, stop, authorized Git publication,
+(PR #143, ready for review). This runbook covers start, stop, authorized Git publication,
 operator-attended Freebuff work, recovery, backup/restore, and deployment
 boundaries. It uses synthetic fixtures and private ignored state only; never
 ingest real podcast material or publish real research without the documented
@@ -113,7 +113,9 @@ Research Quality/Synthetic Smoke Test under Settings).
      session record/lease does not prove an external process is running.
    - **Check for proposal files** runs bounded read-only polling (at most 10
      checks at 3-second intervals). It sends GET requests only and never imports
-     automatically.
+     automatically. When completed proposal files are detected, the page moves
+     to **Import Results** and shows the explicit Import form without a manual
+     refresh.
    - **Import completed proposals** is an explicit validated ingestion action.
      The summary reports accepted, duplicate, quarantined, rejected, and error
      counts; re-import is idempotent.
@@ -142,8 +144,10 @@ Research Quality/Synthetic Smoke Test under Settings).
    exists, the console warns and refuses a duplicate with `SMOKE_JOB_UNFINISHED`
    unless the operator explicitly confirms `allow_unfinished_duplicate=yes`.
    Guided preparation is available only in the marked demo workspace; real
-   workspaces show a clear warning and cannot prepare smoke jobs there. Smoke
-   acceptance is never marked automatically.
+   workspaces show a clear warning and cannot prepare smoke jobs there. Bounded
+   read-only polling at `GET /settings/smoke/poll?job_id=<job-id>` detects
+   completed proposal files and shows the explicit ingest action without a
+   manual refresh. Smoke acceptance is never marked automatically.
 
 See [the PRI10B report](podcast-ingestion-pri10b-report.md) for verification
 results, screenshots, and limitations.
@@ -465,20 +469,28 @@ See [the PRI8 report](podcast-ingestion-pri8-report.md) and
 [PRI10B report](podcast-ingestion-pri10b-report.md) for implementation details,
 verification results, screenshots, and outstanding items.
 
-### PRI10B verification evidence (2026-12-31)
+### Final PRI1–PRI10B verification evidence (2026-12-31)
 
-- Python PRI2–PRI10B suites: **217 passed**, 1 warning in 109.07s.
-- Playwright console suites (`test_research_console.py`,
-  `test_research_console_pri8.py`, `test_research_console_pri10b.py`):
-  **7 passed**, 1 warning in 41.03s.
-- PRI10B screenshot capture run: **2 passed** in 10.80s; 26 desktop/mobile
-  screenshots written under `docs/screenshots/research-console/pri10b-*.png`
-  and visually inspected.
+Baseline commit `61af8ca8`; see
+[the PRI10B report](podcast-ingestion-pri10b-report.md) section 6 for details.
+
+- Python PRI2–PRI10B suites: **218 passed**, 1 warning in 113.36s.
+- Security, packaging, release-workflow, compatibility, and packaging-exclusion
+  suites: **93 passed** in 22.93s; `tools/validate.py framework/` passed
+  **94 modules**; podcast fixtures validate passed with 0 errors.
+- Research integrity checks: 7 checks, **0 failures**, 1 documented skip
+  (private transcript cache not committed).
+- Playwright Chromium `tests/playwright`: **76 passed**, 1 warning in 328.21s.
+- Playwright WebKit `tests/webkit`: **13 passed** in 62.12s.
 - Frontend `node --test tests/frontend/*.test.js`: **385 passed**.
+- Production Docker: compose config passed; image built; container healthy;
+  `scripts/verify_production_docker.py` passed **14/14** checks.
+- `git diff --check`: passed.
 
 PRI10B limitations: actual operator-attended Freebuff synthetic smoke execution
 remains outstanding (tests use synthetic `FakeWorkerAdapter` fixtures); no real
-podcast was acquired or published; no real GitHub action ran; production Docker
-and hosted Vercel verification remain unavailable locally; dark mode follows
+podcast was acquired or published; no real GitHub action ran; hosted Vercel
+preview verification remains blocked locally by missing CLI/project link/token;
+the updated screenshots were not recaptured; dark mode follows
 `prefers-color-scheme` without a manual toggle; and PRI10 onboarding remains
 unstarted.

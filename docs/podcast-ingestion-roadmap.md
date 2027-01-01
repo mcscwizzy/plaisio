@@ -1,7 +1,8 @@
 # PLAISIO podcast research ingestion roadmap
 
-Status: PRI1 roadmap with implementation status for PRI2, PRI3, PRI4, PRI5,
-PRI6, PRI7, PRI8, and PRI9. PRI10 remains unstarted.
+Status: PRI1 roadmap with implementation status for PRI2–PRI10B. PRI10 podcast
+onboarding remains unstarted. PR #143 (`Podcast Research Ingestion Framework
+and Research Studio`) is ready for review against `preview`.
 
 The roadmap has ten phases (PRI1-PRI10). A phase cannot be skipped. Worker
 orchestration (PRI4) comes before research extraction (PRI5). The private,
@@ -648,14 +649,14 @@ Acceptance criteria:
 
 ## PRI10B - PLAISIO Research Studio guided UX redesign
 
-Status: implemented for review on the existing draft PR #143 to `preview` with
-synthetic fixtures only; see the
-[PRI10B report](podcast-ingestion-pri10b-report.md) and the updated
-[operational runbook](podcast-ingestion-operations-runbook.md). The PR remains
-draft. This is a UX refinement, not an architecture rewrite; no real podcast
-was ingested or published, no CKL scholarship or rights control changed, and
-actual operator-attended Freebuff synthetic smoke execution remains
-outstanding.
+Status: implemented and ready for review on PR #143 (`Podcast Research
+Ingestion Framework and Research Studio`) to `preview` with synthetic fixtures
+only; see the [PRI10B report](podcast-ingestion-pri10b-report.md) and the updated
+[operational runbook](podcast-ingestion-operations-runbook.md). This is a UX
+refinement, not an architecture rewrite; no real podcast was ingested or
+published, no CKL scholarship or rights control changed, no merge or promotion
+occurred, and actual operator-attended Freebuff synthetic smoke execution
+remains outstanding.
 
 The Research Console now presents six primary sections: **Dashboard**,
 **Podcasts**, **Research**, **Review**, **Publish**, and **Settings**. All
@@ -696,19 +697,24 @@ links under their parent section.
   focus; minimum 44px touch targets; automatic dark mode via
   `prefers-color-scheme`; no new frontend dependency.
 
-Verification evidence (2026-12-31): Python PRI2–PRI10B suites passed **217**
-tests (1 Starlette deprecation warning) in 109.07s; Playwright console suites
-(including the PRI10B desktop/mobile guided journey) passed **7** tests in
-41.03s; the PRI10B screenshot capture run passed **2** tests in 10.80s; frontend
-`node --test tests/frontend/*.test.js` passed **385** tests. 26 desktop/mobile
-screenshots under `docs/screenshots/research-console/pri10b-*.png` were
-visually inspected.
+Verification evidence (final PRI1–PRI10B checkpoint, 2026-12-31, baseline
+`61af8ca8`): Python PRI2–PRI10B suites passed **218** tests (1 Starlette
+deprecation warning) in 113.36s; security, packaging, and release-workflow
+suites passed **93** tests in 22.93s; framework validation passed **94**
+modules; frontend `node --test tests/frontend/*.test.js` passed **385** tests;
+Playwright Chromium `tests/playwright` passed **76** tests in 328.21s; WebKit
+`tests/webkit` passed **13** tests in 62.12s; research integrity checks had
+**0 failures** (1 documented skip for the absent private transcript cache); and
+production Docker build/runtime/security acceptance passed **14/14** checks.
+Full details and outstanding manual smoke steps are in
+[the PRI10B report](podcast-ingestion-pri10b-report.md).
 
 Limitations: manual operator-attended Freebuff synthetic smoke run remains
 outstanding; no real podcast acquisition/ingestion/publication or real GitHub
-action occurred; production Docker and hosted Vercel verification remain
-unavailable locally; no manual dark-mode toggle was added; and PRI10 onboarding
-remains gated on recorded rights decisions and owner approval.
+action occurred; hosted Vercel preview verification remains blocked locally by
+missing CLI/project link/token; the updated screenshots were not recaptured; no
+manual dark-mode toggle was added; and PRI10 onboarding remains gated on
+recorded rights decisions and owner approval.
 
 ## Proposed implementation order within phases
 

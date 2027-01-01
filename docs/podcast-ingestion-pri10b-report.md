@@ -1,9 +1,10 @@
 # PRI10B report: PLAISIO Research Studio guided UX redesign
 
-Date: 2026-12-31
+Date: 2026-12-31 (final PRI1–PRI10B acceptance checkpoint)
 Branch: `feature/podcast-research-ingestion`
-Draft PR: #143 (base `preview`)
-Scope: PRI10B only. This is a UX refinement of the private Research Console.
+PR: #143 `Podcast Research Ingestion Framework and Research Studio` (base
+`preview`, ready for review)
+Scope: PRI1–PRI10B private podcast research framework and Research Studio UX.
 No architecture rewrite, real podcast ingestion, CKL scholarship change, rights
 control weakening, real GitHub action, merge, promotion, or next phase.
 
@@ -176,7 +177,7 @@ an active lease proves an external process is running.
 
 ## 2.1 Usability correction (PRI10B follow-up)
 
-Focused usability correction on the same branch and draft PR #143:
+Focused usability correction on the same branch and PR #143:
 
 - Bounded read-only polling now transitions the guided Research page to
   **Import Results** as soon as completed proposal files are detected. The
@@ -233,7 +234,10 @@ for this correction.
 - Updated expected navigation/heading assertions in PRI7/PRI8 tests to match the
   intentional UX redesign without dropping coverage.
 
-## 4. Verification evidence
+## 4. Verification evidence (initial PRI10B checkpoint)
+
+These results record the initial PRI10B implementation checkpoint. The final
+PRI1–PRI10B acceptance checkpoint results are in section 6.
 
 All commands were run from the repository root on the feature worktree.
 
@@ -371,10 +375,118 @@ Mobile:
 - No real GitHub action was performed. Authorized Git publication remains
   operator-only, separately confirmed, and fail-closed behind verified
   publication artifacts.
-- Production Docker build/run and hosted Vercel deployment verification remain
-  unavailable in this local environment; packaging exclusions were tested
-  statically and through existing suites.
+- Hosted Vercel deployment verification remains unavailable in this local
+  environment; see section 6 for the final deployment verification status.
+  Production Docker build, runtime, and security acceptance were verified
+  locally during the final checkpoint.
 - Dark mode is automatic through `prefers-color-scheme`; the console does not
   add a manual theme control.
 - Polling is an operator-started progressive enhancement; without JavaScript,
   the page still renders the current inbox file table and explicit import form.
+- The updated layout was exercised by automated desktop and mobile Playwright
+  tests; screenshots under `docs/screenshots/research-console/` were not
+  recaptured or visually inspected for the usability correction.
+
+## 6. Final PRI1–PRI10B acceptance checkpoint (2026-12-31)
+
+Code baseline tested: `61af8ca8` (commit "Finish PRI10B guided workflow usability
+correction"). The documentation commit that records these results follows it.
+
+### Branch and release protection reconciliation
+
+- `git fetch origin --prune` showed `origin/preview` tip `ab08edad` is an
+  ancestor of `feature/podcast-research-ingestion` (0 commits on `preview` not
+  in the branch, 14 branch commits not in `preview`). The branch already contains
+the latest `origin/preview`; no merge or rebase was needed and no conflicts
+  existed. Existing functionality and release-protection workflows were kept
+  unchanged.
+- PR #143 was renamed to **Podcast Research Ingestion Framework and Research
+  Studio** and marked ready for review to trigger the required preview CI gates
+  (`validate`, `gui`, and `WebKit Safari and PWA research tests`).
+- No merge, promotion to protected `master`, direct protected-branch push, or
+  podcast onboarding occurred.
+
+### Commands and actual results
+
+| Check | Command / scope | Result |
+|---|---|---|
+| Python PRI2–PRI10B suite | `pytest -q tests/test_podcast_research_pri2.py ... pri10b.py` | **218 passed**, 1 Starlette deprecation warning, 113.36s |
+| Framework validation | `tools/validate.py framework/` | **94 modules valid** |
+| NE-9C/NE-10 compatibility | `tools/validate_ne9c_current_compatibility.py` | passed |
+| Security, packaging, release workflow suite | `pytest` on `test_security_hardening.py`, `test_vercel_packaging.py`, `test_docker_compose.py`, `test_project_dependencies.py`, `test_full_release_regression_workflow.py`, `test_release_management_workflows.py`, `test_gui_ci_gate.py`, commentary retirement/Tyndale/CKL compatibility tests, canonical manifest/release tests | **93 passed** in 22.93s |
+| Podcast fixtures | `tools/podcast_research.py fixtures validate` | valid, 0 errors |
+| Frontend | `node --test tests/frontend/*.test.js` | **385 passed**, 0 failed |
+| Research integrity | `scripts/check_research_integrity.py --artifacts .bhf-benchmark-evidence/pri10b/research-integrity --database .bhf-benchmark-evidence/pri10b/ckl-integrity.sqlite` | 7 checks, **0 failures**, 1 documented skip (`naked-bible-beta-verify`: local transcript cache `plaisio-source-cache/text` is not committed) |
+| Playwright Chromium | `pytest -q tests/playwright` | **76 passed**, 1 warning, 328.21s |
+| Playwright WebKit | `pytest -q tests/webkit` | **13 passed**, 62.12s |
+| Production Docker | `docker compose config --quiet`; `docker build`; production container health; `scripts/verify_production_docker.py` | Compose config passed; image built (`plaisio-pri10b:local`); container healthy; **14/14 acceptance checks passed** |
+| Packaging exclusions | Included in `test_vercel_packaging.py`, `test_project_dependencies.py`, `test_docker_compose.py`, and `test_podcast_research_pri10b.py` | passed |
+| Diff hygiene | `git diff --check` | passed |
+
+Research integrity details: CKL JSON validation, CKL SQLite build and verify,
+Naked Bible archive validation/report (479 episodes, 610 observations, all draft,
+0 approved), and Naked Bible beta artifact validation passed. The skipped
+beta verify check is the documented, intentional skip when the private local
+transcript cache is absent; committed beta artifacts were validated by
+`validate_naked_bible_artifacts.py`.
+
+### Consolidated PRI1–PRI10B acceptance evidence
+
+| Phase | Scope | Evidence in this checkpoint |
+|---|---|---|
+| PRI1 | Architecture, data contract, roadmap, rights gates | PRI1 documents present; scope preserved in this report and review. |
+| PRI2 | Universal registry, schemas, fixtures, locators, CLI validation | `tests/test_podcast_research_pri2.py` passed; fixtures validate passed. |
+| PRI3 | Resumable discovery/verification/acquisition/normalization, cache, revision history | `tests/test_podcast_research_pri3.py` passed; PRI10A PDF/refresh coverage passed. |
+| PRI4 | SQLite queue, worker leases, sessions, inbox ingestion, recovery | `tests/test_podcast_research_pri4.py` passed. |
+| PRI5 | Chunk planning, prompt packages, proposal coverage, validation | `tests/test_podcast_research_pri5.py` passed. |
+| PRI6 | Review queue, rights, editorial review, publication gates | `tests/test_podcast_research_pri6.py` passed. |
+| PRI7 | Private Research Console, backup/restore, security boundaries | `tests/test_podcast_research_pri7.py`, `tests/playwright/test_research_console.py` passed; mobile overflow check passed. |
+| PRI8 | Worker operations, smoke workflow, security, deployment boundaries | `tests/test_podcast_research_pri8.py`, Playwright console tests, security and packaging suites passed. |
+| PRI9 | Generic public adapter, public artifacts, offline projection, scale packaging | `tests/test_podcast_research_pri9.py`, `tests/playwright/test_podcast_research_pri9.py`, and Playwright/WebKit public runtime tests passed. |
+| PRI10A | PDF extraction, bounded refresh, generic scale, deployment boundary, smoke instructions, metadata-only plans, performance remediation | `tests/test_podcast_research_pri10a.py` passed, including preserved scale/peak-RSS targets. |
+| PRI10B | Guided Research Studio UX and usability correction | `tests/test_podcast_research_pri10b.py` passed; PRI10B desktop/mobile journey and no-reload detection/import regressions passed in Chromium; documentation and packaging checks passed. |
+
+### Outstanding manual smoke-test requirements
+
+Actual operator-attended Freebuff synthetic smoke execution is still
+outstanding. Automated tests use deterministic synthetic `FakeWorkerAdapter`
+fixtures and never claim a real Freebuff session ran. Owner steps:
+
+1. Start the private local console with the isolated marked synthetic demo
+   workspace and sign in as operator.
+2. Open **Settings → Synthetic Smoke Test**, enter a human name, confirm the
+   synthetic job, and prepare it (duplicate guard requires explicit confirmation
+   if an unfinished smoke job exists).
+3. Copy the generated synthetic prompt, open Freebuff manually as an
+   operator-attended session (documented launch command `freebuff --cwd .` and
+   documented flags only), and ask it to write one complete atomic synthetic
+   JSON proposal into the job inbox. Do not paste real material, transcripts,
+   credentials, or tokens.
+4. Use bounded read-only **Check for proposal files** polling, confirm the
+   screen moves to **Import Results** / shows the explicit ingest action, then
+   click **Ingest proposal explicitly**. Confirm the import summary, duplicate
+   idempotency, and that accepted observations remain draft, pending, and
+   publication-ineligible.
+5. Record the operator-attested outcome with a human name, required note, and
+   confirmation only after the real attended run. Smoke acceptance is never
+   automatic and `console_executed_attended_session` stays `false` in stored
+   metadata.
+
+### Deployment verification limitations
+
+- **Production Docker:** verified locally in this checkpoint (image build,
+  production-mode container health, non-root/no-new-privileges, headers, route
+  hiding, request limits, and hardened static assets, 14/14 checks passed).
+- **Hosted Vercel:** still blocked in this environment because there is no
+  `vercel` CLI, no `.vercel` project link, and no `VERCEL_TOKEN`. Local static
+  packaging checks and the production image pass, but the hosted preview bundle
+  and runtime were not measured.
+- **CI release gates:** marking PR #143 ready for review triggers the preview
+  required checks. The `master`-only full release regression and
+  `Production release gate` are not run for this preview PR and were not
+  bypassed, weakened, or promoted.
+- **Manual visual review:** updated screenshots were not recaptured; automated
+  desktop/mobile Playwright layout checks passed.
+- **Data and rights:** no real podcast acquisition, ingestion, review,
+  publication, or onboarding occurred; Forgotten Jesus and BEMA remain gated on
+  recorded rights decisions and owner approval.
