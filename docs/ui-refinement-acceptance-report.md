@@ -146,7 +146,10 @@ Settings is now organized into seven ordered task sections:
    disclosure.
 
 All existing settings hooks and test IDs used by offline, PWA, translation,
-lexicon, mobile layout, and vault tests were retained.
+lexicon, mobile layout, and vault tests were retained. A final preview CI run
+caught that the Settings translation action had been renamed from the documented
+**Manage translations** label while an existing mobile-layout test still checked
+that text; the visible label was restored without changing or weakening the test.
 
 ## Phase 5 — My Study and personal study
 
