@@ -83,6 +83,41 @@ Credentials (`console/session_tokens.json`, `console/session_secret.txt`) are
 excluded from backups. Normalized transcript caches are excluded from backups
 by default and from deployments.
 
+## Authorized operator-assisted local transcript import
+
+Use this only after acquisition rights are `granted` with an evidence
+reference, and after processing rights are recorded before normalization. It
+never makes network requests and does not fetch Tapesearch or any other
+provider automatically. The Forgotten Jesus preparation report
+(`docs/podcast-ingestion-forgotten-jesus-onboarding-report.md`) shows the
+concrete onboarding state; the procedure is generic for future sources.
+
+1. Put the authorized transcript file in the private, ignored import directory
+   `<state-dir>/imports/<source_id>/` (regular file only; no symlinks).
+2. Dry-run the import to verify rights, path, checksum, and content type with
+   zero writes:
+   ```sh
+   .venv/bin/python tools/podcast_research.py import-local \
+     --source <source_id> --episode <episode_id> \
+     --file imports/<source_id>/<file>.vtt \
+     --provider <provider-label> --provider-reference <reference> \
+     --registry <private-registry> --base-dir . \
+     --state-dir <private-state> --dry-run --json
+   ```
+3. Run the same command without `--dry-run` to store the bytes in the private
+   cache and write the acquisition checkpoint. `--content-type` is optional
+   for `.txt`, `.html`, `.vtt`, `.srt`, and `.pdf`. Unchanged bytes return
+   `unchanged` with zero writes; changed bytes create a new revision while
+   retaining earlier blobs and checkpoints.
+4. Run the existing `normalize` stage for the episode. Processing rights are
+   checked there; missing or denied rights block with no normalized document.
+5. Reload Research Studio and continue with the guided workflow below. Record
+   provider attribution and caveats (for example third-party AI-generated
+   transcripts without verified speaker labels) in review notes and proposals.
+
+Never import unauthorized files, automate bulk downloads, scrape provider
+sites, or commit private imports, transcripts, or provider credentials.
+
 ## Guided Research Studio workflow (PRI10B)
 
 The console presents six primary sections: **Dashboard**, **Podcasts**,

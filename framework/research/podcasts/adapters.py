@@ -141,6 +141,16 @@ def _parse_duration(value: str | None) -> tuple[int | None, str | None]:
     return None, text
 
 
+def _parse_nonnegative_int(value: str | None) -> int | None:
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    if not text or not text.isdigit():
+        return None
+    number = int(text)
+    return number if number >= 0 else None
+
+
 def _normalize_space(value: Any) -> str:
     return " ".join(str(value or "").split())
 
@@ -326,6 +336,8 @@ def parse_feed(
                 duration_text_value = "".join(child.itertext()).strip() or None
                 break
         duration_seconds, duration_text = _parse_duration(duration_text_value)
+        season_number = _parse_nonnegative_int(_child_text(item, "season"))
+        episode_number = _parse_nonnegative_int(_child_text(item, "episode"))
 
         media_url: str | None = None
         enclosure = _find_child(item, "enclosure")
@@ -378,6 +390,8 @@ def parse_feed(
             "media_url": media_url,
             "duration_seconds": duration_seconds,
             "duration_text": duration_text,
+            "season_number": season_number,
+            "episode_number": episode_number,
             "transcript_url": transcript_url,
             "discovery_source": "feed",
             "discovery_url": feed_url,
@@ -400,6 +414,10 @@ def _merge_candidates(
             if guid and existing_guid and guid == existing_guid:
                 match = existing
                 break
+            # Two candidates with distinct non-empty GUIDs are distinct episodes
+            # even when the feed reuses one generic site link for every item.
+            if guid and existing_guid and guid != existing_guid:
+                continue
             if canonical_url and existing_url and canonical_url == existing_url:
                 match = existing
                 break

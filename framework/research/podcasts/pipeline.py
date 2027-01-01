@@ -31,6 +31,7 @@ from .storage import (
     checkpoint_result_hash,
 )
 from .transcript import (
+    DEFAULT_MAX_TRANSCRIPT_BYTES,
     NORMALIZATION_VERSION,
     TranscriptError,
     normalize_transcript,
@@ -1651,6 +1652,441 @@ def run_acquisition(
     if summary["processed_count"] > 0 and not summary["failed_count"]:
         _clear_previous_error(store, source_id)
     return summary
+
+
+# ---------------------------------------------------------------------------
+# Authorized operator-assisted local transcript import
+
+LOCAL_IMPORT_DIRNAME = "imports"
+LOCAL_IMPORT_CONTENT_TYPES = {
+    ".txt": "text/plain",
+    ".html": "text/html",
+    ".htm": "text/html",
+    ".vtt": "text/vtt",
+    ".srt": "application/x-subrip",
+    ".pdf": "application/pdf",
+}
+
+
+def _clean_import_text(value: Any, *, limit: int = 200) -> str | None:
+    if not isinstance(value, str):
+        return None
+    text = " ".join(value.split())
+    if not text or any(ord(ch) < 0x20 for ch in value):
+        return None
+    return text[:limit]
+
+
+def _local_import_content_type(path: Path, declared: str | None) -> str:
+    normalized = None
+    if isinstance(declared, str) and declared.strip():
+        normalized = declared.split(";", 1)[0].strip().lower()
+        if normalized == "application/x-pdf":
+            normalized = "application/pdf"
+        if normalized not in ACQUISITION_CONTENT_TYPES:
+            raise AdapterError(
+                "TRANSCRIPT_UNSUPPORTED",
+                "Local import content type is not supported.",
+                content_type=normalized,
+            )
+    inferred = LOCAL_IMPORT_CONTENT_TYPES.get(path.suffix.lower())
+    if normalized is not None:
+        if inferred is not None and normalized != inferred:
+            raise AdapterError(
+                "TRANSCRIPT_UNSUPPORTED",
+                "Declared content type does not match the local import file extension.",
+                content_type=normalized,
+                extension=path.suffix.lower(),
+            )
+        return normalized
+    if inferred is None:
+        raise AdapterError(
+            "TRANSCRIPT_UNSUPPORTED",
+            "Local import file extension is not supported.",
+            extension=path.suffix.lower() or None,
+        )
+    return inferred
+
+
+def _resolve_local_import_path(store: StateStore, source_id: str, file_path: Any) -> Path:
+    if not isinstance(file_path, (str, Path)) or not str(file_path).strip():
+        raise AdapterError("LOCAL_IMPORT_PATH_REQUIRED", "A local import file path is required.")
+    import_dir = store.root / LOCAL_IMPORT_DIRNAME / source_id
+    if import_dir.is_symlink():
+        raise AdapterError("LOCAL_IMPORT_PATH_UNSAFE", "The local import directory must not be a symlink.")
+    resolved_dir = import_dir.resolve()
+    candidate = Path(file_path).expanduser()
+    if not candidate.is_absolute():
+        candidate = store.root / candidate
+    if candidate.is_symlink():
+        raise AdapterError("LOCAL_IMPORT_PATH_UNSAFE", "The local import file must not be a symlink.")
+    resolved = candidate.resolve()
+    if resolved != resolved_dir and resolved_dir not in resolved.parents:
+        raise AdapterError(
+            "LOCAL_IMPORT_PATH_UNSAFE",
+            "Local import files must be stored inside the private imports directory for this source.",
+            required_directory=f"{LOCAL_IMPORT_DIRNAME}/{source_id}",
+        )
+    if not resolved.is_file():
+        raise AdapterError("LOCAL_IMPORT_FILE_MISSING", "Local import file does not exist.")
+    return resolved
+
+
+def run_local_import(
+    source: Mapping[str, Any],
+    *,
+    store: StateStore,
+    episode_id: str,
+    file_path: str | Path,
+    clock: Callable[[], Any] | None = None,
+    content_type: str | None = None,
+    provider: str | None = None,
+    provider_reference: str | None = None,
+    dry_run: bool = False,
+    force: bool = False,
+    base_dir: Path = ROOT,
+) -> dict[str, Any]:
+    """Import an authorized operator-supplied local transcript file.
+
+    The import reuses the PRI3 acquisition checkpoint contract so the existing
+    normalization stage consumes the result unchanged. Authorized bytes are
+    copied into the ignored local cache with checksum, content type, rights
+    decision reference, and explicit local-import provenance. Missing
+    acquisition rights block the import with zero transcript writes. Unchanged
+    files are idempotent and create no new revision. Changed files create a new
+    acquisition revision and keep earlier revisions and cache blobs.
+    """
+
+    if dry_run:
+        store = StateStore(store.root, dry_run=True)
+    source_id = str(source.get("source_id"))
+    base_summary: dict[str, Any] = {
+        "stage": "acquisition",
+        "method": "operator_local_import",
+        "source_id": source_id,
+        "dry_run": dry_run,
+        "network_requests": 0,
+        "writes": 0,
+        "processed_count": 0,
+        "skipped_count": 0,
+        "blocked_count": 0,
+        "failed_count": 0,
+        "results": [],
+        "errors": [],
+    }
+    try:
+        adapter = get_adapter(source)
+    except AdapterError as exc:
+        error = exc.as_dict()
+        return {**base_summary, "status": "error", "error": error, "errors": [error]}
+    base_episodes = _base_episodes(
+        source,
+        store,
+        base_dir=base_dir,
+        include_verification=True,
+        only_episode=episode_id,
+    )
+    episode = base_episodes.get(episode_id)
+    if episode is None:
+        error = _stage_error(
+            "EPISODE_UNKNOWN",
+            "Episode is not present in the source catalogue.",
+            episode_id=episode_id,
+        )
+        return {**base_summary, "status": "error", "error": error, "errors": [error]}
+    auth_blocker = _authorization_blocker(source, dimension="acquisition")
+    transcript = episode.get("transcript") if isinstance(episode.get("transcript"), Mapping) else {}
+    official_reference = transcript.get("official_url") or episode.get("episode_url")
+    try:
+        origin_url = validate_url(official_reference, list(source.get("official_hosts") or []))
+    except SecurityError as exc:
+        error = _error_from_exception(exc)
+        return {**base_summary, "status": "error", "error": error, "errors": [error]}
+    provider_label = "unspecified" if provider is None else _clean_import_text(provider)
+    provider_ref = None if provider_reference is None else _clean_import_text(provider_reference, limit=500)
+    if provider is not None and provider_label is None:
+        error = _stage_error(
+            "LOCAL_IMPORT_PROVIDER_INVALID",
+            "Provider must be a short single-line string.",
+        )
+        return {**base_summary, "status": "error", "error": error, "errors": [error]}
+    if provider_reference is not None and provider_ref is None:
+        error = _stage_error(
+            "LOCAL_IMPORT_PROVIDER_REFERENCE_INVALID",
+            "Provider reference must be a short single-line string.",
+        )
+        return {**base_summary, "status": "error", "error": error, "errors": [error]}
+    if dry_run:
+        resolved_type = None
+        checksum = None
+        if auth_blocker is None:
+            try:
+                resolved_path = _resolve_local_import_path(store, source_id, file_path)
+                resolved_type = _local_import_content_type(resolved_path, content_type)
+            except AdapterError as exc:
+                error = exc.as_dict()
+                return {**base_summary, "status": "error", "error": error, "errors": [error]}
+            byte_size = resolved_path.stat().st_size
+            if byte_size > DEFAULT_MAX_TRANSCRIPT_BYTES:
+                error = _stage_error(
+                    "FETCH_RESPONSE_TOO_LARGE",
+                    "Local import exceeds the transcript byte limit.",
+                    byte_size=byte_size,
+                    max_bytes=DEFAULT_MAX_TRANSCRIPT_BYTES,
+                )
+                return {**base_summary, "status": "error", "error": error, "errors": [error]}
+            raw_bytes = resolved_path.read_bytes()
+            if not raw_bytes.strip():
+                error = _stage_error("TRANSCRIPT_EMPTY", "Local import file is empty.")
+                return {**base_summary, "status": "error", "error": error, "errors": [error]}
+            checksum = sha256_bytes(raw_bytes)
+        plan_entry: dict[str, Any] = {
+            "episode_id": episode_id,
+            "action": "blocked_acquisition_not_authorized" if auth_blocker else "would_import_local_transcript",
+            "origin_url": origin_url,
+            "content_type": resolved_type,
+            "checksum_sha256": checksum,
+            "provider": provider_label,
+            "provider_reference": provider_ref,
+        }
+        if auth_blocker:
+            plan_entry["error"] = auth_blocker
+        return {
+            **base_summary,
+            "status": "blocked" if auth_blocker else "dry_run",
+            "blocked_reason": auth_blocker,
+            "target_count": 1,
+            "pending_total": 0 if auth_blocker else 1,
+            "has_more": False,
+            "planned": [plan_entry],
+        }
+    parser_version = f"{adapter.adapter_id}/{adapter.version}"
+    fp = _acquisition_fingerprint(episode, source=source, adapter=adapter)
+    latest_checkpoint = store.latest_checkpoint(source_id, "acquisition", episode_id)
+    if auth_blocker is not None:
+        revision = int((latest_checkpoint or {}).get("revision") or 0) + 1
+        checkpoint = _checkpoint_payload(
+            stage="acquisition",
+            source_id=source_id,
+            episode_id=episode_id,
+            revision=revision,
+            input_fingerprint=fp,
+            parser_version=parser_version,
+            status="blocked",
+            output=None,
+            details={"blocked_reason": auth_blocker, "method": "operator_local_import"},
+            error=auth_blocker,
+            prior_attempts=[],
+            prior_created_at=(latest_checkpoint or {}).get("created_at"),
+            clock=clock,
+            source_revision=source.get("revision"),
+        )
+        path = store.write_checkpoint(checkpoint)
+        return {
+            **base_summary,
+            "status": "blocked",
+            "blocked_reason": auth_blocker,
+            "writes": 1,
+            "blocked_count": 1,
+            "target_count": 1,
+            "results": [{
+                "episode_id": episode_id,
+                "status": "blocked",
+                "revision": revision,
+                "checkpoint": _relative_path(store, path),
+                "error": auth_blocker,
+            }],
+        }
+    try:
+        resolved_path = _resolve_local_import_path(store, source_id, file_path)
+        resolved_type = _local_import_content_type(resolved_path, content_type)
+    except AdapterError as exc:
+        error = exc.as_dict()
+        return {**base_summary, "status": "error", "error": error, "errors": [error]}
+    byte_size = resolved_path.stat().st_size
+    if byte_size > DEFAULT_MAX_TRANSCRIPT_BYTES:
+        error = _stage_error(
+            "FETCH_RESPONSE_TOO_LARGE",
+            "Local import exceeds the transcript byte limit.",
+            byte_size=byte_size,
+            max_bytes=DEFAULT_MAX_TRANSCRIPT_BYTES,
+        )
+        return {**base_summary, "status": "error", "error": error, "errors": [error]}
+    raw_bytes = resolved_path.read_bytes()
+    if not raw_bytes.strip():
+        error = _stage_error("TRANSCRIPT_EMPTY", "Local import file is empty.")
+        return {**base_summary, "status": "error", "error": error, "errors": [error]}
+    checksum = sha256_bytes(raw_bytes)
+    latest_complete = store.latest_checkpoint(source_id, "acquisition", episode_id, status="complete")
+    latest_entry = None
+    if latest_complete is not None:
+        latest_entry, _manifest = _read_manifest_entry_for_checkpoint(store, source_id, latest_complete, episode_id)
+    same_import = bool(
+        latest_complete is not None
+        and latest_entry is not None
+        and latest_entry.get("checksum_sha256") == checksum
+        and latest_entry.get("content_type") == resolved_type
+        and latest_entry.get("origin_url") == origin_url
+        and isinstance(latest_entry.get("local_import"), Mapping)
+        and latest_entry["local_import"].get("provider") == provider_label
+        and latest_entry["local_import"].get("provider_reference") == provider_ref
+    )
+    if same_import and not force:
+        return {
+            **base_summary,
+            "status": "ok",
+            "target_count": 1,
+            "skipped_count": 1,
+            "results": [{
+                "episode_id": episode_id,
+                "status": "unchanged",
+                "revision": int(latest_complete.get("revision") or 1),
+                "checksum_sha256": checksum,
+                "transcript_sha256": checksum,
+                "provider": provider_label,
+                "provider_reference": provider_ref,
+                "writes": 0,
+            }],
+        }
+    if force or (latest_checkpoint is not None and latest_checkpoint.get("status") == "complete" and latest_checkpoint.get("input_fingerprint") == fp):
+        revision = int((latest_checkpoint or {}).get("revision") or 0) + 1
+    elif latest_checkpoint is None:
+        revision = 1
+    elif latest_checkpoint.get("input_fingerprint") == fp:
+        revision = int(latest_checkpoint.get("revision") or 1)
+    else:
+        revision = int(latest_checkpoint.get("revision") or 0) + 1
+    now_iso = _clock_iso(clock)
+    cache_entry = {
+        "entry_id": canonical_sha256({
+            "source_id": source_id,
+            "episode_id": episode_id,
+            "origin_url": origin_url,
+            "checksum_sha256": checksum,
+        }),
+        "source_id": source_id,
+        "episode_id": episode_id,
+        "requested_url": origin_url,
+        "origin_url": origin_url,
+        "final_url": origin_url,
+        "redirects": [],
+        "retrieval_time": now_iso,
+        "http_status": None,
+        "content_type": resolved_type,
+        "byte_size": len(raw_bytes),
+        "checksum_sha256": checksum,
+        "cache_relpath": f"cache/{source_id}/blobs/{checksum}.bin",
+        "rights_decision_reference": _rights_snapshot(source, "acquisition"),
+        "acquisition_method": "operator_local_import",
+        "local_import": {
+            "file_name": resolved_path.name,
+            "import_relpath": _relative_path(store, resolved_path),
+            "checksum_sha256": checksum,
+            "imported_at": now_iso,
+            "content_type": resolved_type,
+            "provider": provider_label,
+            "provider_reference": provider_ref,
+            "operator_supplied": True,
+        },
+        "retrieval_provenance": {
+            "method": "operator_local_import",
+            "origin_url": origin_url,
+            "file_name": resolved_path.name,
+            "provider": provider_label,
+            "provider_reference": provider_ref,
+            "network_request": False,
+            "note": "Authorized transcript bytes were supplied locally by the operator. No network request was made.",
+        },
+    }
+    updated_episode = dict(episode)
+    updated_transcript = dict(transcript)
+    changed = updated_transcript.get("availability") != "accessible"
+    updated_transcript["availability"] = "accessible"
+    updated_episode["transcript"] = updated_transcript
+    if changed:
+        updated_episode["revision"] = int(episode.get("revision") or 1) + 1
+    updated_episode["source_record_sha256"] = episode_fingerprint(updated_episode)
+    validation_errors = validate_episode(updated_episode, source=source)
+    if validation_errors:
+        error = _stage_error(
+            "EPISODE_VALIDATION_FAILED",
+            "Imported episode failed structural validation.",
+            errors=validation_errors,
+        )
+        return {**base_summary, "status": "error", "error": error, "errors": [error]}
+    blob_path = store.write_cache_blob(source_id, checksum, raw_bytes)
+    manifest = store.load_cache_manifest(source_id)
+    entries = [dict(entry) for entry in manifest.get("entries") or [] if isinstance(entry, Mapping)]
+    replaced = False
+    for index, entry in enumerate(entries):
+        if entry.get("entry_id") == cache_entry["entry_id"]:
+            entries[index] = cache_entry
+            replaced = True
+            break
+    if not replaced:
+        entries.append(cache_entry)
+    manifest.update({
+        "schema_version": STATE_SCHEMA_VERSION,
+        "source_id": source_id,
+        "entries": entries,
+        "updated_at": now_iso,
+    })
+    store.save_cache_manifest(source_id, manifest)
+    details = {
+        "cache_entry_id": cache_entry["entry_id"],
+        "checksum_sha256": checksum,
+        "transcript_sha256": checksum,
+        "origin_url": origin_url,
+        "requested_url": origin_url,
+        "final_url": origin_url,
+        "redirects": [],
+        "retrieval_time": now_iso,
+        "http_status": None,
+        "content_type": resolved_type,
+        "byte_size": len(raw_bytes),
+        "cache_relpath": cache_entry["cache_relpath"],
+        "rights_decision_reference": cache_entry["rights_decision_reference"],
+        "acquisition_method": "operator_local_import",
+        "provider": provider_label,
+        "provider_reference": provider_ref,
+    }
+    checkpoint = _checkpoint_payload(
+        stage="acquisition",
+        source_id=source_id,
+        episode_id=episode_id,
+        revision=revision,
+        input_fingerprint=fp,
+        parser_version=parser_version,
+        status="complete",
+        output=updated_episode,
+        details=details,
+        error=None,
+        prior_attempts=[],
+        prior_created_at=(latest_checkpoint or {}).get("created_at"),
+        clock=clock,
+        source_revision=source.get("revision"),
+    )
+    path = store.write_checkpoint(checkpoint)
+    return {
+        **base_summary,
+        "status": "ok",
+        "writes": 3,
+        "processed_count": 1,
+        "target_count": 1,
+        "results": [{
+            "episode_id": episode_id,
+            "status": "complete",
+            "revision": revision,
+            "checkpoint": _relative_path(store, path),
+            "blob": _relative_path(store, blob_path),
+            "checksum_sha256": checksum,
+            "transcript_sha256": checksum,
+            "content_type": resolved_type,
+            "origin_url": origin_url,
+            "provider": provider_label,
+            "provider_reference": provider_ref,
+        }],
+    }
 
 
 # ---------------------------------------------------------------------------
