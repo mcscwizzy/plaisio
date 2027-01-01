@@ -41,6 +41,7 @@ regression coverage. Every phase keeps these invariants:
 | PRI8 | Research Console security boundaries, authorized Git workflow, adapter expansion, backup/recovery and packaging exclusion acceptance | No | No |
 | PRI9 | Source-independent public runtime adapters, publication deployment, CKP1-CKP5 protection, scale and packaging acceptance | Only after gates pass and review | Only behind explicit source configuration |
 | PRI10 | Onboard Forgotten Jesus and BEMA Discipleship with bounded pilots using the completed Console and pipeline | Only after per-source rights and review decisions | Only after explicit source enablement |
+| PRI10B | Research Studio guided UX redesign around Dashboard, Podcasts, Research, Review, Publish, and Settings while preserving PRI1–PRI10A behavior and safeguards | No | No |
 
 ## PRI1 - Audit and architecture
 
@@ -644,6 +645,70 @@ Acceptance criteria:
 7. Full required preview regression passes. No CI gate is weakened, skipped, or
    bypassed. Draft PR remains draft until owners approve merge. `git diff --check`
    passes.
+
+## PRI10B - PLAISIO Research Studio guided UX redesign
+
+Status: implemented for review on the existing draft PR #143 to `preview` with
+synthetic fixtures only; see the
+[PRI10B report](podcast-ingestion-pri10b-report.md) and the updated
+[operational runbook](podcast-ingestion-operations-runbook.md). The PR remains
+draft. This is a UX refinement, not an architecture rewrite; no real podcast
+was ingested or published, no CKL scholarship or rights control changed, and
+actual operator-attended Freebuff synthetic smoke execution remains
+outstanding.
+
+The Research Console now presents six primary sections: **Dashboard**,
+**Podcasts**, **Research**, **Review**, **Publish**, and **Settings**. All
+existing routes and advanced capabilities remain available through secondary
+links under their parent section.
+
+- **Dashboard:** actionable work, genuine completed/remaining progress, pending
+  reviews, errors, and a prominent **Continue Research** action; technical
+  details moved behind advanced views/expandable panels.
+- **Podcasts:** searchable source cards, season-grouped episode lists,
+  transcript availability, independent rights statuses, research progress,
+  episode selection, and read-only Naked Bible compatibility with no
+  acquisition or publication controls.
+- **Research:** guided `Select Episodes → Prepare Research → Run Freebuff →
+  Import Results → Review Observations` flow with one obvious next action per
+  state, **Copy Prompt**, copyable documented launch command `freebuff --cwd .`,
+  plain-language instructions, bounded read-only proposal polling (no writes,
+  no automatic import), explicit validated ingestion, and resumable continuation
+  with expiry/interruption/usage-limit messaging that never reassigns completed
+  episodes or bypasses limits.
+- **Review:** readable observation cards with research claim, podcast/episode,
+  Scripture references, classification/grounding, evidence locators, conflicts
+  and competing interpretations, and approve/edit/reject/withhold actions; raw
+  identifiers and diagnostics moved to expandable panels while preserving human
+  confirmation, revisions, and approval bindings.
+- **Publish:** plain-language readiness checklist, missing rights/review
+  decisions, artifact preview, and links to separately authorized Git actions;
+  fail-closed publication gates remain unchanged.
+- **Settings:** advanced queue controls, worker diagnostics, prompt management,
+  backups, audit history, research quality, registry edits, and synthetic smoke
+  testing. The guided `/settings/smoke` screen covers prepare, copy prompt, run
+  Freebuff manually, ingest proposal, verify draft observations, and record the
+  manual outcome; unfinished smoke jobs require explicit duplicate confirmation,
+  acceptance is never automatic, demo and real workspaces are clearly
+  distinguished, and identity fields ask for a human name.
+- **Visual/accessibility:** preserved olive, parchment, and forest-green
+  identity; responsive layouts; semantic controls; keyboard navigation; visible
+  focus; minimum 44px touch targets; automatic dark mode via
+  `prefers-color-scheme`; no new frontend dependency.
+
+Verification evidence (2026-12-31): Python PRI2–PRI10B suites passed **217**
+tests (1 Starlette deprecation warning) in 109.07s; Playwright console suites
+(including the PRI10B desktop/mobile guided journey) passed **7** tests in
+41.03s; the PRI10B screenshot capture run passed **2** tests in 10.80s; frontend
+`node --test tests/frontend/*.test.js` passed **385** tests. 26 desktop/mobile
+screenshots under `docs/screenshots/research-console/pri10b-*.png` were
+visually inspected.
+
+Limitations: manual operator-attended Freebuff synthetic smoke run remains
+outstanding; no real podcast acquisition/ingestion/publication or real GitHub
+action occurred; production Docker and hosted Vercel verification remain
+unavailable locally; no manual dark-mode toggle was added; and PRI10 onboarding
+remains gated on recorded rights decisions and owner approval.
 
 ## Proposed implementation order within phases
 

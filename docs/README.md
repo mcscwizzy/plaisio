@@ -103,7 +103,8 @@ PLAISIO, BHF, and CKL.
   [PRI8 report](podcast-ingestion-pri8-report.md),
   [PRI9 report](podcast-ingestion-pri9-report.md),
   [PRI10A report](podcast-ingestion-pri10a-report.md),
-  [PRI10A metadata-only pilot plans](podcast-ingestion-pri10a-pilot-plans.md), and
+  [PRI10A metadata-only pilot plans](podcast-ingestion-pri10a-pilot-plans.md),
+  [PRI10B report](podcast-ingestion-pri10b-report.md), and
   [operational runbook](podcast-ingestion-operations-runbook.md). PRI2 implements the universal
   source registry, versioned schemas, deterministic validators, and read-only
   Naked Bible compatibility adapter. PRI3 implements resumable discovery,
@@ -138,9 +139,17 @@ PLAISIO, BHF, and CKL.
   extraction, bounded same-URL refresh with checksum revalidation, extended
   generic multi-podcast scaling, deployment boundary verification, exact
   operator-attended Freebuff smoke instructions, and metadata-only pilot plans;
-  see the [PRI10A report](podcast-ingestion-pri10a-report.md). PRI10 onboarding
-  has not started; Forgotten Jesus and BEMA Discipleship remain gated on
-  recorded rights decisions and owner approval.
+  see the [PRI10A report](podcast-ingestion-pri10a-report.md). PRI10B redesigns
+  the private Research Console around a guided six-section Research Studio
+  workflow (Dashboard, Podcasts, Research, Review, Publish, Settings) with
+  copyable documented Freebuff prompts, bounded read-only proposal polling,
+  explicit ingestion, resumable continuation, readable review cards,
+  plain-language publication readiness, and a guided synthetic smoke screen;
+  all existing routes, permissions, rights controls, and publication gates are
+  preserved. See the [PRI10B report](podcast-ingestion-pri10b-report.md) and
+  [operational runbook](podcast-ingestion-operations-runbook.md). PRI10
+  onboarding has not started; Forgotten Jesus and BEMA Discipleship remain gated
+  on recorded rights decisions and owner approval.
 - [Phase 6F research discovery and readability report](archive/implementation-reports/navigation/phase6f-research-discovery-refinement.md)
   — passage-aware Explore research, simpler disclosures, mobile/PWA readability,
   and acceptance evidence.

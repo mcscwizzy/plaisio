@@ -83,6 +83,71 @@ Credentials (`console/session_tokens.json`, `console/session_secret.txt`) are
 excluded from backups. Normalized transcript caches are excluded from backups
 by default and from deployments.
 
+## Guided Research Studio workflow (PRI10B)
+
+The console presents six primary sections: **Dashboard**, **Podcasts**,
+**Research**, **Review**, **Publish**, and **Settings**. Previous routes remain
+available as advanced views under the relevant section (for example Podcast
+Registry and Episodes under Podcasts, Job Queue and Worker Manager under
+Research, Rights/Publication/Git Publication under Publish, and Prompt Manager/
+Research Quality/Synthetic Smoke Test under Settings).
+
+1. **Dashboard** (`/`) shows actionable work, genuine completed/remaining
+   progress, pending reviews, errors, and a prominent **Continue Research**
+   action.
+2. **Podcasts** (`/podcasts`) provides searchable source cards, season-grouped
+   episodes, transcript availability, independent rights statuses, research
+   progress, and episode selection. Naked Bible compatibility is read-only with
+   no acquisition, queue, review, or publication controls.
+3. **Research** (`/research`) guides the operator through: Select Episodes →
+   Prepare Research → Run Freebuff → Import Results → Review Observations. Each
+   state shows one obvious next action:
+   - **Prepare Research** creates a prompt for unfinished episodes only.
+   - **Copy Prompt** copies the generated prompt.
+   - **Copy launch command** copies the documented Freebuff interactive command
+     `freebuff --cwd .`. Only the documented flags (`--continue`, `--cwd`,
+     `--trust-agents`, `--version`, `--help`) are listed; the console never
+     invents headless, timeout, exec, or structured-output flags.
+   - Open Freebuff manually in your own terminal or browser. The console never
+     executes Freebuff, simulates keyboard input, or chains sessions, and a
+     session record/lease does not prove an external process is running.
+   - **Check for proposal files** runs bounded read-only polling (at most 10
+     checks at 3-second intervals). It sends GET requests only and never imports
+     automatically.
+   - **Import completed proposals** is an explicit validated ingestion action.
+     The summary reports accepted, duplicate, quarantined, rejected, and error
+     counts; re-import is idempotent.
+4. **Continue Research / recovery:** expired leases show a plain warning and an
+   explicit recover action. Interrupted or authentication/usage-limit sessions
+   explain the state without bypassing limits. Continuation prompts are explicit,
+   assign unfinished episodes only, preserve checkpoints/attempt accounting, and
+   never reassign completed work. Generating a new session while an active
+   session exists requires confirmation.
+5. **Review** (`/review`) shows readable observation cards with the research
+   claim, podcast/episode, Scripture references, classification/grounding,
+   evidence locators, conflicts/competing interpretations, and **Approve…**,
+   **Edit…**, **Reject…**, **Withhold…** actions. Raw identifiers and diagnostics
+   live in expandable panels; human confirmation/revision behavior is unchanged.
+6. **Publish** (`/publish`) shows a plain-language readiness checklist, missing
+   rights/review decisions, artifact preview, and links to separately authorized
+   Git actions. Fail-closed publication gates remain enforced.
+7. **Settings** (`/settings`) moves advanced queue controls, worker diagnostics,
+   prompt management, backups, audit history, research quality, registry edits,
+   and synthetic smoke testing into one place. Operator/reviewer identity fields
+   ask for a human name, not a login token; credentials are rejected and never
+   echoed.
+8. **Guided synthetic smoke test** (`/settings/smoke`) covers: Prepare synthetic
+   episode, Copy prompt, Run Freebuff manually, Ingest proposal, Verify draft
+   observations, Record manual test outcome. If an unfinished synthetic smoke job
+   exists, the console warns and refuses a duplicate with `SMOKE_JOB_UNFINISHED`
+   unless the operator explicitly confirms `allow_unfinished_duplicate=yes`.
+   Guided preparation is available only in the marked demo workspace; real
+   workspaces show a clear warning and cannot prepare smoke jobs there. Smoke
+   acceptance is never marked automatically.
+
+See [the PRI10B report](podcast-ingestion-pri10b-report.md) for verification
+results, screenshots, and limitations.
+
 ## Authorized Git publication procedure
 
 Prerequisites:
@@ -134,16 +199,21 @@ The console does not run Freebuff headlessly, does not start unsupported CLI
 flags, does not automatically chain sessions, and never bypasses provider
 authentication or usage limits.
 
-1. On **Worker Manager**, select the job and generate/copy a prompt for the
-   unfinished assigned episodes (45–50 minute bounded session budget).
+1. On **Research**, select the job, use **Prepare research prompt** (or the
+   explicit continuation prompt action for unfinished work), then **Copy
+   Prompt**. The advanced **Worker Manager** page remains available for the same
+   prompt workflow. Prompts cover unfinished assigned episodes only with a
+   45–50 minute bounded session budget.
 2. Open Freebuff manually in your own terminal/browser as an operator-attended
    session, paste the generated prompt, and work only on the assigned synthetic/
    authorized episodes.
 3. Have the worker write one complete atomic JSON proposal per session to the
    job inbox; do not paste transcripts, credentials, or private research into
    the console.
-4. Return to **Worker Manager** and use **Detect proposals / ingest** to ingest
-   completed proposal files. Re-ingesting is idempotent and reports duplicates.
+4. Return to **Research** and check for proposal files, then use **Import
+   completed proposals** (or the advanced Worker Manager **Detect proposals /
+   ingest** control) to ingest completed proposal files. Re-ingesting is
+   idempotent and reports duplicates.
    Proposals stay draft/pending/ineligible; only human review can change those
    states. Proposals attempting review/rights/publication authorization are
    quarantined with `PROPOSAL_AUTHORIZATION_FORBIDDEN`.
@@ -197,12 +267,17 @@ without executing the manual run.
    (`http://127.0.0.1:8790/` by default) in a local browser and sign in as
    operator.
 
-2. Open **Worker Manager** (`/worker`). In the **Synthetic Freebuff smoke test**
-   card, enter your operator identity, tick the confirmation checkbox, and
-   click **Prepare synthetic smoke job**. This creates one isolated synthetic
+2. Open **Settings → Synthetic Smoke Test** (`/settings/smoke`). On the guided
+   screen, enter your human name (operator identity), tick the confirmation
+   checkbox, and click **Prepare synthetic smoke job**. If an unfinished
+   synthetic smoke job already exists, the console warns and refuses a duplicate
+   unless you continue the existing job or explicitly confirm
+   `allow_unfinished_duplicate=yes`. This creates one isolated synthetic
    `freebuff-interactive` job for `pri5-workshop:ep-inferred` (45 minute budget)
-   and its first prompt. Select that job in Worker Manager. This control is
-   available only in a marked synthetic demo workspace.
+   and its first prompt. The advanced **Worker Manager** smoke card remains
+   available as a fallback. Preparation is available only in a marked synthetic
+   demo workspace; a real private workspace shows a real-workspace warning and
+   refuses `/settings/smoke/prepare` with `SMOKE_SYNTHETIC_WORKSPACE_REQUIRED`.
 
 3. Read the **Generated prompt** textarea or click **Copy Prompt**. It contains
    the synthetic assignment, prompt hash, output contract, and inbox location
@@ -243,9 +318,10 @@ without executing the manual run.
    `publication_eligibility_granted: false`, with coverage only for the assigned
    synthetic chunks.
 
-7. In the **Synthetic Freebuff smoke test** card, record the operator-attested
-   outcome. Enter your operator identity and a short note that describes the
-   manual run and validation result. Select `completed` only after steps 4–6
+7. On the **Settings → Synthetic Smoke Test** screen (or the advanced Worker
+   Manager smoke card), record the operator-attested outcome. Enter your human
+   name (operator identity), not a login token, and a short note that describes
+   the manual run and validation result. Select `completed` only after steps 4–6
    succeeded. Tick the confirmation checkbox and click **Record smoke-test
    outcome**. The console did not execute Freebuff; status is stored at
    `<console_dir>/synthetic-smoke-test.json` with
@@ -353,16 +429,25 @@ Boundary rules enforced by tests and configuration:
 ## Quick verification commands
 
 ```sh
-# PRI2-PRI8 suite
+# PRI2-PRI10B suite (security, governance, packaging, guided workflow)
 .venv/bin/python -m pytest -q \
   tests/test_podcast_research_pri2.py tests/test_podcast_research_pri3.py \
   tests/test_podcast_research_pri4.py tests/test_podcast_research_pri5.py \
   tests/test_podcast_research_pri6.py tests/test_podcast_research_pri7.py \
-  tests/test_podcast_research_pri8.py
+  tests/test_podcast_research_pri8.py tests/test_podcast_research_pri9.py \
+  tests/test_podcast_research_pri10a.py tests/test_podcast_research_pri10b.py
 
-# Console Playwright coverage
+# Console Playwright coverage (desktop/mobile guided journey included)
 .venv/bin/python -m pytest -q tests/playwright/test_research_console.py
 .venv/bin/python -m pytest -q tests/playwright/test_research_console_pri8.py
+.venv/bin/python -m pytest -q tests/playwright/test_research_console_pri10b.py
+
+# Optional desktop/mobile guided journey screenshot capture for PRI10B
+BHF_RESEARCH_CONSOLE_CAPTURE_SCREENSHOTS=1 \
+  .venv/bin/python -m pytest -q tests/playwright/test_research_console_pri10b.py
+
+# Frontend tests
+node --test tests/frontend/*.test.js
 
 # Framework, fixtures, research integrity, and Naked Bible validation
 .venv/bin/python tools/validate.py framework/
@@ -376,5 +461,24 @@ Boundary rules enforced by tests and configuration:
 git diff --check
 ```
 
-See [the PRI8 report](podcast-ingestion-pri8-report.md) for implementation
-details, verification results, and outstanding items.
+See [the PRI8 report](podcast-ingestion-pri8-report.md) and
+[PRI10B report](podcast-ingestion-pri10b-report.md) for implementation details,
+verification results, screenshots, and outstanding items.
+
+### PRI10B verification evidence (2026-12-31)
+
+- Python PRI2–PRI10B suites: **217 passed**, 1 warning in 109.07s.
+- Playwright console suites (`test_research_console.py`,
+  `test_research_console_pri8.py`, `test_research_console_pri10b.py`):
+  **7 passed**, 1 warning in 41.03s.
+- PRI10B screenshot capture run: **2 passed** in 10.80s; 26 desktop/mobile
+  screenshots written under `docs/screenshots/research-console/pri10b-*.png`
+  and visually inspected.
+- Frontend `node --test tests/frontend/*.test.js`: **385 passed**.
+
+PRI10B limitations: actual operator-attended Freebuff synthetic smoke execution
+remains outstanding (tests use synthetic `FakeWorkerAdapter` fixtures); no real
+podcast was acquired or published; no real GitHub action ran; production Docker
+and hosted Vercel verification remain unavailable locally; dark mode follows
+`prefers-color-scheme` without a manual toggle; and PRI10 onboarding remains
+unstarted.
