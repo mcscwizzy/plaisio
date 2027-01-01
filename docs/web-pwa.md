@@ -27,6 +27,16 @@ The main workspace contains the Bible reader and a study panel.
 3. Use deterministic study tools to inspect evidence, save work, or continue
    exploring.
 
+**More** → **Settings** includes **How to Use PLAISIO**, a built-in guide with
+sixteen expandable topics, short practical steps, and screenshots. The guide is
+bundled with the application and works offline.
+
+**My Study** groups **Notes**, **HEAR Journals**, **Highlights**, and **Saved
+Passages** in a sub-navigation, with search, filters, sort controls, previews,
+editing, save confirmation, and direct **Open in Scripture** links back to the
+reader. Personal study records, identifiers, and device-local storage are
+unchanged.
+
 The **Explore** section has two areas. **Research for the current passage**
 shows chapter-wide research when no verse is selected and prioritizes research
 linked to the selected verse or verses. **Explore research collections**
@@ -161,7 +171,7 @@ profiles therefore request the current research interface instead of reusing
 stale versions, while upgrades remove only old shell/static caches and preserve
 `bhf-api-v*` responses and IndexedDB personal study data (notes, highlights,
 saved studies, imported translations, and offline packs). The current shell
-cache is `bhf-shell-v90` and `bhf-static-v90`. Reader accessibility
+cache is `bhf-shell-v91` and `bhf-static-v91`. Reader accessibility
 refinements keep `20261228reader1` keys for `styles/fonts.css`,
 `styles/reader.css`, `reader-appearance.js`, and `htmx-lite.js`, and
 precache the self-hosted
@@ -180,7 +190,30 @@ navigation, an existing PWA upgrade on an iPhone-sized viewport, and the Phase
 
 ## Manage offline storage
 
-The settings sheet provides:
+The settings sheet is grouped by task: **Reading & Appearance**, **Study &
+Research**, **Bible Translations**, **Offline & Storage**, **Backup & Restore**,
+**Help & About**, and **Advanced**. Only implemented settings are shown; help
+text and advanced controls stay behind progressive disclosure.
+
+**Backup & Restore** keeps personal study data device-local:
+
+- **Last successful backup** — shows the latest local backup time and record
+  count when known.
+- **Backup contents** — shows the current counts of notes, highlights, saved
+  passages, HEAR journals, and map studies.
+- **Create Backup** — downloads a JSON backup of notes, highlights, saved
+  passages, HEAR journals, and map studies. Downloaded translations, lexicon or
+  study packs, caches, and provider credentials are not included. The backup is
+  not uploaded to a PLAISIO account or cloud service.
+- **Restore Backup** — validates the file before showing a preview of its
+  contents. Invalid, malformed, or incompatible files are rejected before any
+  record changes. **Merge (recommended)** adds records from the backup and keeps
+  newer records already on this device, retaining conflict copies instead of
+  silently overwriting them. **Replace** deletes personal study records on this
+  device and restores exactly what is in the backup after an explicit warning.
+  Older schema version 1 backups remain compatible.
+
+The **Offline & Storage** and **Advanced** sections provide:
 
 - **Install app** — opens the browser install prompt when supported, or shows
   the platform-specific browser steps for manual installation.
@@ -202,10 +235,6 @@ The settings sheet provides:
 - **Clear offline cache** — removes rebuildable cache entries while preserving
   notes, highlights, saved work, queued map mutations, and device-imported
   translations.
-- **Export offline data** — downloads a JSON snapshot of browser-local records
-  and pack metadata.
-- **Import offline data** — merges a prior snapshot into the current browser
-  profile without clearing existing records.
 - **Encrypted study vault** — downloads or restores an end-to-end encrypted
   portable copy of notes, highlights, saved studies, and map studies. Restores
   merge newer records and retain an explicit conflict copy if needed.

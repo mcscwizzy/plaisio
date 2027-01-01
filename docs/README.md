@@ -49,6 +49,10 @@ PLAISIO, BHF, and CKL.
 - [UI-07 reader-first research UX](ui-modernization/ui07/ux-change-report.md)
   and [UI-07A contrast polish](ui-modernization/ui07a/contrast-polish-report.md)
   — current reader/Study Companion layout and accessibility checks.
+- [UI refinement acceptance report](ui-refinement-acceptance-report.md) —
+  built-in How to Use PLAISIO guide, grouped Settings, Backup & Restore, My
+  Study navigation, responsive/accessibility polish, before/after screenshots,
+  and verification evidence.
 - [GUI duplication audit and remediation](gui-duplication-audit-report.md)
   — Explore subjects, Research Library collections/tools, responsive and
   accessibility duplicate checks before podcast onboarding.
