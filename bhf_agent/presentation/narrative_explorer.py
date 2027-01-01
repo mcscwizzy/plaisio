@@ -36,7 +36,7 @@ SCHEMA_VERSION = "1.0"
 SECTION_ASSIGNMENT_POLICY_VERSION = "nea2-1"
 CONNECTION_MAPPING_POLICY_VERSION = "nea2-1"
 
-Domain = Literal["ckl", "maps", "archaeology", "naked_bible"]
+Domain = Literal["ckl", "maps", "archaeology", "naked_bible", "podcast_public"]
 QueryStatus = Literal["complete", "partial", "failed", "not_run"]
 CoverageState = Literal["available", "partial", "not_represented", "unknown"]
 CosmicGeographyRole = Literal[
@@ -53,10 +53,11 @@ _SOURCE_DOMAIN = {
     "maps": "passage_maps",
     "archaeology": "archaeology_passage_resolver",
     "naked_bible": "naked_bible_podcast",
+    "podcast_public": "podcast_public",
 }
 _CANONICAL_LOCAL_ID_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 _DOMAIN_ORDER: tuple[Domain, ...] = ("ckl", "maps", "archaeology")
-_OPTIONAL_DOMAIN_ORDER: tuple[Domain, ...] = ("naked_bible",)
+_OPTIONAL_DOMAIN_ORDER: tuple[Domain, ...] = ("naked_bible", "podcast_public")
 _REQUIRED_COVERAGE_DOMAINS = frozenset(_DOMAIN_ORDER)
 _SUPPORTED_COVERAGE_DOMAINS = frozenset((*_DOMAIN_ORDER, *_OPTIONAL_DOMAIN_ORDER))
 _SECTION_DOMAINS: tuple[tuple[str, tuple[Domain, ...]], ...] = (
@@ -162,7 +163,7 @@ class DomainLookup:
         object.__setattr__(self, "reason_code", normalized_reason or None)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class PassageProjection:
     reference: str
     book: str
@@ -182,7 +183,7 @@ class PassageProjection:
         }
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class DomainCoverage:
     domain: Domain
     source_domain: str
@@ -194,7 +195,7 @@ class DomainCoverage:
     missing_subdomains: tuple[str, ...] = ()
     description: str = ""
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self, *, copy: bool = True) -> dict[str, Any]:
         return _jsonable({
             "domain": self.domain,
             "source_domain": self.source_domain,
@@ -205,10 +206,10 @@ class DomainCoverage:
             "reason_code": self.reason_code,
             "missing_subdomains": self.missing_subdomains,
             "description": self.description,
-        })
+        }, copy=copy)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class ProjectionSection:
     id: str
     state: CoverageState
@@ -216,17 +217,17 @@ class ProjectionSection:
     source_domains: tuple[str, ...]
     description: str
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self, *, copy: bool = True) -> dict[str, Any]:
         return _jsonable({
             "id": self.id,
             "state": self.state,
             "item_ids": self.item_ids,
             "source_domains": self.source_domains,
             "description": self.description,
-        })
+        }, copy=copy)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class NavigationDestination:
     id: str
     kind: str
@@ -234,7 +235,7 @@ class NavigationDestination:
     href: str
     selection_required: bool = False
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self, *, copy: bool = True) -> dict[str, Any]:
         result: dict[str, Any] = {
             "id": self.id,
             "kind": self.kind,
@@ -243,29 +244,29 @@ class NavigationDestination:
         }
         if self.selection_required:
             result["selection_required"] = self.selection_required
-        return _jsonable(result)
+        return _jsonable(result, copy=copy)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class ProjectedSource:
     id: str
     details_available: bool
     bibliographic_details: Mapping[str, Any] | None = None
     unavailable_reason: str | None = None
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self, *, copy: bool = True) -> dict[str, Any]:
         result: dict[str, Any] = {
             "id": self.id,
             "details_available": self.details_available,
         }
         if self.bibliographic_details:
-            result["bibliographic_details"] = _jsonable(self.bibliographic_details)
+            result["bibliographic_details"] = _jsonable(self.bibliographic_details, copy=copy)
         if self.unavailable_reason:
             result["unavailable_reason"] = self.unavailable_reason
         return result
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class ProjectedItem:
     id: str
     domain: str
@@ -313,7 +314,7 @@ class ProjectedItem:
     section_ids: tuple[str, ...] = ()
     navigation: NavigationDestination | None = None
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self, *, copy: bool = True) -> dict[str, Any]:
         result: dict[str, Any] = {
             "id": self.id,
             "domain": self.domain,
@@ -359,12 +360,12 @@ class ProjectedItem:
             "geometry_displayable": self.geometry_displayable,
             "geometry_display_reason": self.geometry_display_reason,
             "section_ids": self.section_ids,
-            "navigation": self.navigation.to_dict() if self.navigation is not None else None,
+            "navigation": self.navigation.to_dict(copy=copy) if self.navigation is not None else None,
         }
-        return _jsonable(result)
+        return _jsonable(result, copy=copy)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class ProjectionConnection:
     id: str
     source_id: str
@@ -379,7 +380,7 @@ class ProjectionConnection:
     curation: Mapping[str, Any] | None = None
     _authored_notes: Any = field(default=None, repr=False, compare=False)
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self, *, copy: bool = True) -> dict[str, Any]:
         return _jsonable({
             "id": self.id,
             "source_id": self.source_id,
@@ -392,10 +393,10 @@ class ProjectionConnection:
             "temporal_layer": self.temporal_layer,
             "basis": self.basis,
             "curation": self.curation,
-        })
+        }, copy=copy)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class NarrativeExplorerProjection:
     schema_version: str
     passage: PassageProjection
@@ -406,16 +407,16 @@ class NarrativeExplorerProjection:
     navigation: tuple[NavigationDestination, ...] = ()
     related_passages: Mapping[str, Any] = field(default_factory=dict)
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self, *, copy: bool = True) -> dict[str, Any]:
         result = {
             "schema_version": self.schema_version,
             "passage": self.passage.to_dict(),
-            "coverage": [entry.to_dict() for entry in self.coverage],
-            "sections": [entry.to_dict() for entry in self.sections],
-            "items": [item.to_dict() for item in self.items],
-            "connections": [edge.to_dict() for edge in self.connections],
-            "navigation": [destination.to_dict() for destination in self.navigation],
-            "related_passages": _jsonable(self.related_passages),
+            "coverage": [entry.to_dict(copy=copy) for entry in self.coverage],
+            "sections": [entry.to_dict(copy=copy) for entry in self.sections],
+            "items": [item.to_dict(copy=copy) for item in self.items],
+            "connections": [edge.to_dict(copy=copy) for edge in self.connections],
+            "navigation": [destination.to_dict(copy=copy) for destination in self.navigation],
+            "related_passages": _jsonable(self.related_passages, copy=copy),
         }
         validate_projection(result)
         return result
@@ -438,6 +439,7 @@ def project_narrative_explorer(
     map_lookup: DomainLookup | None = None,
     archaeology_lookup: DomainLookup | None = None,
     naked_bible_lookup: DomainLookup | None = None,
+    podcast_public_lookup: DomainLookup | None = None,
     source_resolver: Callable[[str], Any] | None = None,
     passage_bridge_records: Sequence[Mapping[str, Any]] | None = None,
 ) -> NarrativeExplorerProjection:
@@ -450,9 +452,14 @@ def project_narrative_explorer(
         "archaeology": _optional_lookup(archaeology_lookup, "archaeology"),
     }
     active_domains: tuple[Domain, ...] = _DOMAIN_ORDER
+    active_domains_list: list[Domain] = list(_DOMAIN_ORDER)
     if naked_bible_lookup is not None:
         lookups["naked_bible"] = _require_lookup(naked_bible_lookup, "naked_bible")
-        active_domains = (*_DOMAIN_ORDER, "naked_bible")
+        active_domains_list.append("naked_bible")
+    if podcast_public_lookup is not None:
+        lookups["podcast_public"] = _require_lookup(podcast_public_lookup, "podcast_public")
+        active_domains_list.append("podcast_public")
+    active_domains: tuple[Domain, ...] = tuple(active_domains_list)
 
     source_objects: dict[str, Any] = {}
     canonical_items, raw_connections = _project_ckl_lookup(
@@ -472,6 +479,13 @@ def project_narrative_explorer(
             passage,
             lookups["naked_bible"],
         )
+    podcast_public_items: list[ProjectedItem] = []
+    podcast_public_connections: list[ProjectionConnection] = []
+    if "podcast_public" in lookups:
+        podcast_public_items, podcast_public_connections = _project_external_lookup(
+            passage,
+            lookups["podcast_public"],
+        )
     item_groups: dict[Domain, list[ProjectedItem]] = {
         "ckl": canonical_items,
         "maps": map_items,
@@ -479,6 +493,8 @@ def project_narrative_explorer(
     }
     if "naked_bible" in lookups:
         item_groups["naked_bible"] = naked_bible_items
+    if "podcast_public" in lookups:
+        item_groups["podcast_public"] = podcast_public_items
     all_items = tuple(sorted(
         (item for domain in active_domains for item in item_groups[domain]),
         key=lambda item: item.id,
@@ -493,8 +509,8 @@ def project_narrative_explorer(
         for section_id in item.section_ids:
             if section_id in section_items:
                 section_items[section_id].append(item.id)
-    optional_section_domains: tuple[Domain, ...] = (
-        ("naked_bible",) if "naked_bible" in lookups else ()
+    optional_section_domains: tuple[Domain, ...] = tuple(
+        domain for domain in ("naked_bible", "podcast_public") if domain in lookups
     )
     sections = tuple(
         ProjectionSection(
@@ -521,7 +537,11 @@ def project_narrative_explorer(
     connections = tuple(
         curate_connection(connection, passage.reference)
         for connection in _reciprocal_edges(
-            raw_connections + map_connections + archaeology_connections + naked_bible_connections
+            raw_connections
+            + map_connections
+            + archaeology_connections
+            + naked_bible_connections
+            + podcast_public_connections
         )
     )
     bridge_source_resolver = source_resolver or source_objects.get
@@ -1119,7 +1139,7 @@ def _project_external_lookup(
             "description",
         )
         temporal_relations = tuple(
-            deepcopy(anchor["temporal_relation"])
+            anchor["temporal_relation"]
             for anchor in applicable
             if anchor.get("temporal_relation") not in (None, "")
         )
@@ -1152,9 +1172,9 @@ def _project_external_lookup(
             assertion_type=_optional_text(record.get("assertion_type")),
             source_ids=source_ids,
             sources=source_records,
-            passage_anchors=tuple(deepcopy(dict(anchor)) for anchor in anchors),
+            passage_anchors=tuple(dict(anchor) for anchor in anchors),
             applicable_passage_anchors=tuple(
-                deepcopy(dict(anchor)) for anchor in applicable
+                dict(anchor) for anchor in applicable
             ),
             related_passages=tuple(_text(anchor.get("reference")) for anchor in applicable),
             original_relationship_types=tuple(
@@ -1162,22 +1182,22 @@ def _project_external_lookup(
                 for relationship in (_optional_text(anchor.get("relationship")) for anchor in anchors)
                 if relationship
             ),
-            confidence=deepcopy(record.get("confidence")),
-            certainty=deepcopy(record.get("certainty")),
-            dispute_status=deepcopy(record.get("dispute_status")),
+            confidence=record.get("confidence"),
+            certainty=record.get("certainty"),
+            dispute_status=record.get("dispute_status"),
             interpretation_state=_interpretation_state(record),
-            review_status=deepcopy(record.get("review_status")),
-            content_status=deepcopy(record.get("content_status")),
-            human_review_required=deepcopy(record.get("human_review_required")),
-            temporal_relation=deepcopy(temporal_relation),
+            review_status=record.get("review_status"),
+            content_status=record.get("content_status"),
+            human_review_required=record.get("human_review_required"),
+            temporal_relation=temporal_relation,
             temporal_relations=temporal_relations,
-            temporal_scope=deepcopy(record.get("temporal_scope")),
+            temporal_scope=record.get("temporal_scope"),
             rationale=_external_rationale(record),
             source_metadata=source_data,
             geography_kind=geography_kind,
             physical_identification_status=_physical_identification_status(record),
-            place_identification_confidence=deepcopy(
-                record.get("place_identification_confidence", record.get("identification_confidence", "unknown"))
+            place_identification_confidence=record.get(
+                "place_identification_confidence", record.get("identification_confidence", "unknown")
             ),
             stored_coordinates=stored_coordinates,
             coordinates_displayable=coordinates_displayable,
@@ -1210,7 +1230,7 @@ def _project_external_lookup(
                         "kind": f"{lookup.domain}_scripture_anchor",
                         "record_id": original_id,
                         "reference": _text(anchor.get("reference")),
-                        "anchor_metadata": deepcopy(dict(anchor)),
+                        "anchor_metadata": dict(anchor),
                     },
                 ),
             )
@@ -1225,6 +1245,7 @@ def _unwrap_external_records(domain: Domain, records: Sequence[Any]) -> tuple[An
         "maps": ("markers", "places", "routes", "layers", "items"),
         "archaeology": ("archaeological_items", "markers", "items"),
         "naked_bible": ("observations", "items"),
+        "podcast_public": ("observations", "items"),
     }[domain]
     if len(records) == 1:
         wrapper = mapping(records[0])
@@ -1239,7 +1260,7 @@ def _unwrap_external_records(domain: Domain, records: Sequence[Any]) -> tuple[An
 def _external_anchor_entries(record: Mapping[str, Any], domain: Domain) -> list[Mapping[str, Any]]:
     if domain == "maps":
         keys = ("scripture_links", "related_references", "scripture_references", "passage_anchors")
-    elif domain == "naked_bible":
+    elif domain in {"naked_bible", "podcast_public"}:
         keys = (
             "applicable_passage_anchors",
             "scripture_relationships",
@@ -1273,17 +1294,17 @@ def _external_anchor_entries(record: Mapping[str, Any], domain: Domain) -> list[
                 anchor: dict[str, Any] = {
                     "reference": reference,
                     "source_field": key,
-                    "source_anchor": deepcopy(dict(data) if data else raw),
+                    "source_anchor": dict(data) if data else raw,
                 }
                 if relationship:
                     anchor["relationship"] = relationship
                 if data:
                     temporal = data.get("temporal_relation")
                     if temporal not in (None, ""):
-                        anchor["temporal_relation"] = deepcopy(temporal)
+                        anchor["temporal_relation"] = temporal
                     notes = data.get("notes") or data.get("relationship_notes")
                     if notes not in (None, ""):
-                        anchor["notes"] = deepcopy(notes)
+                        anchor["notes"] = notes
                     for metadata_key in (
                         "weight",
                         "relevance_rationale",
@@ -1293,9 +1314,11 @@ def _external_anchor_entries(record: Mapping[str, Any], domain: Domain) -> list[
                         "association_status",
                         "review_label",
                         "grounding_status",
+                        "relationship_basis",
+                        "role",
                     ):
                         if data.get(metadata_key) not in (None, ""):
-                            anchor[metadata_key] = deepcopy(data[metadata_key])
+                            anchor[metadata_key] = data[metadata_key]
                 seen.add(signature)
                 result.append(anchor)
     return result
@@ -1322,7 +1345,7 @@ def _external_reference_text(anchor: Mapping[str, Any]) -> str:
 
 
 def _external_object_type(record: Mapping[str, Any], domain: Domain) -> str:
-    if domain == "naked_bible":
+    if domain in {"naked_bible", "podcast_public"}:
         return _text(record.get("object_type") or record.get("record_kind") or "research_observation")
     if domain == "maps":
         return _text(record.get("object_type") or record.get("marker_kind") or record.get("type") or record.get("layer_type"))
@@ -1330,7 +1353,7 @@ def _external_object_type(record: Mapping[str, Any], domain: Domain) -> str:
 
 
 def _external_record_kind(record: Mapping[str, Any], domain: Domain) -> str:
-    if domain == "naked_bible":
+    if domain in {"naked_bible", "podcast_public"}:
         return "research_observation"
     if domain == "archaeology":
         return "archaeology_item"
@@ -1539,7 +1562,7 @@ def _external_source_index(
     for index, raw_source in enumerate(_sequence(record.get("sources"))):
         source = mapping(raw_source)
         source_id = _text(source.get("id"))
-        if not source_id and domain == "naked_bible" and record_id:
+        if not source_id and domain in {"naked_bible", "podcast_public"} and record_id:
             source_id = f"{record_id}:source:{index}"
             source = {**source, "id": source_id}
         if source_id:
@@ -1557,17 +1580,17 @@ def _external_source_index(
         source_id = _text(value)
         if source_id and source_id not in source_ids:
             source_ids.append(source_id)
-    if not source_ids and domain == "naked_bible":
+    if not source_ids and domain in {"naked_bible", "podcast_public"}:
         source_ids = list(sources)
     top_level_source_id = _text(record.get("source_id"))
     if top_level_source_id:
         fallback = dict(sources.get(top_level_source_id, {}))
         for key, value in primary.items():
-            fallback.setdefault(key, deepcopy(value))
+            fallback.setdefault(key, value)
         fallback.setdefault("id", top_level_source_id)
         for source_key in ("source_name", "source_url", "license", "notes"):
             if record.get(source_key) not in (None, ""):
-                fallback.setdefault(source_key, deepcopy(record[source_key]))
+                fallback.setdefault(source_key, record[source_key])
         sources[top_level_source_id] = fallback
     return tuple(source_ids), sources
 
@@ -1599,7 +1622,7 @@ def _project_external_source(
         "source_url",
     )
     details = {
-        key: deepcopy(source[key])
+        key: source[key]
         for key in fields
         if key in source and source[key] not in (None, "", [])
     }
@@ -1667,12 +1690,23 @@ def _external_source_metadata(record: Mapping[str, Any], domain: Domain) -> dict
         "comparative_literature",
         "placeholder",
         "source_locator",
+        "source_locators",
         "official_source_url",
+        "source_label",
+        "source_name",
+        "source_attribution",
+        "source_disclosure",
+        "scripture_relationships",
+        "speaker_argument_summary",
+        "evidence_boundary_note",
+        "ai_disclosure",
+        "provenance",
+        "research_subjects",
     )
     result: dict[str, Any] = {"record_kind": _external_record_kind(record, domain)}
     for key in keys:
         if key in record and record[key] not in (None, "", []):
-            result[key] = deepcopy(record[key])
+            result[key] = record[key]
     return result
 
 
@@ -1696,14 +1730,14 @@ def _external_rationale(record: Mapping[str, Any]) -> dict[str, Any]:
         "beta_disclosure",
     )
     return {
-        key: deepcopy(record[key])
+        key: record[key]
         for key in keys
         if key in record and record[key] not in (None, "", [])
     }
 
 
 def _external_sections(domain: Domain, record: Mapping[str, Any], geography_kind: str) -> tuple[str, ...]:
-    if domain == "naked_bible":
+    if domain in {"naked_bible", "podcast_public"}:
         recorded = record.get("narrative_section_ids")
         if not isinstance(recorded, (list, tuple, set)):
             return ()
@@ -1728,6 +1762,21 @@ def _external_navigation(domain: Domain, record: Mapping[str, Any], item_id: str
     selection_required = False
     if domain == "naked_bible":
         kind, href = "naked_bible_observation", f"/api/research/naked-bible/observations/{quoted_id}"
+    elif domain == "podcast_public":
+        source_id = _text(record.get("source_id")) or "unknown"
+        observation_id = _text(record.get("observation_id")) or item_id
+        kind = "podcast_public_observation"
+        href = (
+            f"/api/research/podcast-sources/{quote(source_id, safe='-._~')}"
+            f"/observations/{quote(observation_id, safe='-._~')}"
+        )
+        return NavigationDestination(
+            id=f"navigation:{domain}:{item_id}",
+            kind=kind,
+            target_id=observation_id,
+            href=href,
+            selection_required=selection_required,
+        )
     elif domain == "archaeology":
         kind, href = "archaeology_item", f"/api/archaeology/items/{quoted_id}"
     else:
@@ -1775,7 +1824,7 @@ def _eligible_anchor_entries(
     # which requires an authored Scripture relationship overlapping the request.
     # Their book-level broad-context relationships stay eligible with their
     # recorded broader scope and proposed/book-mention labels preserved.
-    if source_kind != "naked_bible_record" and not is_canonical_object_passage_eligible(passage_ref, probe):
+    if source_kind not in {"naked_bible_record", "podcast_public_record"} and not is_canonical_object_passage_eligible(passage_ref, probe):
         return []
     matching = passage_matching_scripture_anchors(passage_ref, probe)
     if not matching:
@@ -2521,17 +2570,38 @@ def _string_values(value: Any) -> tuple[str, ...]:
     return tuple(result)
 
 
-def _jsonable(value: Any) -> Any:
+def _jsonable(value: Any, *, copy: bool = True) -> Any:
     if isinstance(value, Mapping):
+        if not copy and type(value) is dict:
+            clean = True
+            for key, item in value.items():
+                if type(key) is not str or _is_personal_data_key(key):
+                    clean = False
+                    break
+                converted = _jsonable(item, copy=False)
+                if converted is not item:
+                    clean = False
+                    break
+            if clean:
+                return value
         return {
-            str(key): _jsonable(item)
+            str(key): _jsonable(item, copy=copy)
             for key, item in value.items()
             if not _is_personal_data_key(key)
         }
+    if not copy and type(value) is list:
+        clean = True
+        for item in value:
+            converted = _jsonable(item, copy=False)
+            if converted is not item:
+                clean = False
+                break
+        if clean:
+            return value
     if isinstance(value, (list, tuple)):
-        return [_jsonable(item) for item in value]
+        return [_jsonable(item, copy=copy) for item in value]
     if isinstance(value, set):
-        return [_jsonable(item) for item in sorted(value, key=lambda item: str(item))]
+        return [_jsonable(item, copy=copy) for item in sorted(value, key=lambda item: str(item))]
     if value is None or isinstance(value, (str, int, float, bool)):
         return value
     return deepcopy(value)

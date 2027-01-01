@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Action not completed{% endblock %}
+{% block content %}
+<section class="page-heading" aria-labelledby="error-heading">
+  <p class="eyebrow">Request stopped</p>
+  <h1 id="error-heading">The action was not completed</h1>
+  <p class="lede">No state-changing action was applied. Review the error and return to the previous console page.</p>
+</section>
+<section class="card" data-testid="error-card">
+  <h2><code data-testid="error-code">{{ error_code }}</code></h2>
+  <p data-testid="error-message">{{ error_message }}</p>
+  {% if error_details and error_details.errors is defined and error_details.errors %}
+    <h3>Validation details</h3>
+    <ul class="error-list">
+      {% for item in error_details.errors %}
+        <li><code>{{ item.code }}</code>{% if item.path %} at <code>{{ item.path }}</code>{% endif %}: {{ item.message }}</li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+  {% if error_json %}
+    <details>
+      <summary>Technical details</summary>
+      <pre class="code-block">{{ error_json }}</pre>
+    </details>
+  {% endif %}
+  <p class="action-row">
+    <a class="button" href="/">Return to Overview</a>
+    <a class="button secondary" href="/episodes">Open Episodes</a>
+    <a class="button secondary" href="/review">Open Editorial Review</a>
+  </p>
+</section>
+{% endblock %}

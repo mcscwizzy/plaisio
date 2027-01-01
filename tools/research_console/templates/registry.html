@@ -1,0 +1,186 @@
+{% extends "base.html" %}
+{% block title %}Podcast Registry{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <p class="eyebrow">Private draft source configuration</p>
+  <h1>Podcast Registry</h1>
+  <p class="lede">Manage the isolated private draft registry: official website and RSS URLs, hosts, podcast metadata, attribution policy, and source policy fields. The tracked source registry, CKL data, and public runtime are never modified here.</p>
+</div>
+
+<section class="card card-note">
+  <div class="summary-grid">
+    <p><strong>Private draft path</strong><code>{{ registry_view.registry_path }}</code></p>
+    <p><strong>Tracked registry (read-only)</strong><code>{{ registry_view.tracked_registry_path }}</code></p>
+    <p><strong>Registry revision</strong>{{ registry_view.registry_revision }}</p>
+    <p><strong>Draft isolation</strong><span class="badge {{ 'ok' if registry_view.is_private_draft else 'danger' }}">{{ 'isolated private draft' if registry_view.is_private_draft else 'not isolated' }}</span></p>
+    <p><strong>Validation</strong><span class="badge {{ 'ok' if registry_view.registry_valid else 'danger' }}">{{ 'valid' if registry_view.registry_valid else registry_view.registry_errors|length ~ ' error(s)' }}</span></p>
+  </div>
+  {% if registry_view.registry_errors %}
+    <div class="notice error" role="alert">
+      <ul class="error-list">
+        {% for item in registry_view.registry_errors %}
+          <li><code>{{ item.code }}</code>{% if item.path %} at <code>{{ item.path }}</code>{% endif %}: {{ item.message }}</li>
+        {% endfor %}
+      </ul>
+    </div>
+  {% endif %}
+</section>
+
+{% if not can('worker') %}
+  <div class="notice warning">Read-only session: sign in with the operator token to edit the private draft registry or run local discovery checks.</div>
+{% endif %}
+
+{% for source in registry_view.sources %}
+  <article class="card" aria-labelledby="source-{{ source.source_id }}">
+    <div class="section-heading">
+      <div>
+        <p class="eyebrow">{{ source.source_id }} · revision {{ source.revision }}</p>
+        <h2 id="source-{{ source.source_id }}">{{ source.name }}</h2>
+      </div>
+      <span class="badge {{ 'ok' if source.valid else 'danger' }}">{{ 'source valid' if source.valid else 'validation errors' }}</span>
+    </div>
+    <div class="summary-grid">
+      <p><strong>Publisher</strong>{{ source.publisher or '—' }}</p>
+      <p><strong>Language</strong>{{ source.language or '—' }}</p>
+      <p><strong>Official website</strong>{% if source.official_website %}<a href="{{ source.official_website }}" rel="noreferrer noopener" target="_blank">{{ source.official_website }}</a>{% else %}—{% endif %}</p>
+      <p><strong>RSS feed</strong>{% if source.rss_feed_url %}<a href="{{ source.rss_feed_url }}" rel="noreferrer noopener" target="_blank">{{ source.rss_feed_url }}</a>{% else %}<span class="muted">not configured</span>{% endif %}</p>
+      <p><strong>Official hosts</strong>{{ source.official_hosts|join(', ') }}</p>
+      <p><strong>Episodes configured</strong>{{ source.episode_count }} ({{ source.metadata_verified_count }} metadata verified, {{ source.transcript_accessible_count }} transcripts accessible)</p>
+      <p><strong>Source link required</strong><span class="badge {{ 'ok' if source.source_link_required else 'neutral' }}">{{ 'yes' if source.source_link_required else 'no' }}</span></p>
+      <p><strong>Max quotation words</strong>{{ source.max_quotation_words if source.max_quotation_words is not none else '—' }}</p>
+      <p><strong>Availability policy</strong>{{ source.availability_policy or '—' }}</p>
+      <p><strong>Rights snapshot</strong>
+        {% for dim, status in source.rights_statuses.items() %}<span class="badge {{ status }}">{{ dim }}: {{ status.replace('_', ' ') }}</span> {% endfor %}
+      </p>
+    </div>
+    <p class="hint">Attribution display name: {{ source.attribution_display_name or '—' }} · Required text: {{ source.attribution_required_text or '—' }}</p>
+    {% if source.validation_errors %}
+      <div class="notice error">
+        <ul class="error-list">
+          {% for item in source.validation_errors %}
+            <li><code>{{ item.code }}</code>{% if item.path %} at <code>{{ item.path }}</code>{% endif %}: {{ item.message }}</li>
+          {% endfor %}
+        </ul>
+      </div>
+    {% endif %}
+    <div class="action-row">
+      <a class="button secondary compact" href="/episodes?source_id={{ source.source_id|urlencode }}">Inspect episodes</a>
+      {% if can('worker') %}
+        <a class="button secondary compact" href="/registry?discover={{ source.source_id|urlencode }}#discovery-panel">Local discovery check (no network)</a>
+      {% endif %}
+    </div>
+
+    {% if discovery and discovery.source_id == source.source_id %}
+      <section id="discovery-panel" class="card card-note" aria-labelledby="discovery-heading">
+        <h3 id="discovery-heading">Local discovery check · {{ source.source_id }}</h3>
+        <p><span class="badge info">{{ discovery.mode }}</span> <span class="badge neutral">network requests: {{ discovery.network_requests }}</span> <span class="badge neutral">{{ discovery.network_discovery.replace('_', ' ') }}</span></p>
+        <p>{{ discovery.note }}</p>
+        <div class="summary-grid">
+          <p><strong>RSS configured</strong>{{ 'yes' if discovery.rss_feed_configured else 'no' }}</p>
+          <p><strong>Official hosts</strong>{{ discovery.official_hosts|join(', ') }}</p>
+          <p><strong>Episodes configured</strong>{{ discovery.episode_count }}</p>
+          <p><strong>Metadata verified</strong>{{ discovery.metadata_verified_count }}</p>
+          <p><strong>Transcripts accessible</strong>{{ discovery.transcript_accessible_count }}</p>
+        </div>
+        {% if discovery.episode_summary %}
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th scope="col">Episode</th><th scope="col">Title</th><th scope="col">Metadata</th><th scope="col">Transcript</th><th scope="col">Episode URL</th></tr></thead>
+              <tbody>
+                {% for ep in discovery.episode_summary %}
+                  <tr>
+                    <td><code>{{ ep.episode_id }}</code></td>
+                    <td>{{ ep.title }}</td>
+                    <td><span class="badge {{ 'ok' if ep.metadata_verification_status == 'verified' else 'warn' }}">{{ ep.metadata_verification_status }}</span></td>
+                    <td>{{ ep.transcript_availability or '—' }}</td>
+                    <td class="break">{{ ep.episode_url or '—' }}</td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        {% endif %}
+        <a class="button secondary compact" href="/registry">Close discovery panel</a>
+      </section>
+    {% endif %}
+
+    {% if can('worker') %}
+      <details>
+        <summary>Edit private draft source configuration for {{ source.source_id }}</summary>
+        <form method="post" action="/registry/{{ source.source_id|urlencode }}" class="stack-form" data-loading-form>
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <div class="form-grid">
+            <div class="field">
+              <label for="podcast_name_{{ source.source_id }}">Podcast name</label>
+              <input id="podcast_name_{{ source.source_id }}" name="podcast_name" value="{{ source.name }}" required>
+            </div>
+            <div class="field">
+              <label for="publisher_{{ source.source_id }}">Publisher</label>
+              <input id="publisher_{{ source.source_id }}" name="publisher" value="{{ source.publisher or '' }}">
+            </div>
+            <div class="field">
+              <label for="official_website_{{ source.source_id }}">Official website URL</label>
+              <input id="official_website_{{ source.source_id }}" name="official_website" type="url" value="{{ source.official_website or '' }}" required>
+            </div>
+            <div class="field">
+              <label for="rss_feed_url_{{ source.source_id }}">RSS feed URL</label>
+              <input id="rss_feed_url_{{ source.source_id }}" name="rss_feed_url" type="url" value="{{ source.rss_feed_url or '' }}" placeholder="https://example.invalid/feed.xml">
+              <p class="hint">RSS host must appear in official hosts below; no network fetch occurs in PRI7.</p>
+            </div>
+            <div class="field">
+              <label for="language_{{ source.source_id }}">Language</label>
+              <input id="language_{{ source.source_id }}" name="language" value="{{ source.language or '' }}">
+            </div>
+            <div class="field">
+              <label for="official_hosts_{{ source.source_id }}">Official hosts (comma-separated)</label>
+              <input id="official_hosts_{{ source.source_id }}" name="official_hosts" value="{{ source.official_hosts|join(', ') }}" required>
+            </div>
+            <div class="field">
+              <label for="attribution_display_name_{{ source.source_id }}">Attribution display name</label>
+              <input id="attribution_display_name_{{ source.source_id }}" name="attribution_display_name" value="{{ source.attribution_display_name or '' }}" required>
+            </div>
+            <div class="field">
+              <label for="max_quotation_words_{{ source.source_id }}">Max quotation words</label>
+              <input id="max_quotation_words_{{ source.source_id }}" name="max_quotation_words" type="number" min="0" max="500" value="{{ source.max_quotation_words if source.max_quotation_words is not none else 0 }}">
+            </div>
+            <div class="field">
+              <label for="source_link_required_{{ source.source_id }}">Source link required</label>
+              <select id="source_link_required_{{ source.source_id }}" name="source_link_required">
+                <option value="true" {% if source.source_link_required %}selected{% endif %}>true</option>
+                <option value="false" {% if not source.source_link_required %}selected{% endif %}>false</option>
+              </select>
+            </div>
+            <div class="field full">
+              <label for="attribution_required_text_{{ source.source_id }}">Attribution required text</label>
+              <textarea id="attribution_required_text_{{ source.source_id }}" name="attribution_required_text" rows="3" required>{{ source.attribution_required_text or '' }}</textarea>
+            </div>
+          </div>
+          <p class="hint">Saving increments the private source and registry revisions, recomputes metadata/catalogue fingerprints, and validates the full draft registry before writing. Existing job snapshots keep their recorded revision.</p>
+          <div class="action-row">
+            <button type="submit">Save private draft source</button>
+          </div>
+        </form>
+      </details>
+    {% endif %}
+
+    <details>
+      <summary>Configured episodes ({{ source.episodes|length }})</summary>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">Episode</th><th scope="col">Title</th><th scope="col">Episode URL</th><th scope="col">Transcript policy</th></tr></thead>
+          <tbody>
+            {% for ep in source.episodes %}
+              <tr>
+                <td><code>{{ ep.episode_id }}</code></td>
+                <td>{{ ep.title }}</td>
+                <td class="break">{{ ep.episode_url or '—' }}</td>
+                <td>{{ (ep.transcript or {}).availability }} · locators: {{ (ep.transcript or {}).locator_types|join(', ') }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </details>
+  </article>
+{% endfor %}
+{% endblock %}

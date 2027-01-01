@@ -1,0 +1,182 @@
+{% extends "base.html" %}
+{% block title %}Publish{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <p class="eyebrow">Readiness and authorized publication</p>
+  <h1>Publish</h1>
+  <p class="lede">Check publication readiness in plain language. Missing rights decisions or review decisions block publication. Detailed generation, verification, rollback, and separately authorized Git actions stay available on their dedicated pages.</p>
+</div>
+
+<form method="get" action="/publish" class="filters" aria-label="Choose publication source and channel">
+  <div class="field wide">
+    <label for="publish-source">Podcast source</label>
+    <select id="publish-source" name="source_id">
+      {% for source in view.sources %}
+        <option value="{{ source.source_id }}" {% if view.selected_source_id == source.source_id %}selected{% endif %}>{{ source.name }} ({{ source.source_id }})</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="field">
+    <label for="publish-channel">Channel</label>
+    <select id="publish-channel" name="channel">
+      {% for channel in view.channels %}
+        <option value="{{ channel }}" {% if view.selected_channel == channel %}selected{% endif %}>{{ channel }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="field"><button type="submit">Check readiness</button></div>
+</form>
+
+{% if view.selected_source_id %}
+  <section class="card" aria-labelledby="readiness-heading" data-testid="publish-readiness">
+    <div class="section-heading">
+      <div>
+        <p class="eyebrow">{{ view.selected_source_id }} · channel {{ view.selected_channel }}</p>
+        <h2 id="readiness-heading">{{ 'Ready to generate' if not view.missing_items else 'Not ready yet' }}</h2>
+      </div>
+      <span class="badge {{ 'ok' if not view.missing_items else 'danger' }}">{{ view.checklist|length - view.missing_items|length }} of {{ view.checklist|length }} checks passed</span>
+    </div>
+    <ul class="checklist" data-testid="publish-checklist">
+      {% for item in view.checklist %}
+        <li class="{{ 'passed' if item.ok else 'missing' }}" data-check="{{ item.key }}">
+          <span class="badge {{ 'ok' if item.ok else 'danger' }}">{{ 'ready' if item.ok else 'missing' }}</span>
+          <span><strong>{{ item.label }}</strong><br><span class="hint">{{ item.detail }}</span></span>
+        </li>
+      {% endfor %}
+    </ul>
+    {% if view.missing_items %}
+      <div class="notice warning" data-testid="publish-missing">
+        <p><strong>Missing before publication:</strong></p>
+        <ul>
+          {% for item in view.missing_items %}<li>{{ item.label }} — {{ item.detail }}</li>{% endfor %}
+        </ul>
+        <p class="hint">Publication remains blocked until every required rights and review decision is recorded by a named human. Existing fail-closed publication protections are unchanged.</p>
+      </div>
+    {% endif %}
+    <div class="action-row">
+      <a class="button secondary" href="{{ view.rights_href }}">Open Rights Management</a>
+      <a class="button secondary" href="/review?source_id={{ view.selected_source_id|urlencode }}&pending_only=yes">Open pending Review</a>
+    </div>
+  </section>
+
+  <section class="grid-2">
+    <article class="card" aria-labelledby="missing-rights-heading" data-testid="publish-rights">
+      <h2 id="missing-rights-heading">Rights decisions</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">Right</th><th scope="col">Status</th><th scope="col">Evidence</th><th scope="col">Decided</th></tr></thead>
+          <tbody>
+            {% for dimension, decision in view.rights_dimensions.items() %}
+              <tr>
+                <td>{{ dimension }}</td>
+                <td><span class="badge {{ decision.status }}">{{ decision.status.replace('_', ' ') }}</span></td>
+                <td>{{ decision.evidence_ref or '—' }}</td>
+                <td>{{ decision.decided_at or '—' }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <p class="hint">Only a granted status permits that action. Revocation keeps history intact.</p>
+    </article>
+
+    <article class="card" aria-labelledby="review-readiness-heading">
+      <h2 id="review-readiness-heading">Review decisions</h2>
+      <p><strong>{{ view.eligible_count }}</strong> eligible · <strong>{{ view.blocked_count }}</strong> blocked · <strong>{{ view.pending_review_count }}</strong> pending review(s) · {{ view.observations|length }} observation(s) in this source.</p>
+      {% if view.observations %}
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th scope="col">Observation</th><th scope="col">Review state</th><th scope="col">Eligibility</th><th scope="col">Why blocked</th></tr></thead>
+            <tbody>
+              {% for item in view.observations %}
+                <tr>
+                  <td><a href="/review?observation_id={{ item.observation_id|urlencode }}">{{ item.observation_preview or item.observation_id }}</a><br><span class="hint">revision {{ item.revision }}</span></td>
+                  <td><span class="badge {{ item.review_state }}">{{ item.review_state.replace('_', ' ') }}</span></td>
+                  <td><span class="badge {{ 'ok' if item.eligible else 'danger' }}">{{ 'eligible' if item.eligible else 'blocked' }}</span></td>
+                  <td>{% for code in item.reason_codes %}<span class="badge danger">{{ code }}</span> {% else %}—{% endfor %}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% else %}
+        <p class="muted">No synchronized observations exist for this source yet.</p>
+      {% endif %}
+    </article>
+  </section>
+
+  <section class="card" aria-labelledby="artifact-preview-heading" data-testid="publish-artifact-preview">
+    <div class="section-heading">
+      <div>
+        <p class="eyebrow">Artifact preview</p>
+        <h2 id="artifact-preview-heading">Publication artifact preview</h2>
+      </div>
+      {% if view.preview %}
+        <span class="badge {{ 'danger' if view.preview.blocked else 'ok' }}">{{ 'blocked' if view.preview.blocked else 'not blocked' }}</span>
+      {% endif %}
+    </div>
+    {% if view.preview %}
+      {% if view.preview.blocked %}
+        <div class="notice error">
+          <strong>Preview blocked.</strong> Reason codes: {{ view.preview.reason_codes|join(', ') }}
+          {% if view.preview.errors %}
+            <ul class="error-list">
+              {% for err in view.preview.errors %}<li><code>{{ err.code }}</code>: {{ err.message }}</li>{% endfor %}
+            </ul>
+          {% endif %}
+        </div>
+      {% else %}
+        <div class="summary-grid">
+          <p><strong>Channel</strong>{{ view.preview.channel }}</p>
+          <p><strong>Included observations</strong>{{ view.preview.included_count }}</p>
+          <p><strong>Blocked observations</strong>{{ view.preview.blocked_count }}</p>
+          <p><strong>Artifact version</strong>{{ view.preview.artifact_version or '—' }}</p>
+        </div>
+      {% endif %}
+      <details>
+        <summary>Show artifact preview JSON</summary>
+        <pre class="code-block">{{ view.preview_json }}</pre>
+      </details>
+    {% else %}
+      <p class="muted">No preview is available for this source.</p>
+    {% endif %}
+    <div class="summary-grid">
+      <p><strong>Output directory</strong><code>{{ view.resolved_output_dir or view.output_dir }}</code></p>
+      <p><strong>Artifact file</strong>{{ 'present' if view.output_files.artifact_exists else 'missing' }}</p>
+      <p><strong>Manifest file</strong>{{ 'present' if view.output_files.manifest_exists else 'missing' }}</p>
+      <p><strong>Verification</strong>{% if view.verification %}{{ 'verified' if view.verification.verified else 'failed' }}{% else %}not run{% endif %}</p>
+    </div>
+    {% if view.output_files.artifact_preview %}
+      <details>
+        <summary>Existing private artifact JSON</summary>
+        <pre class="code-block">{{ view.output_files.artifact_preview }}</pre>
+      </details>
+    {% endif %}
+    <p class="action-row"><a class="button secondary" href="{{ view.publication_href }}">Open detailed Publication page</a></p>
+    <p class="hint">Deterministic generation, verification, and rollback require a human reviewer identity, explicit confirmation, and stay on the detailed Publication page.</p>
+  </section>
+
+  <section class="card" aria-labelledby="git-actions-heading" data-testid="publish-git-actions">
+    <div class="section-heading">
+      <div>
+        <p class="eyebrow">Separately authorized Git actions</p>
+        <h2 id="git-actions-heading">Git publication</h2>
+      </div>
+      <a class="button secondary" href="{{ view.git_href }}">Open Git Publication</a>
+    </div>
+    <p>Git publication is separate from generating a private artifact. Each action below requires an operator session, a named human operator, explicit confirmation, and passes server-side artifact and eligibility checks:</p>
+    <ol>
+      <li>Create a dedicated publication branch and isolated private worktree.</li>
+      <li>Stage only allowlisted public artifacts and create a commit.</li>
+      <li>Push the feature branch to origin (protected branches are refused).</li>
+      <li>Open a draft pull request targeting <code>preview</code>.</li>
+    </ol>
+    <p class="hint">The console never merges, never pushes protected branches, never deploys, and never stores credentials. A missing, tampered, stale, or ineligible artifact blocks Git publication.</p>
+    {% if not can('git') %}
+      <div class="notice warning">Read-only session on Git actions: sign in with the operator token to create branches, commits, pushes, or draft pull requests. Reviewer sessions can inspect previews.</div>
+    {% endif %}
+  </section>
+{% else %}
+  <section class="card"><p class="muted">No podcast sources are configured in the private draft workspace.</p></section>
+{% endif %}
+{% endblock %}

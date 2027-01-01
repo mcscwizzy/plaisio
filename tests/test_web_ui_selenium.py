@@ -1838,12 +1838,8 @@ class NarrativeExplorerWebUiTests(unittest.TestCase):
             By.CSS_SELECTOR, "[data-study-companion]"
         ).get_attribute("data-companion-state") == "peek")
         verse_selector = '#chapter-reader .reader-pane.is-active [data-verse="34"] [data-verse-select]'
-        verse = wait.until(EC.presence_of_element_located((By.CSS_SELECTOR, verse_selector)))
-        self.driver.execute_script(
-            "arguments[0].scrollIntoView({block: 'center', inline: 'nearest', behavior: 'instant'});",
-            verse,
-        )
-        verse.click()
+        _wait_for_clickable_target(self.driver, verse_selector)
+        self.driver.find_element(By.CSS_SELECTOR, verse_selector).click()
         wait.until(lambda driver: driver.execute_script(
             "const state = window.BHFStudySelection?.getState?.(); "
             "return state?.reference === 'John 10:34' && state?.selectedVerses?.includes(34) "

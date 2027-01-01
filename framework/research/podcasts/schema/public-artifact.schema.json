@@ -1,0 +1,126 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PLAISIO universal podcast public artifact",
+  "description": "Version 1.0 deterministic read-only public projection. Existing Naked Bible public artifact schema 1.0 and paths are unchanged and continue to use the legacy validator.",
+  "type": "object",
+  "required": ["schema_version", "source", "dataset", "observations"],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "source": {
+      "type": "object",
+      "required": ["source_id", "name", "attribution", "rights_statement"],
+      "properties": {
+        "source_id": {"type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"},
+        "name": {"type": "string", "minLength": 1},
+        "attribution": {"type": "string", "minLength": 1},
+        "rights_statement": {"type": "string", "minLength": 1}
+      },
+      "additionalProperties": false
+    },
+    "dataset": {
+      "type": "object",
+      "required": ["registry_revision", "source_artifact_version", "builder_version"],
+      "properties": {
+        "registry_revision": {"type": "integer", "minimum": 1},
+        "source_artifact_version": {"type": "string", "minLength": 1},
+        "builder_version": {"type": "string", "minLength": 1}
+      },
+      "additionalProperties": false
+    },
+    "observations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "observation_id", "episode_id", "episode_title", "speaker", "observation",
+          "speaker_argument_summary", "evidence_boundary_note",
+          "primary_scripture_references", "related_scripture_references",
+          "scripture_relationships", "research_subjects", "evidence_classifications",
+          "interpretive_qualifications", "competing_interpretations",
+          "original_language_observations", "official_source_url", "source_locators",
+          "ai_assisted", "publication_status", "review_label", "rights_statement",
+          "provenance"
+        ],
+        "properties": {
+          "observation_id": {"type": "string", "minLength": 1},
+          "episode_id": {"type": "string", "minLength": 1},
+          "episode_title": {"type": "string", "minLength": 1},
+          "speaker": {
+            "type": "object",
+            "required": ["display_name", "role"],
+            "properties": {
+              "display_name": {"type": "string", "minLength": 1},
+              "role": {"enum": ["host", "guest", "teacher", "narrator", "unknown"]}
+            },
+            "additionalProperties": false
+          },
+          "observation": {"type": "string", "minLength": 1},
+          "speaker_argument_summary": {"type": "string", "minLength": 1},
+          "evidence_boundary_note": {"type": "string", "minLength": 1},
+          "primary_scripture_references": {"type": "array", "items": {"type": "string"}},
+          "related_scripture_references": {"type": "array", "items": {"type": "string"}},
+          "scripture_relationships": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["reference", "role", "relationship_type", "relationship_basis"],
+              "properties": {
+                "reference": {"type": "string"},
+                "role": {"enum": ["primary", "related"]},
+                "relationship_type": {
+                  "enum": [
+                    "primary_passage", "supporting_scripture", "explicit_cross_reference",
+                    "literary_theological_connection", "comparative_context", "interpretive_association"
+                  ]
+                },
+                "relationship_basis": {"enum": ["explicit", "inferred"]}
+              },
+              "additionalProperties": false
+            }
+          },
+          "research_subjects": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "biblical_narrative", "archaeology_ancient_history", "biblical_geography",
+                "divine_council_cosmic_geography", "themes_biblical_connections",
+                "people_events_relationships", "language_text"
+              ]
+            }
+          },
+          "evidence_classifications": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "secondary_source_interpretation", "secondary_source_report_of_evidence",
+                "textual_observation", "historical_context", "literary_observation",
+                "language_observation", "theological_interpretation", "other"
+              ]
+            }
+          },
+          "interpretive_qualifications": {"type": "array", "items": {"type": "string"}},
+          "competing_interpretations": {"type": "array", "items": {"type": "string"}},
+          "original_language_observations": {"type": "array"},
+          "official_source_url": {"type": "string", "pattern": "^https://"},
+          "source_locators": {"type": "array", "items": {"$ref": "locator.schema.json"}},
+          "ai_assisted": {"type": "boolean"},
+          "ai_disclosure": {"type": "string"},
+          "publication_status": {"enum": ["eligible", "public_beta", "community_beta", "community_review"]},
+          "review_label": {"type": "string", "minLength": 1},
+          "rights_statement": {"type": "string", "minLength": 1},
+          "provenance": {
+            "type": "object",
+            "required": ["source_registry_revision", "proposal_sha256"],
+            "properties": {
+              "source_registry_revision": {"type": "integer", "minimum": 1},
+              "proposal_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+            },
+            "additionalProperties": true
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

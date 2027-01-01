@@ -1,0 +1,60 @@
+{
+  "responses": {
+    "https://teaching.example.invalid/feed.xml": {
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/rss+xml; charset=utf-8"
+      },
+      "body_file": "feed.xml"
+    },
+    "https://teaching.example.invalid/": {
+      "status": 200,
+      "headers": {
+        "Content-Type": "text/html; charset=utf-8"
+      },
+      "body_file": "archive.html"
+    },
+    "https://teaching.example.invalid/episodes/0001": {
+      "status": 200,
+      "headers": {
+        "Content-Type": "text/html; charset=utf-8"
+      },
+      "body_file": "episode-0001.html"
+    },
+    "https://teaching.example.invalid/episodes/0002": {
+      "status": 200,
+      "headers": {
+        "Content-Type": "text/html; charset=utf-8"
+      },
+      "body_file": "episode-0002.html"
+    },
+    "https://teaching.example.invalid/episodes/0003": {
+      "status": 200,
+      "headers": {
+        "Content-Type": "text/html; charset=utf-8"
+      },
+      "body_file": "episode-0003.html"
+    },
+    "https://teaching.example.invalid/transcripts/0001.pdf": {
+      "status": 200,
+      "headers": {
+        "Content-Type": "text/plain; charset=utf-8"
+      },
+      "body_file": "transcript-pages.txt"
+    },
+    "https://teaching.example.invalid/transcripts/0002.txt": {
+      "status": 200,
+      "headers": {
+        "Content-Type": "text/plain; charset=utf-8"
+      },
+      "body_file": "transcript-timed.txt"
+    },
+    "https://teaching.example.invalid/transcripts/0003.txt": {
+      "status": 200,
+      "headers": {
+        "Content-Type": "text/plain; charset=utf-8"
+      },
+      "body_file": "transcript-plain.txt"
+    }
+  }
+}

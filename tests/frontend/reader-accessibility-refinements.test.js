@@ -275,7 +275,7 @@ test("self-hosted WOFF2 fonts and required license notices are present", () => {
 });
 
 test("service worker and offline manifest include versioned self-hosted fonts", () => {
-  assert.match(workerSource, /const CACHE_VERSION = "v89"/);
+  assert.match(workerSource, /const CACHE_VERSION = "v91"/);
   assert.match(workerSource, /"\/static\/styles\/fonts\.css\?v=20261228reader1"/);
   for (const file of FONT_FILES) {
     assert.equal(
@@ -290,8 +290,8 @@ test("service worker and offline manifest include versioned self-hosted fonts", 
     );
   }
   assert.match(offlineSource, /"\/static\/styles\/fonts\.css"/);
-  assert.match(pwaDocs, /bhf-shell-v89/);
-  assert.match(pwaDocs, /bhf-static-v89/);
+  assert.match(pwaDocs, /bhf-shell-v91/);
+  assert.match(pwaDocs, /bhf-static-v91/);
   assert.match(pwaDocs, /20261228reader1/);
   assert.match(pwaDocs, /WOFF2 Scripture fonts/);
 });

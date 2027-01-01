@@ -1,0 +1,340 @@
+{% extends "base.html" %}
+{% block title %}Research{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <p class="eyebrow">Guided research workflow</p>
+  <h1>Research</h1>
+  <p class="lede">Select Episodes → Prepare Research → Run Freebuff → Import Results → Review Observations. Each state shows one clear next action. The console never executes Freebuff, never sends keyboard input, and never starts another session automatically.</p>
+</div>
+
+<details class="advanced-inline" data-testid="research-job-picker-details">
+  <summary>Choose a different research job</summary>
+  <form method="get" action="/research" class="filters" aria-label="Choose a research job" data-testid="research-job-picker">
+    <div class="field wide">
+      <label for="research-job-select">Research job</label>
+      <select id="research-job-select" name="job_id">
+        <option value="">Automatic (choose the next unfinished job)</option>
+        {% for job in view.jobs %}
+          <option value="{{ job.job_id }}" {% if view.selected_job_id == job.job_id %}selected{% endif %}>{{ job.job_id }} · {{ job.source_id }} · {{ job.status_label }} · {{ job.worker_adapter }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field"><button type="submit">Open job</button></div>
+    <div class="field"><a class="button secondary" href="/podcasts">Select episodes</a></div>
+  </form>
+</details>
+
+{% if view.empty_state %}
+  <section class="card" data-testid="research-empty">
+    <h2>No research job yet</h2>
+    <p>Select normalized episodes from a podcast source to start the guided workflow.</p>
+    <a class="button" href="/podcasts">Select episodes</a>
+  </section>
+{% elif not view.selected %}
+  <section class="card" data-testid="research-empty">
+    <h2>Select episodes first</h2>
+    <p>No research job is selected. Choose normalized episodes in Podcasts to create one.</p>
+    <a class="button" href="/podcasts">Select episodes</a>
+  </section>
+{% else %}
+  {% set selected = view.selected %}
+  {% set job = selected.job %}
+
+  <section class="card next-action-card workflow-hero" aria-labelledby="workflow-state-heading" data-testid="workflow-state" data-state="{{ view.state }}">
+    <div class="section-heading">
+      <div>
+        <p class="eyebrow step-indicator" data-testid="current-step-indicator">Step <span data-step-number>{{ view.current_step_number }}</span> of <span data-step-total>{{ view.step_count }}</span> · <span data-step-label>{{ view.current_step_label }}</span></p>
+        <h2 id="workflow-state-heading">{{ view.state_label }}</h2>
+      </div>
+      <span class="badge {{ job.status }}" data-testid="job-status-badge">{{ view.job_status_label }}</span>
+    </div>
+    <p data-state-description>{{ view.state_description }}</p>
+    <div class="progress-block">
+      <p class="progress-line" data-testid="research-progress"><strong>{{ selected.completed_count }}</strong> completed · <strong>{{ selected.remaining_count }}</strong> remaining · worker state: <span class="badge {{ 'ok' if selected.worker_state.state == 'completed' else 'warn' if selected.worker_state.state in ['active_unverified', 'expired', 'paused_limit', 'interrupted'] else 'neutral' }}" data-testid="worker-state-badge">{{ selected.worker_state.label }}</span> <span class="badge neutral">execution verified: no</span></p>
+      {% if selected.completed_count + selected.remaining_count > 0 %}
+        <progress class="progress-bar" value="{{ selected.completed_count }}" max="{{ selected.completed_count + selected.remaining_count }}" aria-label="Episode progress">{{ selected.completed_count }} of {{ selected.completed_count + selected.remaining_count }} episodes completed</progress>
+      {% endif %}
+    </div>
+    {% for message in view.messages %}
+      <div class="notice {{ message.kind }}" role="{{ 'alert' if message.kind == 'error' else 'status' }}">{{ message.text }}</div>
+    {% endfor %}
+    {% if view.ingest_summary %}
+      <div class="notice success" data-testid="ingest-summary">
+        <strong>Import summary:</strong> accepted {{ view.ingest_summary.accepted }}, duplicates {{ view.ingest_summary.duplicates }}, quarantined {{ view.ingest_summary.quarantined }}, rejected {{ view.ingest_summary.rejected }}, errors {{ view.ingest_summary.errors }}.
+      </div>
+    {% endif %}
+
+    <div class="next-action-panel" data-testid="next-action" data-action-kind="{{ view.next_action.kind }}">
+      <h3>Next action</h3>
+      {% if not can('worker') and view.next_action.kind in ['prepare', 'ingest', 'continue'] %}
+        <div class="notice warning">Read-only session: sign in with the operator token to prepare prompts, generate continuations, or import proposals.</div>
+        <p class="hint">You can still read the prompt and send observations to a reviewer for editorial review.</p>
+      {% endif %}
+
+      {% if view.next_action.kind == 'link' %}
+        <a class="button" href="{{ view.next_action.href }}" data-testid="next-action-link">{{ view.next_action.label }}</a>
+      {% elif view.next_action.kind == 'prepare' %}
+        {% if can('worker') %}
+          <p class="hint">This creates a prompt for the earliest unfinished episodes in this job. Only unfinished episodes are assigned.</p>
+          <form method="post" action="{{ view.next_action.form_action }}" class="stack-form" data-loading-form>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <div class="field">
+              <label for="prepare-budget">Session budget (minutes)</label>
+              <select id="prepare-budget" name="budget_minutes">
+                {% for minutes in selected.budget_options %}
+                  <option value="{{ minutes }}" {% if minutes == job.session_budget_minutes %}selected{% endif %}>{{ minutes }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="action-row"><button type="submit">{{ view.next_action.label }}</button></div>
+          </form>
+        {% endif %}
+      {% elif view.next_action.kind == 'instruction' %}
+        <p>Copy the prompt, run Freebuff manually as an operator-attended session, and let it write one complete JSON proposal file to the job inbox. Then check for proposal files below.</p>
+        <div class="action-row">
+          {% if can('worker') and view.prompt_text is not none %}
+            <button type="button" data-copy-target="research-prompt-text" data-copy-status="next-copy-status">Copy Prompt</button>
+            <span id="next-copy-status" role="status" aria-live="polite" class="hint"></span>
+          {% endif %}
+          <a class="button secondary" href="#proposal-inbox">Check for proposal files</a>
+        </div>
+      {% elif view.next_action.kind == 'ingest' %}
+        <p>Proposal files are waiting in the job inbox. Importing validates each file and accepts valid proposals. Re-importing is idempotent and reports duplicates.</p>
+        {% if can('worker') %}
+          <form method="post" action="{{ view.next_action.form_action }}" class="stack-form" data-loading-form>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <div class="action-row"><button type="submit">Import completed proposals</button></div>
+          </form>
+        {% endif %}
+      {% elif view.next_action.kind == 'continue' %}
+        {% if view.expired_lease %}
+          <p class="hint">Import any completed proposals first, then recover the expired lease. Unfinished episodes return to pending with attempt accounting; completed episodes are never reassigned.</p>
+          {% if can('worker') %}
+            <form method="post" action="/research/recover" class="stack-form" data-loading-form>
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <input type="hidden" name="job_id" value="{{ job.job_id }}">
+              <div class="action-row"><button type="submit" class="secondary">Recover expired lease</button></div>
+            </form>
+          {% endif %}
+        {% endif %}
+        {% if view.continuation_available and not view.expired_lease %}
+          <p class="hint">Generate an explicit continuation prompt for unfinished episodes only. Completed episodes are never reassigned. Start the later Freebuff session yourself when you are ready.</p>
+          {% if can('worker') %}
+            <form method="post" action="{{ view.next_action.form_action }}" class="stack-form" data-loading-form>
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <div class="field">
+                <label for="continue-budget">Session budget (minutes)</label>
+                <select id="continue-budget" name="budget_minutes">
+                  {% for minutes in selected.budget_options %}
+                    <option value="{{ minutes }}" {% if minutes == job.session_budget_minutes %}selected{% endif %}>{{ minutes }}</option>
+                  {% endfor %}
+                </select>
+              </div>
+              {% if selected.active_session %}
+                <label class="checkbox-label"><input type="checkbox" name="confirm" value="yes" data-confirm-checkbox> I confirm that generating a new session prompt while another session may be active is intentional and operator-attended.</label>
+                <div class="action-row"><button type="submit" data-confirm-submit disabled>Generate continuation prompt</button></div>
+              {% else %}
+                <p class="hint">No active session record exists. Generating the continuation prompt stays an explicit operator action and does not start Freebuff.</p>
+                <div class="action-row"><button type="submit">Generate continuation prompt</button></div>
+              {% endif %}
+            </form>
+          {% endif %}
+        {% else %}
+          <p class="hint">Recover or resume the job before generating a new prompt:
+            <a href="/queue?job_id={{ job.job_id|urlencode }}">Open advanced queue controls</a> ·
+            <a href="/worker?job_id={{ job.job_id|urlencode }}">Open advanced Worker Manager</a>
+          </p>
+        {% endif %}
+      {% endif %}
+    </div>
+  </section>
+
+  <details class="workflow-steps-details">
+    <summary data-workflow-summary>All workflow steps (step {{ view.current_step_number }} of {{ view.step_count }} is current)</summary>
+    <ol class="workflow-steps" aria-label="Guided workflow steps" data-testid="workflow-steps">
+      {% for step in view.steps %}
+        <li class="workflow-step {{ step.status }}" data-step="{{ step.key }}" {% if step.status == 'current' %}aria-current="step"{% endif %}>
+          <span class="step-number" aria-hidden="true">{{ step.number }}</span>
+          <span class="step-label">{{ step.label }}</span>
+          <span class="step-state">{{ step.status }}</span>
+        </li>
+      {% endfor %}
+    </ol>
+  </details>
+
+  {% if view.prompt_text is not none %}
+    <section class="card" id="run-freebuff" aria-labelledby="run-freebuff-heading" data-testid="run-freebuff">
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow">Operator-attended Freebuff session</p>
+          <h2 id="run-freebuff-heading">Run Freebuff manually</h2>
+        </div>
+      </div>
+      <p class="hint">A session record or active lease does not prove an external Freebuff process is running. The console cannot see or control your attended terminal session.</p>
+
+      <div class="action-row">
+        {% if can('worker') %}<button type="button" class="secondary" data-copy-target="research-prompt-text" data-copy-status="research-copy-status">Copy Prompt</button>{% endif %}
+        <span id="research-copy-status" role="status" aria-live="polite" class="hint"></span>
+      </div>
+      <details class="technical-details" data-testid="prompt-details">
+        <summary>Show generated prompt text</summary>
+        <label for="research-prompt-text">Generated prompt (copy into the operator-attended session)</label>
+        <textarea id="research-prompt-text" class="prompt-box" rows="16" readonly aria-describedby="research-copy-status">{{ view.prompt_text }}</textarea>
+      </details>
+
+      <details class="technical-details" data-testid="technical-instructions">
+        <summary>Terminal launch command and technical instructions</summary>
+        <h3>Copyable terminal launch command</h3>
+        <label for="terminal-command">Documented Freebuff interactive launch command</label>
+        <input id="terminal-command" class="command-box" readonly value="{{ view.commands.launch_command }}" aria-describedby="terminal-command-hint">
+        <div class="action-row">
+          <button type="button" class="secondary compact" data-copy-target="terminal-command" data-copy-status="terminal-copy-status" data-copy-label="Launch command copied to clipboard.">Copy launch command</button>
+          <span id="terminal-copy-status" role="status" aria-live="polite" class="hint"></span>
+        </div>
+        <p class="hint" id="terminal-command-hint">{{ view.commands.note }} Documented flags: <code>{{ view.commands.documented_flags|join(' ') }}</code>.</p>
+        <details>
+          <summary>Console start command (if the console is not running)</summary>
+          <pre class="code-block">{{ view.commands.console_command }}</pre>
+        </details>
+
+        <h3>Plain-language instructions</h3>
+        <ol class="instruction-list">
+          <li>Click <strong>Copy Prompt</strong> above.</li>
+          <li>Open Freebuff manually in your own terminal or browser as an operator-attended session. Run the copied launch command if you use the terminal. Do not add flags that are not documented; there is no headless prompt, timeout, or structured-output flag.</li>
+          <li>Paste the copied prompt. Tell Freebuff to write one complete atomic JSON proposal file for the assigned episode(s) into the job inbox. Do not edit review, rights, or publication status in the file.</li>
+          <li>Return to this page and use <strong>Check for proposal files</strong> below. Polling is bounded and read-only; it never imports automatically. The state changes to Import Results as soon as files are detected.</li>
+          <li>Use <strong>Import completed proposals</strong> as an explicit action when files are ready.</li>
+        </ol>
+      </details>
+
+      <p class="hint">Awaiting Freebuff results. The console never executes Freebuff, never sends keyboard input, never invents CLI flags, never chains sessions, and never bypasses provider authentication or usage limits.</p>
+      {% if selected.prompt_missing %}
+        <div class="notice error">The generated prompt file for this session could not be read from private state.</div>
+      {% endif %}
+    </section>
+
+    <section class="card" id="proposal-inbox" aria-labelledby="proposal-inbox-heading" data-testid="proposal-poll"
+             data-poll-url="/research/poll?job_id={{ job.job_id|urlencode }}"
+             data-poll-limit="10" data-poll-interval="3000"
+             data-poll-transition="research-import"
+             data-detected-label="Import results"
+             data-detected-description="Proposal files are waiting in the job inbox. Import them to validate and accept completed results. This is an explicit operator action.">
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow">Read-only proposal file check</p>
+          <h2 id="proposal-inbox-heading">Proposal inbox</h2>
+        </div>
+        <span class="badge neutral" data-testid="proposal-file-count">{{ view.proposal_status.json_file_count }} JSON file(s)</span>
+      </div>
+      <p class="hint">Bounded read-only polling checks completed proposal files. It makes zero writes and never imports automatically. When files are detected, this page shows the Import action immediately.</p>
+      <div class="action-row">
+        <button type="button" class="secondary" data-poll-start>Check for proposal files</button>
+        <button type="button" class="secondary compact" data-poll-stop hidden>Stop polling</button>
+        <span class="hint" role="status" aria-live="polite" data-poll-status data-testid="poll-status">Not polling yet.</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">File</th><th scope="col">Bytes</th><th scope="col">Modified (UTC)</th><th scope="col">Kind</th></tr></thead>
+          <tbody data-poll-files>
+            {% for file in view.inbox_files %}
+              <tr>
+                <td><code>{{ file.name }}</code></td>
+                <td>{{ file.bytes }}</td>
+                <td>{{ file.modified_at }}</td>
+                <td>{% if file.is_partial %}<span class="badge warn">partial temp</span>{% elif file.is_json %}<span class="badge info">proposal JSON</span>{% else %}<span class="badge neutral">other</span>{% endif %}</td>
+              </tr>
+            {% else %}
+              <tr><td colspan="4" class="muted">No proposal files are waiting in the inbox.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <details class="technical-details">
+        <summary>Inbox location and proposal counts</summary>
+        <p class="hint">Inbox location: <code>{{ view.inbox_relpath }}</code></p>
+        <p class="hint">Files in inbox: {{ view.proposal_status.json_file_count }} JSON · {{ view.proposal_status.partial_file_count }} partial temp · ingested proposal rows: {{ view.proposal_status.ingested_total }}.</p>
+        <p class="hint">Proposal count rows: {% for status, count in selected.proposal_counts.items() %}<span class="badge neutral">{{ status }}: {{ count }}</span> {% else %}none{% endfor %}</p>
+      </details>
+      {% if can('worker') %}
+        <template data-import-template>
+          <form method="post" action="/research/{{ job.job_id|urlencode }}/ingest" class="stack-form" data-loading-form>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <p>Proposal files are waiting in the job inbox. Importing validates each file and accepts valid proposals. Re-importing is idempotent and reports duplicates.</p>
+            <div class="action-row"><button type="submit">Import completed proposals</button></div>
+          </form>
+        </template>
+      {% endif %}
+      {% if view.state == 'run_freebuff' and not view.inbox_files %}
+        <p class="muted" data-testid="waiting-for-proposals">Awaiting Freebuff results. The console cannot confirm that a Freebuff process is running.</p>
+      {% endif %}
+    </section>
+  {% endif %}
+
+  <section class="grid-2">
+    <article class="card" aria-labelledby="remaining-heading">
+      <h2 id="remaining-heading">Remaining work ({{ selected.remaining_count }})</h2>
+      {% if selected.remaining_episodes %}
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th scope="col">Episode</th><th scope="col">Status</th><th scope="col">Attempts</th><th scope="col">Last error</th></tr></thead>
+            <tbody>
+              {% for row in selected.remaining_episodes %}
+                <tr>
+                  <td><code>{{ row.episode_id }}</code></td>
+                  <td><span class="badge {{ row.status }}">{{ row.status.replace('_', ' ') }}</span></td>
+                  <td>{{ row.attempt_count }}/{{ row.max_attempts }}</td>
+                  <td>{% if row.last_error_code %}<code>{{ row.last_error_code }}</code> {{ row.last_error_message or '' }}{% else %}—{% endif %}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% else %}
+        <p class="muted">No unfinished episodes remain for this job.</p>
+      {% endif %}
+      <p class="hint">Completed episodes are never reassigned in continuation sessions.</p>
+    </article>
+
+    <article class="card" aria-labelledby="review-summary-heading" data-testid="research-review-summary">
+      <h2 id="review-summary-heading">Review observations</h2>
+      <p><strong>{{ view.pending_observation_count }}</strong> pending observation(s) · <strong>{{ view.observation_total }}</strong> total for this source.</p>
+      <p class="hint">Only a named human reviewer can edit observations or record approval, rejection, changes requested, or withholding. Automated signals never approve records.</p>
+      <div class="action-row">
+        <a class="button secondary" href="{{ view.review_href }}">Open Review</a>
+        {% if view.pending_observation_count %}<span class="badge warn">{{ view.pending_observation_count }} pending</span>{% endif %}
+      </div>
+    </article>
+  </section>
+
+  <details data-testid="research-diagnostics">
+    <summary>Advanced session and diagnostics details</summary>
+    <div class="summary-grid">
+      <p><strong>Job</strong>{{ job.job_id }}</p>
+      <p><strong>Source</strong>{{ job.source_id }}</p>
+      <p><strong>Adapter</strong>{{ selected.adapter_info.label }} <code>{{ job.worker_adapter }}</code></p>
+      <p><strong>Template</strong>{{ job.template_id }} v{{ job.template_version }}</p>
+      <p><strong>Batch size</strong>{{ job.batch_size }}</p>
+      <p><strong>Session budget</strong>{{ job.session_budget_minutes }} minutes</p>
+      <p><strong>Max attempts</strong>{{ job.max_attempts }}</p>
+      <p><strong>Active session record</strong>{% if selected.active_session %}<code>{{ selected.active_session.session_id }}</code> · lease ends {{ selected.active_session.lease_expires_at }} (execution unverified){% else %}none{% endif %}</p>
+      <p><strong>Proposal validation rows</strong>{% for status, count in selected.proposal_counts.items() %}<span class="badge neutral">{{ status }}: {{ count }}</span> {% else %}none{% endfor %}</p>
+    </div>
+    {% if selected.selected_session %}
+      <p class="hint">Session <code>{{ selected.selected_session.session_id }}</code> · prompt file: <code>{{ selected.selected_session.prompt_relpath }}</code> · session started {{ selected.selected_session.started_at }} · deadline {{ selected.selected_session.deadline_at }} · lease ends {{ selected.selected_session.lease_expires_at }}.</p>
+    {% endif %}
+    {% if selected.assigned_episode_detail %}
+      <div class="table-wrap">
+        <table data-testid="worker-assignment">
+          <thead><tr><th scope="col">Assigned episode</th><th scope="col">Status</th><th scope="col">Attempts</th></tr></thead>
+          <tbody>
+            {% for row in selected.assigned_episode_detail %}
+              <tr><td><code>{{ row.episode_id }}</code></td><td><span class="badge {{ row.status }}">{{ row.status.replace('_', ' ') }}</span></td><td>{{ row.attempt_count }}/{{ row.max_attempts }}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% endif %}
+    <p class="hint">Advanced tools: <a href="/worker?job_id={{ job.job_id|urlencode }}">Worker Manager</a> · <a href="/queue?job_id={{ job.job_id|urlencode }}">Job Queue</a> · <a href="/episodes?source_id={{ job.source_id|urlencode }}">Episodes (advanced)</a> · <a href="/settings">Settings</a></p>
+  </details>
+{% endif %}
+{% endblock %}

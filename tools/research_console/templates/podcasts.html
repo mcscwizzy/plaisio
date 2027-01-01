@@ -1,0 +1,190 @@
+{% extends "base.html" %}
+{% block title %}Podcasts{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <p class="eyebrow">Sources and episodes</p>
+  <h1>Podcasts</h1>
+  <p class="lede">Search configured podcast sources, check transcript availability, rights status, and research progress, then select normalized episodes to start a guided research job.</p>
+</div>
+
+<form method="get" action="/podcasts" class="filters" aria-label="Search podcasts and episodes" data-testid="podcast-search">
+  <div class="field wide">
+    <label for="podcast-query">Search podcasts or episodes</label>
+    <input id="podcast-query" name="q" type="search" value="{{ view.query }}" placeholder="Podcast name, episode title, or episode ID">
+  </div>
+  <div class="field">
+    <label for="podcast-source">Podcast source</label>
+    <select id="podcast-source" name="source_id">
+      <option value="">All sources</option>
+      {% for source in view.sources %}
+        <option value="{{ source.source_id }}" {% if view.source_filter == source.source_id %}selected{% endif %}>{{ source.name }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="field"><button type="submit">Search</button></div>
+  <div class="field"><a class="button secondary" href="/podcasts">Reset</a></div>
+</form>
+
+<p class="hint" data-testid="podcast-count">Showing {{ view.source_count }} source(s) and {{ view.matched_episode_count }} episode(s) · {{ view.selectable_count }} selectable · private registry revision {{ view.registry_revision }}</p>
+
+{% if not can('worker') %}
+  <div class="notice warning">Read-only session: sign in with the operator token to select episodes and start a research batch.</div>
+{% endif %}
+
+{% for source in view.sources %}
+  <article class="card source-card" aria-labelledby="source-heading-{{ source.source_id }}" data-testid="source-card">
+    <div class="section-heading">
+      <div>
+        <p class="eyebrow">{{ source.source_id }}{% if source.publisher %} · {{ source.publisher }}{% endif %}</p>
+        <h2 id="source-heading-{{ source.source_id }}">{{ source.name }}</h2>
+      </div>
+      <span class="badge {{ 'ok' if source.rights_ready_for_publication else 'neutral' }}">{{ 'publication rights granted' if source.rights_ready_for_publication else 'publication rights not granted' }}</span>
+    </div>
+    <div class="summary-grid">
+      <p><strong>Episodes</strong>{{ source.episode_count }} configured · {{ source.matched_episode_count }} shown</p>
+      <p><strong>Transcripts available</strong>{{ source.transcript_accessible_count }} accessible</p>
+      <p><strong>Research progress</strong>{{ source.progress.completed_rows }}/{{ source.progress.episode_rows }} job episode(s) completed{% if source.progress.active_jobs %} · {{ source.progress.active_jobs }} open session record(s){% endif %}</p>
+      <p><strong>Editorial review</strong>{{ source.progress.pending_observation_count }} pending · {{ source.progress.observation_count }} observation(s)</p>
+    </div>
+    <div class="badge-row" aria-label="Rights status">
+      {% for dimension, status in source.rights_statuses.items() %}
+        <span class="badge {{ status }}">rights · {{ dimension }}: {{ status.replace('_', ' ') }}</span>
+      {% endfor %}
+    </div>
+    {% if source.rights_statuses.publication != 'granted' %}
+      <p class="hint">Publication stays blocked until a human reviewer records a granted publication rights decision.</p>
+    {% endif %}
+
+    {% if can('worker') %}
+      {% set selectable_episodes = [] %}
+      {% for group in source.seasons %}{% for ep in group.episodes %}{% if ep.selectable %}{% set _ = selectable_episodes.append(ep) %}{% endif %}{% endfor %}{% endfor %}
+      {% if selectable_episodes %}
+        <details class="selection-details">
+          <summary>Select episodes and start a guided research batch ({{ selectable_episodes|length }} selectable)</summary>
+          <form method="post" action="/research/select" class="stack-form" data-loading-form data-testid="research-select-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="source_id" value="{{ source.source_id }}">
+            <fieldset class="selection-list">
+              <legend>Episodes to research</legend>
+              {% for group in source.seasons %}
+                {% set season_selectable = group.episodes|selectattr('selectable')|list %}
+                {% if season_selectable %}
+                  <p class="season-label">{{ group.label }}</p>
+                  {% for ep in season_selectable %}
+                    <label>
+                      <input type="checkbox" name="episode_ids" value="{{ ep.episode_id }}">
+                      <span><strong>{{ ep.title }}</strong><br><span class="hint">S{{ ep.season_number or '?' }}E{{ ep.episode_number or '?' }} · transcript: {{ ep.transcript_availability or 'unknown' }} · normalization: {{ ep.normalization_status }}</span></span>
+                    </label>
+                  {% endfor %}
+                {% endif %}
+              {% endfor %}
+            </fieldset>
+            <div class="form-grid">
+              <div class="field">
+                <label for="adapter_{{ source.source_id }}">Worker adapter</label>
+                <select id="adapter_{{ source.source_id }}" name="adapter">
+                  {% for adapter in view.supported_adapters %}
+                    <option value="{{ adapter.adapter_id }}" {% if view.settings and adapter.adapter_id == view.settings.default_adapter %}selected{% endif %}>{{ adapter.label }} ({{ adapter.adapter_id }})</option>
+                  {% endfor %}
+                </select>
+              </div>
+              <div class="field">
+                <label for="template_{{ source.source_id }}">Prompt template</label>
+                <select id="template_{{ source.source_id }}" name="template_id">
+                  {% for tpl in view.templates %}
+                    <option value="{{ tpl.template_id }}" {% if view.settings and tpl.template_id == view.settings.default_template_id %}selected{% endif %}>{{ tpl.template_id }} · active v{{ tpl.active_version }}</option>
+                  {% endfor %}
+                </select>
+              </div>
+              <div class="field">
+                <label for="budget_{{ source.source_id }}">Session budget (minutes)</label>
+                <select id="budget_{{ source.source_id }}" name="budget_minutes">
+                  {% for minutes in range(45, 51) %}
+                    <option value="{{ minutes }}" {% if view.settings and minutes == view.settings.session_budget_minutes %}selected{% endif %}>{{ minutes }}</option>
+                  {% endfor %}
+                </select>
+              </div>
+            </div>
+            <p class="hint">Starting creates a pending job in the private queue. The next guided step prepares the prompt. No worker process starts automatically.</p>
+            <div class="action-row"><button type="submit">Start research batch</button></div>
+          </form>
+        </details>
+      {% else %}
+        <p class="muted">No normalized selectable episodes are available for this source right now. Complete normalization in the private pipeline first.</p>
+      {% endif %}
+    {% endif %}
+
+    <h3>Episodes</h3>
+    {% if source.seasons %}
+      {% for group in source.seasons %}
+        <section class="season-group" aria-label="{{ source.name }} {{ group.label }}" data-testid="season-group">
+          <h4>{{ group.label }}</h4>
+          <div class="episode-list">
+            {% for ep in group.episodes %}
+              <article class="episode-card" data-testid="episode-card">
+                <div class="badge-row">
+                  <span class="badge neutral">S{{ ep.season_number or '?' }}E{{ ep.episode_number or '?' }}</span>
+                  <span class="badge {{ 'ok' if ep.transcript_availability == 'accessible' else 'neutral' }}">transcript: {{ ep.transcript_availability or 'unknown' }}</span>
+                  <span class="badge {{ 'ok' if ep.normalization_status == 'complete' else 'warn' }}">normalization: {{ ep.normalization_status.replace('_', ' ') }}</span>
+                  {% if ep.latest_job_status_value %}
+                    <span class="badge {{ ep.latest_job_status_value }}">research: {{ ep.latest_job_status_value.replace('_', ' ') }}</span>
+                  {% else %}
+                    <span class="badge neutral">research: not started</span>
+                  {% endif %}
+                  {% for state, count in ep.review_state_counts.items() %}<span class="badge {{ state }}">{{ state.replace('_', ' ') }}: {{ count }}</span>{% endfor %}
+                </div>
+                <h5>{{ ep.title }}</h5>
+                <p class="meta">{{ ep.publication_date or '—' }} · {{ ep.duration_text or '—' }}</p>
+                <p class="action-row">
+                  <a class="button secondary compact" href="/episodes?q={{ ep.episode_id|urlencode }}&inspect={{ ep.episode_id|urlencode }}#inspect-heading">Inspect details</a>
+                  {% if ep.latest_job_id %}<a class="button secondary compact" href="/research?job_id={{ ep.latest_job_id|urlencode }}">Continue Research</a>{% endif %}
+                </p>
+              </article>
+            {% endfor %}
+          </div>
+        </section>
+      {% endfor %}
+    {% else %}
+      <p class="muted">No episodes match this search for this source.</p>
+    {% endif %}
+    <p class="hint">Advanced source configuration: <a href="/registry">Podcast Registry</a> · <a href="/episodes?source_id={{ source.source_id|urlencode }}">Episodes (advanced)</a></p>
+  </article>
+{% else %}
+  <section class="card" data-testid="podcast-empty">
+    <h2>No podcasts match this search</h2>
+    <p class="muted">Clear the search text or source filter to see configured podcasts.</p>
+    <p class="action-row"><a class="button secondary" href="/podcasts">Reset search</a></p>
+  </section>
+{% endfor %}
+
+{% if view.read_only_sources %}
+  <section aria-labelledby="readonly-sources-heading">
+    <div class="section-heading">
+      <h2 id="readonly-sources-heading">Read-only compatibility sources</h2>
+      <span class="badge neutral">no acquisition or publication controls</span>
+    </div>
+    {% for source in view.read_only_sources %}
+      <article class="card source-card read-only-source" aria-labelledby="readonly-heading-{{ source.source_id }}" data-testid="readonly-source-card">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">Read-only compatibility · {{ source.source_id }}</p>
+            <h3 id="readonly-heading-{{ source.source_id }}">{{ source.name }}</h3>
+          </div>
+          <span class="badge neutral">read-only</span>
+        </div>
+        <p>{{ source.note }}</p>
+        <div class="summary-grid">
+          <p><strong>Adapter</strong>{{ source.adapter_id }}</p>
+          <p><strong>Publisher</strong>{{ source.publisher or '—' }}</p>
+        </div>
+        <div class="badge-row" aria-label="Read-only rights status">
+          {% for dimension, status in source.rights_statuses.items() %}
+            <span class="badge {{ status }}">rights · {{ dimension }}: {{ status.replace('_', ' ') }}</span>
+          {% endfor %}
+        </div>
+        <p class="hint">Public Naked Bible compatibility stays unchanged. This console does not enable acquisition, queue, review, or publication for this source.</p>
+      </article>
+    {% endfor %}
+  </section>
+{% endif %}
+{% endblock %}

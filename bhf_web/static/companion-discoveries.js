@@ -443,6 +443,7 @@
         canonical_object: "canonical",
         archaeology_item: "archaeology",
         naked_bible_observation: "naked_bible",
+        podcast_public_observation: "naked_bible",
       }[navigation?.kind];
       if (!["canonical", "archaeology", "naked_bible"].includes(resource) || !navigation.target_id) return;
       const anchors = (Array.isArray(item.applicable_passage_anchors) ? item.applicable_passage_anchors : [])
@@ -464,10 +465,10 @@
       const betaStatuses = ["public_beta", "community_review", "community_beta"];
       const publicBetaNakedBible = item.review_status === "draft" && betaStatuses.includes(item.content_status)
         && betaStatuses.includes(item.publication_status) && Boolean(item.beta_disclosure);
-      const nakedBible = item.domain === "naked_bible" && resource === "naked_bible"
+      const podcastSource = ["naked_bible", "podcast_public"].includes(item.domain) && resource === "naked_bible"
         && item.record_kind === "research_observation" && item.evidence_category
         && (reviewedNakedBible || publicBetaNakedBible);
-      if (!featured && !curated && !archaeology && !nakedBible) return;
+      if (!featured && !curated && !archaeology && !podcastSource) return;
 
       const summary = featured?.notice || item.summary;
       if (!summary) return;
@@ -481,6 +482,7 @@
         item,
         resource,
         targetId: navigation.target_id,
+        sourceId: navigation.source_id || item.source_id || "",
         key,
         anchor,
         summary,

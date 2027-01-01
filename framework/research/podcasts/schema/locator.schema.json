@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PLAISIO podcast source locator",
+  "description": "Version 1.0 locator object. One of page, timestamp, chunk, or paragraph. Excerpts require a granted quotation decision and stay within the recorded word limit.",
+  "type": "object",
+  "required": ["type"],
+  "properties": {
+    "locator_id": {"type": "string", "pattern": ":loc:\\d+$"},
+    "type": {"enum": ["page", "timestamp", "chunk", "paragraph"]},
+    "official_source_url": {"type": ["string", "null"], "pattern": "^https://"},
+    "transcript_sha256": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$"},
+    "excerpt": {"type": "string"},
+    "basis_note": {"type": "string"},
+    "start_page": {"type": "integer", "minimum": 1},
+    "end_page": {"type": "integer", "minimum": 1},
+    "start": {"type": "string", "pattern": "^\\d{1,2}:\\d{2}(?::\\d{2})?$"},
+    "end": {"type": "string", "pattern": "^\\d{1,2}:\\d{2}(?::\\d{2})?$"},
+    "chunk_index": {"type": "integer", "minimum": 0},
+    "char_start": {"type": "integer", "minimum": 0},
+    "char_end": {"type": "integer", "minimum": 0},
+    "paragraph_start": {"type": "integer", "minimum": 1},
+    "paragraph_end": {"type": "integer", "minimum": 1}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"type": {"const": "page"}}},
+      "then": {"required": ["start_page"]}
+    },
+    {
+      "if": {"properties": {"type": {"const": "timestamp"}}},
+      "then": {"required": ["start"]}
+    },
+    {
+      "if": {"properties": {"type": {"const": "chunk"}}},
+      "then": {"required": ["chunk_index"]}
+    },
+    {
+      "if": {"properties": {"type": {"const": "paragraph"}}},
+      "then": {"required": ["paragraph_start"]}
+    }
+  ],
+  "additionalProperties": false
+}

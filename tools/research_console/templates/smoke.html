@@ -1,0 +1,223 @@
+{% extends "base.html" %}
+{% block title %}Synthetic Smoke Test{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <p class="eyebrow">Settings · guided synthetic verification</p>
+  <h1>Synthetic Smoke Test</h1>
+  <p class="lede">Run the operator-attended smoke test with synthetic fixtures only. The console never executes Freebuff, never marks smoke acceptance automatically, and records an outcome only as operator-attested metadata.</p>
+</div>
+
+<section class="card" aria-labelledby="smoke-workspace-heading" data-testid="smoke-workspace">
+  <div class="section-heading">
+    <div>
+      <p class="eyebrow">Workspace type</p>
+      <h2 id="smoke-workspace-heading">{% if view.is_demo %}Synthetic demo workspace{% else %}Real research workspace{% endif %}</h2>
+    </div>
+    {% if view.is_demo %}<span class="badge warn">ISOLATED SYNTHETIC DEMO</span>{% else %}<span class="badge neutral">private real workspace</span>{% endif %}
+  </div>
+  {% if view.is_demo %}
+    <p>This is the isolated synthetic demo workspace. Every source, episode, observation, rights decision, and publication here is synthetic and must never be presented as real research or real scholarly approval.</p>
+  {% else %}
+    <div class="notice warning">This is a real private research workspace, not the synthetic demo. Guided smoke preparation is available only in the marked synthetic demo workspace. Use the documented CLI procedure in the operations runbook with an isolated ignored state root.</div>
+  {% endif %}
+</section>
+
+<section class="smoke-steps">
+  <article class="card smoke-step" aria-labelledby="smoke-step-1" data-testid="smoke-step-prepare">
+    <p class="eyebrow">Step 1</p>
+    <h2 id="smoke-step-1">Prepare synthetic episode</h2>
+    <p>Creates one isolated synthetic Freebuff job with the research extraction template and its first prompt. Use only synthetic fixtures.</p>
+    <details class="technical-details">
+      <summary>Technical details</summary>
+      <p class="hint">Episode identifier <code>{{ view.smoke_episode_id }}</code> · adapter <code>freebuff-interactive</code>.</p>
+    </details>
+    {% if view.unfinished_job_ids %}
+      <div class="notice warning" data-testid="smoke-duplicate-warning">
+        <p><strong>An unfinished synthetic smoke job already exists:</strong> {{ view.unfinished_job_ids|join(', ') }}. Continue that job instead of creating a duplicate.</p>
+        <a class="button secondary compact" href="/settings/smoke?job_id={{ view.unfinished_job_ids[0]|urlencode }}">Continue existing smoke job</a>
+      </div>
+    {% endif %}
+    {% if can('worker') and view.synthetic_workspace %}
+      <form method="post" action="/settings/smoke/prepare" class="stack-form" data-loading-form>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <div class="field">
+          <label for="smoke-prepare-human">Human name (operator identity)</label>
+          <input id="smoke-prepare-human" name="operator_id" required placeholder="Your human name" autocomplete="name">
+          <p class="hint">Enter your human name. Do not paste a login token, password, or API key.</p>
+        </div>
+        {% if view.unfinished_job_ids %}
+          <label class="checkbox-label"><input type="checkbox" name="allow_unfinished_duplicate" value="yes"> I explicitly confirm preparing another smoke job while an unfinished one exists.</label>
+        {% endif %}
+        <label class="checkbox-label"><input type="checkbox" name="confirm" value="yes" data-confirm-checkbox> I confirm creating an isolated synthetic Freebuff smoke job in this demo workspace.</label>
+        <div class="action-row"><button type="submit" data-confirm-submit disabled>Prepare synthetic smoke job</button></div>
+      </form>
+    {% elif not view.synthetic_workspace %}
+      <p class="hint">Preparation is disabled outside the marked synthetic demo workspace.</p>
+    {% endif %}
+  </article>
+
+  <article class="card smoke-step" aria-labelledby="smoke-step-2" data-testid="smoke-step-prompt">
+    <p class="eyebrow">Step 2</p>
+    <h2 id="smoke-step-2">Copy prompt</h2>
+    {% if view.selected and view.selected.prompt_text is not none %}
+      <p class="progress-line"><span class="badge {{ view.selected.job.status }}" data-testid="smoke-job-status">{{ view.job_status_label }}</span> <span class="badge neutral">execution verified: no</span></p>
+      <div class="action-row">
+        {% if can('worker') %}<button type="button" class="secondary" data-copy-target="smoke-prompt-text" data-copy-status="smoke-copy-status">Copy Prompt</button>{% endif %}
+        <span id="smoke-copy-status" role="status" aria-live="polite" class="hint"></span>
+      </div>
+      <details class="technical-details" data-testid="smoke-prompt-details">
+        <summary>Show generated synthetic prompt text</summary>
+        <label for="smoke-prompt-text">Generated synthetic prompt</label>
+        <textarea id="smoke-prompt-text" class="prompt-box" rows="12" readonly aria-describedby="smoke-copy-status">{{ view.selected.prompt_text }}</textarea>
+      </details>
+      <details class="technical-details" data-testid="smoke-session-metadata">
+        <summary>Session metadata</summary>
+        <p class="hint">Job <strong>{{ view.selected_job_id }}</strong> · {{ view.job_status_label }} · {{ view.selected.completed_count }} completed · {{ view.selected.remaining_count }} remaining.</p>
+      </details>
+      <details class="technical-details" data-testid="smoke-technical-instructions">
+        <summary>Terminal launch command and technical details</summary>
+        <label for="smoke-terminal-command">Documented Freebuff interactive launch command</label>
+        <input id="smoke-terminal-command" class="command-box" readonly value="{{ view.commands.launch_command }}">
+        <div class="action-row">
+          <button type="button" class="secondary compact" data-copy-target="smoke-terminal-command" data-copy-status="smoke-terminal-copy-status" data-copy-label="Launch command copied to clipboard.">Copy launch command</button>
+          <span id="smoke-terminal-copy-status" role="status" aria-live="polite" class="hint"></span>
+        </div>
+      </details>
+    {% else %}
+      <p class="muted">Prepare a synthetic smoke job first. Its generated prompt will appear here with a Copy Prompt button.</p>
+    {% endif %}
+  </article>
+
+  <article class="card smoke-step" aria-labelledby="smoke-step-3" data-testid="smoke-step-run">
+    <p class="eyebrow">Step 3</p>
+    <h2 id="smoke-step-3">Run Freebuff manually</h2>
+    <p>Awaiting Freebuff results. Open Freebuff manually in your own terminal or browser as an operator-attended session, then ask it to write one complete atomic JSON proposal file into the job inbox.</p>
+    <details class="technical-details">
+      <summary>Detailed manual run instructions</summary>
+      <ol class="instruction-list">
+        <li>Open Freebuff manually in your own terminal or browser as an operator-attended session.</li>
+        <li>Paste the copied prompt. Tell Freebuff to write one complete atomic JSON proposal file for the assigned synthetic episode into the job inbox.</li>
+        <li>Do not paste real podcast material, transcripts, credentials, or tokens into Freebuff or the console. Do not edit review, rights, or publication status in the proposal.</li>
+      </ol>
+      <p class="hint">{{ view.commands.note }} Documented flags: <code>{{ view.commands.documented_flags|join(' ') }}</code>.</p>
+    </details>
+    <p class="hint">A session record or active lease does not prove an external process is running. The console cannot see or confirm an external Freebuff session.</p>
+  </article>
+
+  <article class="card smoke-step" aria-labelledby="smoke-step-4" data-testid="smoke-step-ingest">
+    <p class="eyebrow">Step 4</p>
+    <h2 id="smoke-step-4">Ingest proposal</h2>
+    {% if view.selected %}
+      {% if view.ingest_summary %}
+        <div class="notice success" data-testid="ingest-summary">
+          <strong>Import summary:</strong> accepted {{ view.ingest_summary.accepted }}, duplicates {{ view.ingest_summary.duplicates }}, quarantined {{ view.ingest_summary.quarantined }}, rejected {{ view.ingest_summary.rejected }}, errors {{ view.ingest_summary.errors }}.
+        </div>
+      {% endif %}
+      <div class="poll-controls" data-testid="smoke-proposal-poll"
+           data-poll-url="{{ view.poll_url }}"
+           data-poll-limit="10" data-poll-interval="3000"
+           data-poll-transition="smoke-import">
+        <p class="progress-line">
+          <span class="badge neutral" data-testid="proposal-file-count">{{ view.proposal_status.json_file_count }} JSON file(s)</span>
+          <span class="hint" role="status" aria-live="polite" data-poll-status data-testid="smoke-poll-status">{{ 'Proposal files are waiting for explicit import.' if view.proposal_status.json_file_count else 'Not polling yet.' }}</span>
+        </p>
+        <div class="action-row">
+          <button type="button" class="secondary" data-poll-start>Check for proposal files</button>
+          <button type="button" class="secondary compact" data-poll-stop hidden>Stop polling</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th scope="col">Inbox file</th><th scope="col">Bytes</th><th scope="col">Modified (UTC)</th><th scope="col">Kind</th></tr></thead>
+            <tbody data-poll-files>
+              {% for file in view.selected.inbox_files %}
+                <tr>
+                  <td><code>{{ file.name }}</code></td>
+                  <td>{{ file.bytes }}</td>
+                  <td>{{ file.modified_at }}</td>
+                  <td>{% if file.is_partial %}<span class="badge warn">partial temp</span>{% elif file.is_json %}<span class="badge info">proposal JSON</span>{% else %}<span class="badge neutral">other</span>{% endif %}</td>
+                </tr>
+              {% else %}
+                <tr><td colspan="4" class="muted">No proposal files are waiting yet.</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        <details class="technical-details">
+          <summary>Proposal validation counts</summary>
+          <p class="hint">Proposal count rows: {% for status, count in view.selected.proposal_counts.items() %}<span class="badge neutral">{{ status }}: {{ count }}</span> {% else %}none{% endfor %}</p>
+        </details>
+      </div>
+      <p class="muted" data-testid="smoke-waiting" {% if view.selected.inbox_files %}hidden{% endif %}>Awaiting Freebuff results. Proposal files appear here after Freebuff writes them; the console never imports automatically.</p>
+      {% if can('worker') %}
+        <form method="post" action="/settings/smoke/{{ view.selected_job_id|urlencode }}/ingest" class="action-row" data-loading-form data-testid="smoke-ingest-form">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <button type="submit" data-smoke-import-button {% if not view.selected.inbox_files %}hidden{% endif %}>Ingest proposal explicitly</button>
+          <span class="hint">Re-ingesting is idempotent and reports duplicates.</span>
+        </form>
+      {% endif %}
+    {% else %}
+      <p class="muted">Prepare a synthetic smoke job before ingesting a proposal.</p>
+    {% endif %}
+  </article>
+
+  <article class="card smoke-step" aria-labelledby="smoke-step-5" data-testid="smoke-step-verify">
+    <p class="eyebrow">Step 5</p>
+    <h2 id="smoke-step-5">Verify draft observations</h2>
+    <p>Confirm that accepted observations stay <strong>draft</strong>, <strong>pending</strong>, and <strong>publication-ineligible</strong>. The console never grants human review, rights, or publication automatically.</p>
+    <p data-testid="smoke-review-check"><strong>{{ view.review_check.pending_count }}</strong> pending synthetic observation(s) · {{ view.review_check.observation_count }} total for the smoke episode.</p>
+    {% if view.review_check.observations %}
+      <details class="technical-details">
+        <summary>Show synthetic observation identifiers</summary>
+        <ul>
+          {% for obs in view.review_check.observations %}
+            <li><code>{{ obs.observation_id }}</code> · revision {{ obs.revision }} · <span class="badge {{ obs.review_state }}">{{ obs.review_state.replace('_', ' ') }}</span> · publication-eligible: no{{ '' if not obs.preview else ' · ' ~ obs.preview }}</li>
+          {% endfor %}
+        </ul>
+      </details>
+    {% else %}
+      <p class="muted">No synthetic observations exist for the smoke episode yet.</p>
+    {% endif %}
+    <p class="action-row"><a class="button secondary compact" href="/review?source_id=pri5-workshop&pending_only=yes">Open Review</a></p>
+  </article>
+
+  <article class="card smoke-step" aria-labelledby="smoke-step-6" data-testid="smoke-step-outcome">
+    <p class="eyebrow">Step 6</p>
+    <h2 id="smoke-step-6">Record manual test outcome</h2>
+    <div class="section-heading">
+      <p><strong>{{ view.smoke.label }}</strong></p>
+      <span class="badge {{ 'ok' if view.smoke.status == 'completed' else 'info' if view.smoke.status == 'in_progress' else 'warn' }}" data-testid="smoke-status">{{ view.smoke.status }}</span>
+    </div>
+    <p class="hint">{{ view.smoke.note }}</p>
+    {% if view.smoke.recorded_by %}<p class="hint">Recorded by {{ view.smoke.recorded_by }} at {{ view.smoke.recorded_at }}.</p>{% endif %}
+    <p class="hint">Recording completion is operator-attested metadata only. The console did not execute Freebuff and never marks smoke acceptance automatically.</p>
+    {% if can('worker') %}
+      <form method="post" action="/settings/smoke/outcome" class="stack-form" data-loading-form>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <div class="form-grid">
+          <div class="field">
+            <label for="smoke-outcome-status">Manual test outcome</label>
+            <select id="smoke-outcome-status" name="status">
+              <option value="outstanding" {% if view.smoke.status == 'outstanding' %}selected{% endif %}>outstanding</option>
+              <option value="in_progress" {% if view.smoke.status == 'in_progress' %}selected{% endif %}>in_progress</option>
+              <option value="completed" {% if view.smoke.status == 'completed' %}selected{% endif %}>completed</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="smoke-outcome-human">Human name (operator identity)</label>
+            <input id="smoke-outcome-human" name="operator_id" required placeholder="Your human name" autocomplete="name">
+            <p class="hint">Enter your human name, not a login token.</p>
+          </div>
+        </div>
+        <div class="field">
+          <label for="smoke-outcome-note">Manual run note (required when recording completion)</label>
+          <textarea id="smoke-outcome-note" name="note" rows="3" maxlength="600" placeholder="Describe the manual attended synthetic run and result"></textarea>
+        </div>
+        <label class="checkbox-label"><input type="checkbox" name="confirm" value="yes" data-confirm-checkbox> I confirm recording this operator-attested outcome; the console did not execute Freebuff.</label>
+        <div class="action-row"><button type="submit" data-confirm-submit disabled>Record smoke-test outcome</button></div>
+      </form>
+    {% endif %}
+  </article>
+</section>
+
+<p class="action-row"><a class="button secondary" href="/settings">Back to Settings</a> <a class="button secondary" href="/worker?job_id={{ view.selected_job_id|urlencode if view.selected_job_id else '' }}">Open advanced Worker Manager</a></p>
+{% endblock %}

@@ -19,7 +19,9 @@ from .cold_start_diagnostics import (
 
 from fastapi import FastAPI, Request
 from fastapi.routing import APIRoute
-from fastapi.responses import HTMLResponse, JSONResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
+
+from .streaming_json import stream_json_response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from fastapi.concurrency import run_in_threadpool
@@ -231,9 +233,16 @@ def create_app() -> FastAPI:
         name="static",
     )
 
+    app_version_file = Path(__file__).resolve().parent.parent / "VERSION"
+    try:
+        app_version = app_version_file.read_text(encoding="utf-8").strip() or "0.0.0"
+    except OSError:
+        app_version = "0.0.0"
+
     def shared_context(extra: dict[str, object] | None = None) -> dict[str, object]:
         context: dict[str, object] = {
             "runtime_config": runtime_config,
+            "app_version": app_version,
         }
         if extra:
             context.update(extra)
@@ -291,8 +300,8 @@ def create_app() -> FastAPI:
     async def offline_manifest() -> JSONResponse:
         return JSONResponse(build_offline_manifest())
 
-    @web_app.get("/api/offline/packs/{pack_id}", response_class=JSONResponse)
-    async def offline_pack(pack_id: str) -> JSONResponse:
+    @web_app.get("/api/offline/packs/{pack_id}", response_class=StreamingResponse)
+    async def offline_pack(pack_id: str) -> StreamingResponse:
         try:
             payload = await run_in_threadpool(
                 build_offline_pack,
@@ -300,7 +309,7 @@ def create_app() -> FastAPI:
                 study_db_path=STUDY_DB_PATH,
                 canonical_library_provider=ckl_provider.get_library,
             )
-            return JSONResponse(payload)
+            return stream_json_response(payload)
         except ValueError as exc:
             return JSONResponse({"error": str(exc)}, status_code=404)
 

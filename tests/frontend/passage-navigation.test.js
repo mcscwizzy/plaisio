@@ -205,8 +205,8 @@ test("reader navigation wiring, recent row, testament groups, and cache version 
   assert.match(template, /data-prev-chapter/);
   assert.match(template, /data-next-chapter/);
   assert.match(template, /v=20261219passagenav1/);
-  assert.match(worker, /CACHE_VERSION = "v89"/);
-  assert.match(worker, /\/static\/study-companion\.js\?v=20261228reader1/);
+  assert.match(worker, /CACHE_VERSION = "v91"/);
+  assert.match(worker, /\/static\/study-companion\.js\?v=20261231ui1/);
   assert.match(worker, /\/static\/styles\/utilities\.css\?v=20261221nav1/);
   assert.doesNotMatch(worker, /phase5d5/);
   assert.match(fs.readFileSync(path.resolve(__dirname, "../../bhf_web/static/style.css"), "utf8"), /styles\/utilities\.css\?v=20261221nav1/);

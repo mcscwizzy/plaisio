@@ -24,6 +24,8 @@ from .map_service import (
     get_political_context_layers,
 )
 from .routes.canonical import _serialize_object_detail
+from .services import podcast_public
+from .services.naked_bible import public_observations as naked_bible_public_observations
 from bhf_agent.study_db import get_source, list_sources
 
 
@@ -38,6 +40,7 @@ def build_offline_manifest() -> dict[str, Any]:
     ckl_root = REPO_ROOT / "framework" / "canonical_library"
     sources_root = REPO_ROOT / "sources"
     lexicon_pack = _lexicon_pack_metadata(static_root)
+    podcast_public_pack = _podcast_public_pack_metadata(static_root)
     core_static_size = max(
         0,
         _safe_size(static_root) - _safe_size(static_root / "data" / "lexicon"),
@@ -56,6 +59,7 @@ def build_offline_manifest() -> dict[str, Any]:
                 "maps",
                 "archaeology",
                 "lexicon",
+                "podcast_public",
                 "notes",
                 "highlights",
                 "saved_studies",
@@ -212,6 +216,7 @@ def build_offline_manifest() -> dict[str, Any]:
                 ],
             },
             lexicon_pack,
+            podcast_public_pack,
         ],
         "client_stores": [
             "apiResponses",
@@ -284,6 +289,8 @@ def build_offline_pack(
             "routes": pack_entry.get("routes", []),
             "limitations": pack_entry.get("limitations", {}),
         }
+    if normalized == "podcast_public":
+        return _build_podcast_public_pack(pack_entry)
     raise ValueError(f"unknown offline pack: {pack_id}")
 
 
@@ -425,6 +432,174 @@ def _build_archaeology_pack(pack_entry: dict[str, Any], *, study_db_path: str | 
         "items": item_details,
         "media": media,
         "responses": responses,
+    }
+
+
+def build_public_podcast_projection() -> dict[str, Any]:
+    """Build the deterministic offline/read-only public podcast projection.
+
+    Only verified public artifacts and public Naked Bible observations enter this
+    projection. No transcripts, drafts, private editor files, or ingestion state
+    are read.
+    """
+
+    snapshot = podcast_public.snapshot()
+    sources: list[dict[str, Any]] = []
+    observations: list[dict[str, Any]] = []
+    trails: list[dict[str, Any]] = []
+    enabled_metadata = {
+        entry["source_id"]: entry for entry in podcast_public.enabled_public_sources()
+        if entry.get("status") == "available"
+    }
+    naked_descriptor = snapshot.descriptor(podcast_public.NAKED_BIBLE_SOURCE_ID)
+    if naked_descriptor is not None and naked_descriptor.enabled:
+        sources.insert(0, {
+            "source_id": naked_descriptor.source_id,
+            "label": naked_descriptor.label,
+            "disclosure": naked_descriptor.disclosure,
+            "adapter": naked_descriptor.adapter,
+            "source_domain": naked_descriptor.source_domain or naked_descriptor.source_id,
+            "status": "available",
+            "observation_count": None,
+            "artifact_version": "naked-bible-compatibility",
+        })
+        for observation in naked_bible_public_observations():
+            if observation.get("publication_status") not in podcast_public.PUBLICATION_STATUSES:
+                continue
+            observations.append({
+                "source_id": naked_descriptor.source_id,
+                "source_label": naked_descriptor.label,
+                "disclosure": naked_descriptor.disclosure,
+                "observation": observation,
+            })
+        for trail in _naked_bible_public_trails():
+            trails.append({
+                "source_id": naked_descriptor.source_id,
+                "source_label": naked_descriptor.label,
+                "disclosure": naked_descriptor.disclosure,
+                "trail": trail,
+            })
+    for source in snapshot.generic_sources:
+        metadata = enabled_metadata.get(source.source_id)
+        if metadata is not None:
+            sources.append(metadata)
+        else:
+            sources.append({
+                "source_id": source.source_id,
+                "label": source.label,
+                "disclosure": source.disclosure,
+                "adapter": source.adapter,
+                "source_domain": source.source_id,
+                "status": "available",
+                "observation_count": len(source.observations),
+                "artifact_version": source.dataset.get("source_artifact_version", ""),
+            })
+        for observation in source.observations:
+            observations.append({
+                "source_id": source.source_id,
+                "source_label": source.label,
+                "disclosure": source.disclosure,
+                "observation": observation,
+            })
+        for trail in source.trails:
+            trails.append({
+                "source_id": source.source_id,
+                "source_label": source.label,
+                "disclosure": source.disclosure,
+                "trail": trail,
+            })
+    return {
+        "schema_version": "1.0",
+        "offline_pack": "podcast_public",
+        "live_ingestion_required": False,
+        "sources": sorted(sources, key=lambda entry: entry["source_id"]),
+        "observations": observations,
+        "trails": trails,
+        "observation_count": len(observations),
+        "trail_count": len(trails),
+        "disclosure": (
+            "Published podcast research is AI-assisted unless a review label says otherwise; "
+            "it is not formally reviewed scholarship. Recorded qualifications, competing "
+            "interpretations, and official episode links remain part of each observation."
+        ),
+    }
+
+
+def _naked_bible_public_trails() -> list[dict[str, Any]]:
+    try:
+        from .services.naked_bible import public_trails
+
+        return list(public_trails())
+    except Exception:  # noqa: BLE001 - offline projection keeps Naked Bible source-local
+        return []
+
+
+def _podcast_public_pack_metadata(static_root: Path) -> dict[str, Any]:
+    try:
+        snapshot = podcast_public.snapshot()
+        generic_bytes = sum(
+            _safe_file_size(source.artifact_path) + _safe_file_size(source.manifest_path)
+            for source in snapshot.generic_sources
+        )
+        has_enabled = bool(snapshot.generic_sources) or any(
+            descriptor.source_id == podcast_public.NAKED_BIBLE_SOURCE_ID and descriptor.enabled
+            for descriptor in snapshot.descriptors
+        )
+    except Exception:  # noqa: BLE001 - manifest remains valid if a public source is broken
+        generic_bytes = 0
+        has_enabled = True
+    naked_bytes = sum(
+        _safe_file_size(PACKAGE_DIR / "data" / filename)
+        for filename in (
+            "naked_bible_public.json",
+            "naked_bible_public_beta.json",
+            "naked_bible_community_beta.json",
+        )
+    )
+    return {
+        "id": "podcast_public",
+        "label": "Podcast research",
+        "required": False,
+        "strategy": "installable_pack",
+        "description": (
+            "Optional public podcast research projection for offline reading. "
+            "Does not download transcripts, drafts, or private ingestion state."
+        ),
+        "size_bytes": int(naked_bytes + generic_bytes),
+        "auto_download": False,
+        "requires_explicit_install": True,
+        "availability": "available" if has_enabled else "unavailable",
+        "routes": [
+            "/api/research/podcast-sources",
+            "/api/research/podcast-sources/offline",
+            "/api/research/podcast-sources/{source_id}/observations/{observation_id}",
+        ],
+    }
+
+
+def _build_podcast_public_pack(pack_entry: dict[str, Any]) -> dict[str, Any]:
+    projection = build_public_podcast_projection()
+    metadata = {
+        "schema_version": "1.0",
+        "sources": projection["sources"],
+        "observation_count": projection["observation_count"],
+        "trail_count": projection["trail_count"],
+    }
+    return {
+        "schema_version": 1,
+        "pack_id": "podcast_public",
+        "label": pack_entry["label"],
+        "strategy": pack_entry["strategy"],
+        "version_fingerprint": load_framework_version_fingerprint(),
+        "source_ids": [entry["source_id"] for entry in projection["sources"]],
+        "observation_count": projection["observation_count"],
+        "trail_count": projection["trail_count"],
+        "routes": pack_entry.get("routes", []),
+        "responses": [
+            {"url": "/api/research/podcast-sources/offline", "payload": projection},
+            {"url": "/api/research/podcast-sources", "payload": metadata},
+        ],
+        "deferred": True,
     }
 
 
