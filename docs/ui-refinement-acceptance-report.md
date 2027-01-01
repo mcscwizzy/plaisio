@@ -150,6 +150,9 @@ lexicon, mobile layout, and vault tests were retained. A final preview CI run
 caught that the Settings translation action had been renamed from the documented
 **Manage translations** label while an existing mobile-layout test still checked
 that text; the visible label was restored without changing or weakening the test.
+A later CI run exposed a stale header read in the existing Phase 6F Selenium
+research-discovery test; its back-navigation check now waits for the header text
+through the browser DOM and keeps the same assertion.
 
 ## Phase 5 — My Study and personal study
 
