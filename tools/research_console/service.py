@@ -588,6 +588,14 @@ class ConsoleService:
             "is_demo": config.is_demo_workspace,
         }
 
+    @staticmethod
+    def _job_status_label(status: str) -> str:
+        """Human job status label. External execution is never verified."""
+
+        if status == "running":
+            return "Awaiting Freebuff results"
+        return status.replace("_", " ")
+
     def _research_proposal_status(self, job_id: str, inbox_files: list[dict[str, Any]], proposal_counts: Mapping[str, int]) -> dict[str, Any]:
         json_files = [item for item in inbox_files if item.get("is_json")]
         ingested_total = sum(int(count or 0) for count in proposal_counts.values())
@@ -637,11 +645,13 @@ class ConsoleService:
         selected_job_id = worker_data["selected_job_id"]
         job_options = []
         for job in jobs:
+            status_value = str(job.get("status") or "")
             job_options.append(
                 {
                     "job_id": job.get("job_id"),
                     "source_id": job.get("source_id"),
                     "status": job.get("status"),
+                    "status_label": self._job_status_label(status_value),
                     "worker_adapter": job.get("worker_adapter"),
                 }
             )
@@ -670,6 +680,10 @@ class ConsoleService:
                 "state": state,
                 "state_label": "Select episodes",
                 "state_description": "Choose normalized episodes from a podcast to start a guided research job.",
+                "current_step_number": 1,
+                "current_step_label": "Select Episodes",
+                "step_count": len(steps_spec),
+                "job_status_label": "",
                 "selected_job_id": selected_job_id,
                 "selected": None,
                 "jobs": job_options,
@@ -754,7 +768,7 @@ class ConsoleService:
         state_labels = {
             "select_episodes": "Select episodes",
             "prepare_research": "Prepare research",
-            "run_freebuff": "Run Freebuff",
+            "run_freebuff": "Awaiting Freebuff results",
             "import_results": "Import results",
             "review_observations": "Review observations",
             "continue_research": "Continue research",
@@ -762,7 +776,7 @@ class ConsoleService:
         }
         state_descriptions = {
             "prepare_research": "Create the research prompt for the unfinished episodes in this job. Only unfinished episodes are assigned.",
-            "run_freebuff": "Copy the prompt, open Freebuff manually in your terminal or browser, and let it write one complete JSON proposal file to the job inbox. No worker process is assumed to be running.",
+            "run_freebuff": "Awaiting Freebuff results. Copy the prompt, open Freebuff manually in your terminal or browser, and let it write one complete JSON proposal file to the job inbox. No worker process is assumed to be running.",
             "import_results": "Proposal files are waiting in the job inbox. Import them to validate and accept completed results. This is an explicit operator action.",
             "review_observations": "Accepted proposals create draft observations that need human editorial review. Automated checks never approve observations.",
             "continue_research": "Unfinished episodes remain. Import completed results first, recover an expired lease when needed, then generate a continuation prompt for unfinished episodes only.",
@@ -800,6 +814,7 @@ class ConsoleService:
             else:
                 status_value = "pending"
             steps.append({"key": key, "label": label, "number": index + 1, "status": status_value})
+        current_step = steps[current_index] if steps else {"number": 1, "label": steps_spec[0][1]}
 
         messages: list[dict[str, str]] = []
         if requires_recover:
@@ -887,6 +902,10 @@ class ConsoleService:
             "state": state,
             "state_label": state_labels.get(state, state),
             "state_description": state_descriptions.get(state, ""),
+            "current_step_number": current_step["number"],
+            "current_step_label": current_step["label"],
+            "step_count": len(steps_spec),
+            "job_status_label": self._job_status_label(job_status),
             "selected_job_id": selected_job_id,
             "selected": selected,
             "jobs": job_options,
@@ -2077,7 +2096,7 @@ class ConsoleService:
         expired = status == "active" and bool(lease) and lease <= now
         if status == "active":
             operational_state = "expired" if expired else "active_unverified"
-            label = "Expired lease — session record needs recovery" if expired else "Active session record — execution unverified"
+            label = "Expired lease — session record needs recovery" if expired else "Awaiting Freebuff results (active session record, execution unverified)"
             note = (
                 "The lease expired. Treat the worker as stopped/interrupted; recover the lease before continuing."
                 if expired
@@ -2134,7 +2153,7 @@ class ConsoleService:
             "retry_wait": ("retry_wait", "Retry waiting", "Waiting for an operator retry after a worker failure; no worker is running."),
             "running": (
                 "unverified",
-                "Running without an active session record (unverified)",
+                "Awaiting Freebuff results (no active session record, execution unverified)",
                 "No active session record exists. Do not assume a worker is running; recover or start a prompt.",
             ),
         }
@@ -3616,6 +3635,24 @@ class ConsoleService:
                 if candidate:
                     chosen_id = candidate
         worker = self.worker_view(job_id=chosen_id) if chosen_id else {"selected_job_id": "", "selected": None}
+        selected = worker.get("selected")
+        smoke_job_status_label = ""
+        smoke_proposal_status = {
+            "json_file_count": 0,
+            "partial_file_count": 0,
+            "ingested_total": 0,
+            "pending_file_count": 0,
+            "has_unimported_proposals": False,
+        }
+        if selected is not None:
+            smoke_job = selected.get("job") or {}
+            smoke_job_status_label = self._job_status_label(str(smoke_job.get("status") or ""))
+            smoke_proposal_status = self._research_proposal_status(
+                str(worker.get("selected_job_id") or ""),
+                selected.get("inbox_files") or [],
+                selected.get("proposal_counts") or {},
+            )
+        smoke_selected_job_id = str(worker.get("selected_job_id") or "")
         review_store = ReviewStore(self.config.state_dir, clock=self.config.clock)
         latest_decisions = review_store.latest_decisions()
         smoke_observations: list[dict[str, Any]] = []
@@ -3639,8 +3676,15 @@ class ConsoleService:
             "is_demo": self.config.is_demo_workspace,
             "smoke_episode_id": "pri5-workshop:ep-inferred",
             "unfinished_job_ids": unfinished,
-            "selected_job_id": worker.get("selected_job_id") or "",
-            "selected": worker.get("selected"),
+            "selected_job_id": smoke_selected_job_id,
+            "selected": selected,
+            "job_status_label": smoke_job_status_label,
+            "proposal_status": smoke_proposal_status,
+            "poll_url": (
+                f"/settings/smoke/poll?job_id={quote_escape(smoke_selected_job_id)}"
+                if smoke_selected_job_id
+                else ""
+            ),
             "commands": self._documented_commands(self.config.is_demo_workspace),
             "settings": settings.get("settings"),
             "budget_options": list(range(45, 51)),

@@ -836,6 +836,110 @@ def test_permissions_csrf_source_read_only_and_credential_privacy(tmp_path):
         assert len(service.queue_service().queue.list_jobs()) == before_jobs
 
 
+def test_pri10b_usability_correction_honest_labels_collapsed_details_and_smoke_poll(tmp_path):
+    config = make_config(tmp_path)
+    service = ConsoleService(config)
+    app = create_app(config)
+    with TestClient(app, follow_redirects=True) as anonymous:
+        anonymous.get("/login")
+        assert anonymous.get("/settings/smoke/poll?job_id=job-000010").status_code == 401
+    with TestClient(app, follow_redirects=True) as reviewer:
+        login(reviewer, REVIEWER_TOKEN)
+        poll = reviewer.get("/settings/smoke/poll?job_id=job-000010")
+        assert poll.status_code == 200
+        assert poll.json()["read_only"] is True and poll.json()["writes"] == 0
+    with TestClient(app, follow_redirects=True) as operator:
+        login(operator, OPERATOR_TOKEN)
+        prepared = post(
+            operator,
+            "/settings/smoke/prepare",
+            {"operator_id": "Operator One", "confirm": "yes"},
+            csrf=csrf_from(operator.get("/settings/smoke").text),
+        )
+        job_id = service.unfinished_synthetic_smoke_job_ids()[0]
+        assert job_id in prepared.text
+        assert 'data-testid="smoke-job-status">Awaiting Freebuff results<' in prepared.text
+        assert f'data-poll-url="/settings/smoke/poll?job_id={job_id}"' in prepared.text
+        assert 'data-poll-transition="smoke-import"' in prepared.text
+        assert 'action="/settings/smoke/' + job_id + '/ingest"' in prepared.text
+        assert re.search(r'<button[^>]*data-smoke-import-button[^>]*hidden', prepared.text)
+        for testid in (
+            "smoke-prompt-details",
+            "smoke-session-metadata",
+            "smoke-technical-instructions",
+        ):
+            match = re.search(
+                r'<details class="technical-details" data-testid="' + testid + r'"[^>]*>',
+                prepared.text,
+            )
+            assert match and " open" not in match.group(0)
+        assert 'id="smoke-prompt-text"' in prepared.text
+        assert 'id="smoke-terminal-command"' in prepared.text
+
+        smoke_poll = operator.get(f"/settings/smoke/poll?job_id={job_id}")
+        assert smoke_poll.status_code == 200
+        smoke_payload = smoke_poll.json()
+        assert smoke_payload["read_only"] is True and smoke_payload["writes"] == 0
+        assert smoke_payload["json_file_count"] == 0
+
+        assignment = worker_assignment(config, service, job_id)
+        emitted = FakeWorkerAdapter().run_session(assignment, state_root=config.state_dir)
+        assert emitted["emitted_count"] == 1
+        smoke_payload = operator.get(f"/settings/smoke/poll?job_id={job_id}").json()
+        assert smoke_payload["json_file_count"] == 1
+        assert smoke_payload["has_unimported_proposals"] is True
+        assert service.queue_service().queue.proposal_count(job_id).get("accepted", 0) == 0
+        with_proposal = operator.get(f"/settings/smoke?job_id={job_id}")
+        assert "awaiting freebuff results" in with_proposal.text.lower()
+        assert not re.search(
+            r'<button[^>]*data-smoke-import-button[^>]*hidden', with_proposal.text
+        )
+
+        # Guided Research: honest label, collapsed technical details, live transition hooks.
+        research_job = enqueue_fake_job(
+            service, episode_ids=["pri5-workshop:ep-explicit"], batch_size=1
+        )
+        research_text = operator.get(f"/research?job_id={research_job}").text
+        research_csrf = csrf_from(research_text)
+        prepared_research = post(
+            operator,
+            f"/research/{research_job}/prepare",
+            {"budget_minutes": "45"},
+            csrf=research_csrf,
+        )
+        assert prepared_research.status_code == 200
+        run_page = prepared_research.text
+        assert 'data-testid="workflow-state" data-state="run_freebuff"' in run_page
+        assert 'data-testid="job-status-badge">Awaiting Freebuff results<' in run_page
+        assert "Run Freebuff" in run_page  # step label preserved
+        assert 'data-testid="current-step-indicator"' in run_page
+        assert re.search(r"Step\s*<span data-step-number>3</span>\s*of\s*<span data-step-total>5</span>", run_page)
+        assert '<progress class="progress-bar"' in run_page
+        assert 'data-poll-transition="research-import"' in run_page
+        assert 'data-import-template' in run_page
+        for testid in ("prompt-details", "technical-instructions"):
+            match = re.search(
+                r'<details class="technical-details" data-testid="' + testid + r'"[^>]*>',
+                run_page,
+            )
+            assert match and " open" not in match.group(0)
+        assert 'id="research-prompt-text"' in run_page
+        assert 'id="terminal-command"' in run_page
+        steps_details = re.search(
+            r'<details class="workflow-steps-details">([^>]*)>', run_page
+        )
+        assert steps_details and " open" not in steps_details.group(0)
+        assert 'action="/research/' + research_job + '/ingest"' in run_page
+
+
+    # Worker state labels no longer claim an unverified process is running.
+    worker_view = service.worker_view(job_id=research_job)
+    assert worker_view["selected"]["worker_state"]["label"].startswith(
+        "Awaiting Freebuff results"
+    )
+    assert "execution unverified" in worker_view["selected"]["worker_state"]["label"]
+
+
 def test_publication_readiness_safeguards_and_packaging_exclusions(tmp_path):
     config = make_config(tmp_path)
     service = ConsoleService(config)

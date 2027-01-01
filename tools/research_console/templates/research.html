@@ -7,19 +7,22 @@
   <p class="lede">Select Episodes → Prepare Research → Run Freebuff → Import Results → Review Observations. Each state shows one clear next action. The console never executes Freebuff, never sends keyboard input, and never starts another session automatically.</p>
 </div>
 
-<form method="get" action="/research" class="filters" aria-label="Choose a research job" data-testid="research-job-picker">
-  <div class="field wide">
-    <label for="research-job-select">Research job</label>
-    <select id="research-job-select" name="job_id">
-      <option value="">Automatic (choose the next unfinished job)</option>
-      {% for job in view.jobs %}
-        <option value="{{ job.job_id }}" {% if view.selected_job_id == job.job_id %}selected{% endif %}>{{ job.job_id }} · {{ job.source_id }} · {{ job.status.replace('_', ' ') }} · {{ job.worker_adapter }}</option>
-      {% endfor %}
-    </select>
-  </div>
-  <div class="field"><button type="submit">Open job</button></div>
-  <div class="field"><a class="button secondary" href="/podcasts">Select episodes</a></div>
-</form>
+<details class="advanced-inline" data-testid="research-job-picker-details">
+  <summary>Choose a different research job</summary>
+  <form method="get" action="/research" class="filters" aria-label="Choose a research job" data-testid="research-job-picker">
+    <div class="field wide">
+      <label for="research-job-select">Research job</label>
+      <select id="research-job-select" name="job_id">
+        <option value="">Automatic (choose the next unfinished job)</option>
+        {% for job in view.jobs %}
+          <option value="{{ job.job_id }}" {% if view.selected_job_id == job.job_id %}selected{% endif %}>{{ job.job_id }} · {{ job.source_id }} · {{ job.status_label }} · {{ job.worker_adapter }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field"><button type="submit">Open job</button></div>
+    <div class="field"><a class="button secondary" href="/podcasts">Select episodes</a></div>
+  </form>
+</details>
 
 {% if view.empty_state %}
   <section class="card" data-testid="research-empty">
@@ -37,26 +40,21 @@
   {% set selected = view.selected %}
   {% set job = selected.job %}
 
-  <ol class="workflow-steps" aria-label="Guided workflow steps" data-testid="workflow-steps">
-    {% for step in view.steps %}
-      <li class="workflow-step {{ step.status }}" data-step="{{ step.key }}" {% if step.status == 'current' %}aria-current="step"{% endif %}>
-        <span class="step-number" aria-hidden="true">{{ step.number }}</span>
-        <span class="step-label">{{ step.label }}</span>
-        <span class="step-state">{{ step.status }}</span>
-      </li>
-    {% endfor %}
-  </ol>
-
-  <section class="card next-action-card" aria-labelledby="workflow-state-heading" data-testid="workflow-state" data-state="{{ view.state }}">
+  <section class="card next-action-card workflow-hero" aria-labelledby="workflow-state-heading" data-testid="workflow-state" data-state="{{ view.state }}">
     <div class="section-heading">
       <div>
-        <p class="eyebrow">Job {{ selected.job.job_id }}</p>
+        <p class="eyebrow step-indicator" data-testid="current-step-indicator">Step <span data-step-number>{{ view.current_step_number }}</span> of <span data-step-total>{{ view.step_count }}</span> · <span data-step-label>{{ view.current_step_label }}</span></p>
         <h2 id="workflow-state-heading">{{ view.state_label }}</h2>
       </div>
-      <span class="badge {{ job.status }}">{{ job.status.replace('_', ' ') }}</span>
+      <span class="badge {{ job.status }}" data-testid="job-status-badge">{{ view.job_status_label }}</span>
     </div>
-    <p>{{ view.state_description }}</p>
-    <p class="progress-line" data-testid="research-progress"><strong>{{ selected.completed_count }}</strong> completed · <strong>{{ selected.remaining_count }}</strong> remaining · worker state: <span class="badge {{ 'ok' if selected.worker_state.state == 'completed' else 'warn' if selected.worker_state.state in ['active_unverified', 'expired', 'paused_limit', 'interrupted'] else 'neutral' }}" data-testid="worker-state-badge">{{ selected.worker_state.label }}</span> <span class="badge neutral">execution verified: no</span></p>
+    <p data-state-description>{{ view.state_description }}</p>
+    <div class="progress-block">
+      <p class="progress-line" data-testid="research-progress"><strong>{{ selected.completed_count }}</strong> completed · <strong>{{ selected.remaining_count }}</strong> remaining · worker state: <span class="badge {{ 'ok' if selected.worker_state.state == 'completed' else 'warn' if selected.worker_state.state in ['active_unverified', 'expired', 'paused_limit', 'interrupted'] else 'neutral' }}" data-testid="worker-state-badge">{{ selected.worker_state.label }}</span> <span class="badge neutral">execution verified: no</span></p>
+      {% if selected.completed_count + selected.remaining_count > 0 %}
+        <progress class="progress-bar" value="{{ selected.completed_count }}" max="{{ selected.completed_count + selected.remaining_count }}" aria-label="Episode progress">{{ selected.completed_count }} of {{ selected.completed_count + selected.remaining_count }} episodes completed</progress>
+      {% endif %}
+    </div>
     {% for message in view.messages %}
       <div class="notice {{ message.kind }}" role="{{ 'alert' if message.kind == 'error' else 'status' }}">{{ message.text }}</div>
     {% endfor %}
@@ -101,7 +99,7 @@
           <a class="button secondary" href="#proposal-inbox">Check for proposal files</a>
         </div>
       {% elif view.next_action.kind == 'ingest' %}
-        <p>Proposal files are waiting in <code>{{ view.inbox_relpath }}</code>. Importing validates each file and accepts valid proposals. Re-importing is idempotent and reports duplicates.</p>
+        <p>Proposal files are waiting in the job inbox. Importing validates each file and accepts valid proposals. Re-importing is idempotent and reports duplicates.</p>
         {% if can('worker') %}
           <form method="post" action="{{ view.next_action.form_action }}" class="stack-form" data-loading-form>
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -151,6 +149,19 @@
     </div>
   </section>
 
+  <details class="workflow-steps-details">
+    <summary data-workflow-summary>All workflow steps (step {{ view.current_step_number }} of {{ view.step_count }} is current)</summary>
+    <ol class="workflow-steps" aria-label="Guided workflow steps" data-testid="workflow-steps">
+      {% for step in view.steps %}
+        <li class="workflow-step {{ step.status }}" data-step="{{ step.key }}" {% if step.status == 'current' %}aria-current="step"{% endif %}>
+          <span class="step-number" aria-hidden="true">{{ step.number }}</span>
+          <span class="step-label">{{ step.label }}</span>
+          <span class="step-state">{{ step.status }}</span>
+        </li>
+      {% endfor %}
+    </ol>
+  </details>
+
   {% if view.prompt_text is not none %}
     <section class="card" id="run-freebuff" aria-labelledby="run-freebuff-heading" data-testid="run-freebuff">
       <div class="section-heading">
@@ -158,39 +169,45 @@
           <p class="eyebrow">Operator-attended Freebuff session</p>
           <h2 id="run-freebuff-heading">Run Freebuff manually</h2>
         </div>
-        {% if selected.selected_session %}<span class="badge neutral">session {{ selected.selected_session.session_id }}</span>{% endif %}
       </div>
       <p class="hint">A session record or active lease does not prove an external Freebuff process is running. The console cannot see or control your attended terminal session.</p>
 
-      <label for="research-prompt-text">Generated prompt (copy into the operator-attended session)</label>
-      <textarea id="research-prompt-text" class="prompt-box" rows="16" readonly aria-describedby="research-copy-status">{{ view.prompt_text }}</textarea>
       <div class="action-row">
         {% if can('worker') %}<button type="button" class="secondary" data-copy-target="research-prompt-text" data-copy-status="research-copy-status">Copy Prompt</button>{% endif %}
         <span id="research-copy-status" role="status" aria-live="polite" class="hint"></span>
       </div>
-
-      <h3>Copyable terminal launch command</h3>
-      <label for="terminal-command">Documented Freebuff interactive launch command</label>
-      <input id="terminal-command" class="command-box" readonly value="{{ view.commands.launch_command }}" aria-describedby="terminal-command-hint">
-      <div class="action-row">
-        <button type="button" class="secondary compact" data-copy-target="terminal-command" data-copy-status="terminal-copy-status" data-copy-label="Launch command copied to clipboard.">Copy launch command</button>
-        <span id="terminal-copy-status" role="status" aria-live="polite" class="hint"></span>
-      </div>
-      <p class="hint" id="terminal-command-hint">{{ view.commands.note }} Documented flags: <code>{{ view.commands.documented_flags|join(' ') }}</code>.</p>
-      <details>
-        <summary>Console start command (if the console is not running)</summary>
-        <pre class="code-block">{{ view.commands.console_command }}</pre>
+      <details class="technical-details" data-testid="prompt-details">
+        <summary>Show generated prompt text</summary>
+        <label for="research-prompt-text">Generated prompt (copy into the operator-attended session)</label>
+        <textarea id="research-prompt-text" class="prompt-box" rows="16" readonly aria-describedby="research-copy-status">{{ view.prompt_text }}</textarea>
       </details>
 
-      <h3>Plain-language instructions</h3>
-      <ol class="instruction-list">
-        <li>Click <strong>Copy Prompt</strong> above.</li>
-        <li>Open Freebuff manually in your own terminal or browser as an operator-attended session. Run the copied launch command if you use the terminal. Do not add flags that are not documented; there is no headless prompt, timeout, or structured-output flag.</li>
-        <li>Paste the copied prompt. Tell Freebuff to write one complete atomic JSON proposal file for the assigned episode(s) into <code>{{ view.inbox_relpath }}</code>. Do not edit review, rights, or publication status in the file.</li>
-        <li>Return to this page and use <strong>Check for proposal files</strong> below. Polling is bounded and read-only; it never imports automatically.</li>
-        <li>Use <strong>Import completed proposals</strong> as an explicit action when files are ready.</li>
-      </ol>
-      <p class="hint">The console never executes Freebuff, never sends keyboard input, never invents CLI flags, never chains sessions, and never bypasses provider authentication or usage limits.</p>
+      <details class="technical-details" data-testid="technical-instructions">
+        <summary>Terminal launch command and technical instructions</summary>
+        <h3>Copyable terminal launch command</h3>
+        <label for="terminal-command">Documented Freebuff interactive launch command</label>
+        <input id="terminal-command" class="command-box" readonly value="{{ view.commands.launch_command }}" aria-describedby="terminal-command-hint">
+        <div class="action-row">
+          <button type="button" class="secondary compact" data-copy-target="terminal-command" data-copy-status="terminal-copy-status" data-copy-label="Launch command copied to clipboard.">Copy launch command</button>
+          <span id="terminal-copy-status" role="status" aria-live="polite" class="hint"></span>
+        </div>
+        <p class="hint" id="terminal-command-hint">{{ view.commands.note }} Documented flags: <code>{{ view.commands.documented_flags|join(' ') }}</code>.</p>
+        <details>
+          <summary>Console start command (if the console is not running)</summary>
+          <pre class="code-block">{{ view.commands.console_command }}</pre>
+        </details>
+
+        <h3>Plain-language instructions</h3>
+        <ol class="instruction-list">
+          <li>Click <strong>Copy Prompt</strong> above.</li>
+          <li>Open Freebuff manually in your own terminal or browser as an operator-attended session. Run the copied launch command if you use the terminal. Do not add flags that are not documented; there is no headless prompt, timeout, or structured-output flag.</li>
+          <li>Paste the copied prompt. Tell Freebuff to write one complete atomic JSON proposal file for the assigned episode(s) into the job inbox. Do not edit review, rights, or publication status in the file.</li>
+          <li>Return to this page and use <strong>Check for proposal files</strong> below. Polling is bounded and read-only; it never imports automatically. The state changes to Import Results as soon as files are detected.</li>
+          <li>Use <strong>Import completed proposals</strong> as an explicit action when files are ready.</li>
+        </ol>
+      </details>
+
+      <p class="hint">Awaiting Freebuff results. The console never executes Freebuff, never sends keyboard input, never invents CLI flags, never chains sessions, and never bypasses provider authentication or usage limits.</p>
       {% if selected.prompt_missing %}
         <div class="notice error">The generated prompt file for this session could not be read from private state.</div>
       {% endif %}
@@ -198,15 +215,18 @@
 
     <section class="card" id="proposal-inbox" aria-labelledby="proposal-inbox-heading" data-testid="proposal-poll"
              data-poll-url="/research/poll?job_id={{ job.job_id|urlencode }}"
-             data-poll-limit="10" data-poll-interval="3000">
+             data-poll-limit="10" data-poll-interval="3000"
+             data-poll-transition="research-import"
+             data-detected-label="Import results"
+             data-detected-description="Proposal files are waiting in the job inbox. Import them to validate and accept completed results. This is an explicit operator action.">
       <div class="section-heading">
         <div>
           <p class="eyebrow">Read-only proposal file check</p>
-          <h2 id="proposal-inbox-heading">Proposal inbox · <code>{{ view.inbox_relpath }}</code></h2>
+          <h2 id="proposal-inbox-heading">Proposal inbox</h2>
         </div>
         <span class="badge neutral" data-testid="proposal-file-count">{{ view.proposal_status.json_file_count }} JSON file(s)</span>
       </div>
-      <p class="hint">Bounded read-only polling checks completed proposal files. It makes zero writes and never imports automatically.</p>
+      <p class="hint">Bounded read-only polling checks completed proposal files. It makes zero writes and never imports automatically. When files are detected, this page shows the Import action immediately.</p>
       <div class="action-row">
         <button type="button" class="secondary" data-poll-start>Check for proposal files</button>
         <button type="button" class="secondary compact" data-poll-stop hidden>Stop polling</button>
@@ -229,15 +249,23 @@
           </tbody>
         </table>
       </div>
-      <p class="hint">Files in inbox: {{ view.proposal_status.json_file_count }} JSON · {{ view.proposal_status.partial_file_count }} partial temp · ingested proposal rows: {{ view.proposal_status.ingested_total }}.</p>
-      {% if can('worker') and view.inbox_files and view.state != 'import_results' %}
-        <form method="post" action="/research/{{ job.job_id|urlencode }}/ingest" class="action-row" data-loading-form>
-          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-          <button type="submit" class="secondary">Import completed proposals</button>
-        </form>
+      <details class="technical-details">
+        <summary>Inbox location and proposal counts</summary>
+        <p class="hint">Inbox location: <code>{{ view.inbox_relpath }}</code></p>
+        <p class="hint">Files in inbox: {{ view.proposal_status.json_file_count }} JSON · {{ view.proposal_status.partial_file_count }} partial temp · ingested proposal rows: {{ view.proposal_status.ingested_total }}.</p>
+        <p class="hint">Proposal count rows: {% for status, count in selected.proposal_counts.items() %}<span class="badge neutral">{{ status }}: {{ count }}</span> {% else %}none{% endfor %}</p>
+      </details>
+      {% if can('worker') %}
+        <template data-import-template>
+          <form method="post" action="/research/{{ job.job_id|urlencode }}/ingest" class="stack-form" data-loading-form>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <p>Proposal files are waiting in the job inbox. Importing validates each file and accepts valid proposals. Re-importing is idempotent and reports duplicates.</p>
+            <div class="action-row"><button type="submit">Import completed proposals</button></div>
+          </form>
+        </template>
       {% endif %}
       {% if view.state == 'run_freebuff' and not view.inbox_files %}
-        <p class="muted" data-testid="waiting-for-proposals">Waiting for completed proposal files. The console cannot confirm that a Freebuff process is running.</p>
+        <p class="muted" data-testid="waiting-for-proposals">Awaiting Freebuff results. The console cannot confirm that a Freebuff process is running.</p>
       {% endif %}
     </section>
   {% endif %}
@@ -281,6 +309,7 @@
   <details data-testid="research-diagnostics">
     <summary>Advanced session and diagnostics details</summary>
     <div class="summary-grid">
+      <p><strong>Job</strong>{{ job.job_id }}</p>
       <p><strong>Source</strong>{{ job.source_id }}</p>
       <p><strong>Adapter</strong>{{ selected.adapter_info.label }} <code>{{ job.worker_adapter }}</code></p>
       <p><strong>Template</strong>{{ job.template_id }} v{{ job.template_version }}</p>
@@ -291,7 +320,7 @@
       <p><strong>Proposal validation rows</strong>{% for status, count in selected.proposal_counts.items() %}<span class="badge neutral">{{ status }}: {{ count }}</span> {% else %}none{% endfor %}</p>
     </div>
     {% if selected.selected_session %}
-      <p class="hint">Prompt file: <code>{{ selected.selected_session.prompt_relpath }}</code> · session started {{ selected.selected_session.started_at }} · deadline {{ selected.selected_session.deadline_at }} · lease ends {{ selected.selected_session.lease_expires_at }}.</p>
+      <p class="hint">Session <code>{{ selected.selected_session.session_id }}</code> · prompt file: <code>{{ selected.selected_session.prompt_relpath }}</code> · session started {{ selected.selected_session.started_at }} · deadline {{ selected.selected_session.deadline_at }} · lease ends {{ selected.selected_session.lease_expires_at }}.</p>
     {% endif %}
     {% if selected.assigned_episode_detail %}
       <div class="table-wrap">

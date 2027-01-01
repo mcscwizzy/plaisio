@@ -21,6 +21,7 @@ import requests as requests_lib
 from uvicorn import Config, Server
 
 from framework.research.podcasts import FakeWorkerAdapter
+from framework.research.podcasts.fingerprints import proposal_fingerprint
 from framework.research.podcasts.security import safe_join
 from tools.research_console.app import create_app
 from tools.research_console.config import ConsoleConfig
@@ -123,6 +124,42 @@ def _worker_assignment(config: ConsoleConfig, service: ConsoleService, job_id: s
     assert session is not None
     path = safe_join(config.state_dir, *str(session["assignment_relpath"]).split("/"))
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _create_synthetic_proposal(config: ConsoleConfig, service: ConsoleService, job_id: str) -> str:
+    """Write one complete synthetic proposal file into the job inbox."""
+
+    worker = service.worker_view(job_id=job_id)
+    adapter = str(worker["selected"]["job"].get("worker_adapter") or "fake")
+    assignment = _worker_assignment(config, service, job_id)
+    emitted = FakeWorkerAdapter().run_session(assignment, state_root=config.state_dir)
+    assert emitted["emitted_count"] == 1
+    file_name = emitted["emitted"][0]["file_name"]
+    if adapter != FakeWorkerAdapter.adapter_id:
+        # The synthetic smoke job uses the documented Freebuff adapter. Match it
+        # and recompute the canonical proposal hash so validation accepts it.
+        path = safe_join(config.state_dir, "inbox", job_id, file_name)
+        proposal = json.loads(path.read_text(encoding="utf-8"))
+        proposal["session"]["worker_adapter"] = adapter
+        proposal_sha = proposal_fingerprint(proposal)
+        proposal["proposal_sha256"] = proposal_sha
+        for observation in proposal.get("observations") or []:
+            provenance = observation.get("provenance") if isinstance(observation, dict) else None
+            if isinstance(provenance, dict):
+                provenance["proposal_sha256"] = proposal_sha
+        path.write_text(json.dumps(proposal, indent=2), encoding="utf-8")
+    return file_name
+
+
+def _track_navigations(page) -> list[str]:
+    navigations: list[str] = []
+
+    def record(frame) -> None:
+        if frame == page.main_frame:
+            navigations.append(frame.url)
+
+    page.on("framenavigated", record)
+    return navigations
 
 
 def _assert_no_overflow(page, label: str) -> None:
@@ -246,6 +283,9 @@ def _run_guided_journey(
     run_section.get_by_role("button", name="Copy Prompt").click()
     expect(page.locator("#research-copy-status")).to_contain_text("Prompt copied to clipboard.")
     assert page.evaluate("() => navigator.clipboard.readText()") == prompt_text
+    expect(run_section.locator('[data-testid="prompt-details"]')).not_to_have_attribute("open", "")
+    expect(run_section.locator('[data-testid="technical-instructions"]')).not_to_have_attribute("open", "")
+    run_section.locator('[data-testid="technical-instructions"] > summary').click()
     run_section.get_by_role("button", name="Copy launch command").click()
     expect(page.locator("#terminal-copy-status")).to_contain_text(
         "Launch command copied to clipboard."
@@ -275,22 +315,23 @@ def _run_guided_journey(
     assert service.queue_service().queue.proposal_count(job_id).get("accepted", 0) == 0
 
     # Simulate the operator-attended Freebuff result by writing one complete synthetic proposal.
-    assignment = _worker_assignment(config, service, job_id)
-    emitted = FakeWorkerAdapter().run_session(assignment, state_root=config.state_dir)
-    assert emitted["emitted_count"] == 1
-    file_name = emitted["emitted"][0]["file_name"]
+    file_name = _create_synthetic_proposal(config, service, job_id)
 
-    # 4. Import Results: explicit validated ingestion.
-    page.reload(wait_until="load")
+    # 4. Import Results: polling detects the file and transitions live, without reload.
+    navigations = _track_navigations(page)
+    page.locator('[data-testid="proposal-poll"] [data-poll-start]').click()
     expect(page.locator('[data-testid="workflow-state"]')).to_have_attribute(
-        "data-state", "import_results"
+        "data-state", "import_results", timeout=10000
     )
     expect(page.locator('form[action="/research/' + job_id + '/ingest"]')).to_be_visible()
-    page.locator('[data-testid="proposal-poll"] [data-poll-start]').click()
     expect(page.locator('[data-testid="poll-status"]')).to_contain_text(
         "proposal JSON file(s) waiting"
     )
     expect(page.locator('[data-testid="proposal-poll"]')).to_contain_text(file_name)
+    expect(page.locator('[data-testid="current-step-indicator"]')).to_contain_text(
+        "Step 4 of 5"
+    )
+    assert navigations == [], "polling transition must not navigate or reload"
     # Polling detected the file, but ingestion remains a separate explicit action.
     assert service.queue_service().queue.proposal_count(job_id).get("accepted", 0) == 0
     _assert_no_overflow(page, f"{viewport_name}-research-import")
@@ -463,3 +504,130 @@ def test_pri10b_complete_guided_journey_desktop(page, console_server_pri10b, art
 def test_pri10b_complete_guided_journey_mobile(page, console_server_pri10b, artifacts_dir):
     captured = _run_guided_journey(page, console_server_pri10b, artifacts_dir, "mobile")
     assert len(captured) == 13
+
+
+def _select_research_job(page, base_url: str) -> str:
+    page.goto(f"{base_url}/podcasts", wait_until="load")
+    source = page.locator(
+        'article[data-testid="source-card"]:has(#source-heading-pri5-workshop)'
+    )
+    source.locator("details.selection-details summary").click()
+    form = source.locator('form[data-testid="research-select-form"]')
+    form.locator('input[name="episode_ids"][value="pri5-workshop:ep-unanchored"]').check()
+    form.locator('select[name="adapter"]').select_option("fake")
+    form.get_by_role("button", name="Start research batch").click()
+    page.wait_for_url(f"{base_url}/research?job_id=*notice=job_created*")
+    job_id = _job_id_from_url(page)
+    page.get_by_role("button", name="Prepare research prompt", exact=True).click()
+    page.wait_for_url(f"{base_url}/research?job_id={job_id}&notice=prompt_generated")
+    return job_id
+
+
+def test_pri10b_polling_detects_and_imports_without_reload(page, console_server_pri10b):
+    """Empty inbox -> synthetic proposal -> poll detects -> explicit import, no reload."""
+
+    base_url = console_server_pri10b["base_url"]
+    config: ConsoleConfig = console_server_pri10b["config"]
+    service = ConsoleService(config)
+    set_viewport(page, 1440, 900)
+    _login(page, base_url, OPERATOR_TOKEN)
+    job_id = _select_research_job(page, base_url)
+
+    state_box = page.locator('[data-testid="workflow-state"]')
+    expect(state_box).to_have_attribute("data-state", "run_freebuff")
+    expect(state_box.locator("#workflow-state-heading")).to_have_text("Awaiting Freebuff results")
+    expect(page.locator('[data-testid="job-status-badge"]')).to_have_text(
+        "Awaiting Freebuff results"
+    )
+    expect(page.locator('[data-testid="waiting-for-proposals"]')).to_be_visible()
+    expect(page.locator('[data-testid="next-action"] form[action$="/ingest"]')).to_have_count(0)
+    poll_box = page.locator('[data-testid="proposal-poll"]')
+    expect(poll_box).to_contain_text("No proposal files are waiting in the inbox.")
+
+    navigations = _track_navigations(page)
+    poll_box.evaluate(
+        "(el) => { el.setAttribute('data-poll-limit', '40'); el.setAttribute('data-poll-interval', '150'); }"
+    )
+    poll_box.locator("[data-poll-start]").click()
+    file_name = _create_synthetic_proposal(config, service, job_id)
+
+    expect(state_box).to_have_attribute("data-state", "import_results", timeout=10000)
+    expect(state_box.locator("#workflow-state-heading")).to_have_text("Import results")
+    expect(page.locator('[data-testid="current-step-indicator"]')).to_contain_text("Step 4 of 5")
+    import_button = page.locator('[data-testid="next-action"]').get_by_role(
+        "button", name="Import completed proposals", exact=True
+    )
+    expect(import_button).to_be_visible()
+    expect(poll_box.locator('[data-testid="poll-status"]')).to_contain_text(
+        "proposal JSON file(s) waiting"
+    )
+    expect(poll_box).to_contain_text(file_name)
+    expect(page.locator('[data-testid="waiting-for-proposals"]')).to_be_hidden()
+    assert navigations == [], "detection must not reload or navigate the page"
+    assert service.queue_service().queue.proposal_count(job_id).get("accepted", 0) == 0
+
+    import_button.click()
+    page.wait_for_url(f"{base_url}/research?job_id={job_id}&notice=proposals_ingested*")
+    expect(page.locator('[data-testid="ingest-summary"]')).to_contain_text("accepted 1")
+    expect(page.locator('[data-testid="workflow-state"]')).to_have_attribute(
+        "data-state", "review_observations"
+    )
+    assert len(navigations) == 1 and "notice=proposals_ingested" in navigations[0]
+
+
+def test_pri10b_smoke_polling_detects_and_shows_import_without_reload(page, console_server_pri10b):
+    """Synthetic smoke screen: empty inbox -> proposal -> poll shows Import, no reload."""
+
+    base_url = console_server_pri10b["base_url"]
+    config: ConsoleConfig = console_server_pri10b["config"]
+    service = ConsoleService(config)
+    set_viewport(page, 1440, 900)
+    _login(page, base_url, OPERATOR_TOKEN)
+    page.goto(f"{base_url}/settings/smoke", wait_until="load")
+    prepare_form = page.locator('form[action="/settings/smoke/prepare"]')
+    prepare_form.locator("#smoke-prepare-human").fill("Operator One")
+    prepare_form.locator("[data-confirm-checkbox]").check()
+    prepare_form.locator("[data-confirm-submit]").click()
+    page.wait_for_url(f"{base_url}/settings/smoke?job_id=*notice=synthetic_smoke_prepared*")
+    job_id = _job_id_from_url(page)
+
+    expect(page.locator('[data-testid="smoke-job-status"]')).to_have_text(
+        "Awaiting Freebuff results"
+    )
+    expect(page.locator('[data-testid="smoke-prompt-details"]')).not_to_have_attribute("open", "")
+    expect(page.locator('[data-testid="smoke-session-metadata"]')).not_to_have_attribute(
+        "open", ""
+    )
+    expect(page.locator('[data-testid="smoke-technical-instructions"]')).not_to_have_attribute(
+        "open", ""
+    )
+    import_button = page.locator('[data-smoke-import-button]')
+    expect(import_button).to_be_hidden()
+    expect(page.locator('[data-testid="smoke-proposal-poll"]')).to_contain_text(
+        "No proposal files are waiting yet."
+    )
+
+    navigations = _track_navigations(page)
+    smoke_poll = page.locator('[data-testid="smoke-proposal-poll"]')
+    smoke_poll.evaluate(
+        "(el) => { el.setAttribute('data-poll-limit', '40'); el.setAttribute('data-poll-interval', '150'); }"
+    )
+    smoke_poll.locator("[data-poll-start]").click()
+    file_name = _create_synthetic_proposal(config, service, job_id)
+
+    expect(import_button).to_be_visible(timeout=10000)
+    expect(page.locator('[data-testid="smoke-step-ingest"]')).to_have_class(
+        "card smoke-step smoke-step-current"
+    )
+    expect(smoke_poll.locator('[data-testid="smoke-poll-status"]')).to_contain_text(
+        "proposal JSON file(s) waiting"
+    )
+    expect(smoke_poll).to_contain_text(file_name)
+    expect(page.locator('[data-testid="smoke-waiting"]')).to_be_hidden()
+    assert navigations == [], "smoke detection must not reload or navigate the page"
+    assert service.queue_service().queue.proposal_count(job_id).get("accepted", 0) == 0
+
+    import_button.click()
+    page.wait_for_url(f"{base_url}/settings/smoke?job_id=*notice=proposals_ingested*")
+    expect(page.locator('[data-testid="ingest-summary"]')).to_contain_text("accepted 1")
+    assert service.queue_service().queue.proposal_count(job_id).get("accepted", 0) == 1

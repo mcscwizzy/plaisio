@@ -69,6 +69,26 @@
     submit.disabled = !checkbox.checked;
   }
 
+  function bindLoadingForm(form) {
+    if (!form || !form.hasAttribute("data-loading-form")) {
+      return;
+    }
+    form.addEventListener("submit", function (event) {
+      if (event.defaultPrevented) {
+        return;
+      }
+      var submit = form.querySelector("button[type='submit']");
+      if (submit) {
+        submit.disabled = true;
+        submit.setAttribute("data-loading", "true");
+        var original = submit.getAttribute("data-original-label") || submit.textContent;
+        submit.setAttribute("data-original-label", original);
+        submit.textContent = "Working…";
+      }
+      form.setAttribute("aria-busy", "true");
+    });
+  }
+
   document.querySelectorAll("form").forEach(function (form) {
     if (form.querySelector("[data-confirm-checkbox]")) {
       updateConfirmState(form);
@@ -77,22 +97,7 @@
         updateConfirmState(form);
       });
     }
-    if (form.hasAttribute("data-loading-form")) {
-      form.addEventListener("submit", function (event) {
-        if (event.defaultPrevented) {
-          return;
-        }
-        var submit = form.querySelector("button[type='submit']");
-        if (submit) {
-          submit.disabled = true;
-          submit.setAttribute("data-loading", "true");
-          var original = submit.getAttribute("data-original-label") || submit.textContent;
-          submit.setAttribute("data-original-label", original);
-          submit.textContent = "Working…";
-        }
-        form.setAttribute("aria-busy", "true");
-      });
-    }
+    bindLoadingForm(form);
   });
 
   var detailsToggles = document.querySelectorAll("[data-copy-details]");
@@ -157,12 +162,115 @@
     });
   }
 
+  function selectElement(selector, root) {
+    return (root || document).querySelector(selector);
+  }
+
+  function setStepState(stepsRoot, key, status) {
+    if (!stepsRoot) {
+      return null;
+    }
+    var item = stepsRoot.querySelector('[data-step="' + key + '"]');
+    if (!item) {
+      return null;
+    }
+    item.classList.remove("current", "pending", "done");
+    item.classList.add(status);
+    if (status === "current") {
+      item.setAttribute("aria-current", "step");
+    } else {
+      item.removeAttribute("aria-current");
+    }
+    var stateNode = item.querySelector(".step-state");
+    if (stateNode) {
+      stateNode.textContent = status;
+    }
+    return item;
+  }
+
+  // Live transition from Run Freebuff to Import Results. This only reveals the
+  // existing explicit import form (with its CSRF token). It never submits.
+  function applyResearchImportTransition(container) {
+    var stateBox = selectElement('[data-testid="workflow-state"]');
+    if (!stateBox) {
+      return;
+    }
+    var waiting = selectElement('[data-testid="waiting-for-proposals"]');
+    if (waiting) {
+      waiting.hidden = true;
+    }
+    if (stateBox.getAttribute("data-state") === "import_results") {
+      return;
+    }
+    var stepsRoot = selectElement('[data-testid="workflow-steps"]');
+    setStepState(stepsRoot, "run_freebuff", "done");
+    var importStep = setStepState(stepsRoot, "import_results", "current");
+    var stateLabel = container.getAttribute("data-detected-label") || "Import results";
+    var stateDescription = container.getAttribute("data-detected-description") || "";
+    var heading = selectElement("#workflow-state-heading", stateBox);
+    if (heading) {
+      heading.textContent = stateLabel;
+    }
+    var description = selectElement("[data-state-description]", stateBox);
+    if (description && stateDescription) {
+      description.textContent = stateDescription;
+    }
+    var stepNumber = selectElement("[data-step-number]", stateBox);
+    var stepLabel = selectElement("[data-step-label]", stateBox);
+    if (importStep) {
+      var numberNode = importStep.querySelector(".step-number");
+      var labelNode = importStep.querySelector(".step-label");
+      if (stepNumber && numberNode) {
+        stepNumber.textContent = numberNode.textContent;
+      }
+      if (stepLabel && labelNode) {
+        stepLabel.textContent = labelNode.textContent;
+      }
+    }
+    stateBox.setAttribute("data-state", "import_results");
+    var stepsSummary = selectElement("[data-workflow-summary]");
+    if (stepsSummary && stepNumber && stepsSummary.textContent) {
+      stepsSummary.textContent = "All workflow steps (step " + stepNumber.textContent + " of " + (selectElement("[data-step-total]", stateBox) || {}).textContent + " is current)";
+    }
+    var nextPanel = selectElement('[data-testid="next-action"]', stateBox);
+    var template = container.querySelector("template[data-import-template]");
+    if (nextPanel && template && template.content) {
+      nextPanel.setAttribute("data-action-kind", "ingest");
+      nextPanel.textContent = "";
+      var title = document.createElement("h3");
+      title.textContent = "Next action";
+      nextPanel.appendChild(title);
+      nextPanel.appendChild(template.content.cloneNode(true));
+      bindLoadingForm(nextPanel.querySelector("form"));
+    }
+  }
+
+  // Live transition for the synthetic smoke screen: reveal the explicit import
+  // button and mark the Ingest proposal step as current. It never submits.
+  function applySmokeImportTransition() {
+    var step = selectElement('[data-testid="smoke-step-ingest"]');
+    if (!step) {
+      return;
+    }
+    step.classList.add("smoke-step-current");
+    var button = step.querySelector("[data-smoke-import-button]");
+    if (button) {
+      button.hidden = false;
+      button.disabled = false;
+    }
+    var waiting = selectElement('[data-testid="smoke-waiting"]');
+    if (waiting) {
+      waiting.hidden = true;
+    }
+  }
+
   document.querySelectorAll("[data-poll-url]").forEach(function (container) {
     var startButton = container.querySelector("[data-poll-start]");
     var stopButton = container.querySelector("[data-poll-stop]");
     var statusNode = container.querySelector("[data-poll-status]");
     var filesBody = container.querySelector("[data-poll-files]");
     var countBadge = container.querySelector("[data-testid='proposal-file-count']");
+    var transition = container.getAttribute("data-poll-transition") || "";
     var url = container.getAttribute("data-poll-url");
     if (!startButton || !url) {
       return;
@@ -221,6 +329,11 @@
           countBadge.textContent = String(data.json_file_count || 0) + " JSON file(s)";
         }
         if (data.has_unimported_proposals) {
+          if (transition === "research-import") {
+            applyResearchImportTransition(container);
+          } else if (transition === "smoke-import") {
+            applySmokeImportTransition(container);
+          }
           stopPolling(
             "Check " + attempts + "/" + limit + ": " + String(data.json_file_count || 0) +
             " proposal JSON file(s) waiting. Import completed proposals explicitly when ready."

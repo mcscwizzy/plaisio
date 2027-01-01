@@ -174,13 +174,49 @@ an active lease proves an external process is running.
 - Retained the FastAPI/Jinja2/SQLite/lightweight JS/CSS architecture and strict
   local CSP (`script-src 'self'`, `style-src 'self'`, `connect-src 'self'`).
 
+## 2.1 Usability correction (PRI10B follow-up)
+
+Focused usability correction on the same branch and draft PR #143:
+
+- Bounded read-only polling now transitions the guided Research page to
+  **Import Results** as soon as completed proposal files are detected. The
+  primary Next action panel shows the explicit **Import completed proposals**
+  form (with its CSRF token) without a manual page refresh. The script only
+  reveals the form; it never submits or imports automatically.
+- The synthetic smoke screen now has equivalent bounded read-only polling at
+  `GET /settings/smoke/poll?job_id=<job-id>`. When proposal files are detected,
+  the Ingest proposal step becomes current and the explicit ingest button
+  appears without a reload. The route keeps session and view-permission checks
+  and returns `read_only: true` with zero writes.
+- Generated prompt text, raw identifiers, session metadata, and technical
+  instructions are collapsed in `<details>` panels by default on both screens.
+  The Copy Prompt and primary Next action buttons stay visible.
+- The primary guided workflow shows one prominent current step, its progress
+  (`Step N of 5`, episode progress bar, completed/remaining counts), and its
+  next action. The full five-step list is collapsed under an expandable
+  summary.
+- Misleading `running` labels are replaced with **Awaiting Freebuff results**
+  (and `(execution unverified)` in worker state labels) because the console
+  cannot verify an external Freebuff process.
+- Added Playwright Chromium regressions for the guided Research workflow and
+  the synthetic smoke screen that start with an empty inbox, create a synthetic
+  proposal, detect it without reloading or navigating, and then import it
+  explicitly.
+- Ingestion remains an explicit validated POST with CSRF, human confirmation
+  where required, rights controls, permissions, and security boundaries
+  unchanged.
+
+The screenshots under `docs/screenshots/research-console/` were not recaptured
+for this correction.
+
 ## 3. Files changed
 
 - `tools/research_console/service.py`: guided workflow views, read-only polling
   payload, publication readiness, smoke view, smoke duplicate prevention, review
   card enrichment/preselected decision.
 - `tools/research_console/app.py`: six-section navigation, advanced-view
-  mapping, new guided GET/POST routes, active-page mappings.
+  mapping, new guided GET/POST routes, active-page mappings, and the read-only
+  `/settings/smoke/poll` endpoint.
 - `tools/research_console/templates/`: new `podcasts.html`, `research.html`,
   `publish.html`, `smoke.html`; redesigned `overview.html` Dashboard; updated
   `base.html`, `settings.html`, `review.html`, `worker.html`, `git.html`.
@@ -188,9 +224,12 @@ an active lease proves an external process is running.
   read-only proposal polling (no writes, no automatic import).
 - `tools/research_console/static/console.css`: guided UI components, dark-mode
   palette, 44px targets, focus/responsive layout.
-- `tests/test_podcast_research_pri10b.py`: 9 Python tests.
+- `tests/test_podcast_research_pri10b.py`: 10 Python tests, including the
+  usability correction coverage for honest labels, collapsed details, and the
+  read-only smoke poll endpoint.
 - `tests/playwright/test_research_console_pri10b.py`: desktop and mobile guided
-  journey tests with screenshot capture and bounded polling verification.
+  journey tests with screenshot capture, bounded polling verification, and
+  no-reload detection/import regressions for Research and Synthetic Smoke Test.
 - Updated expected navigation/heading assertions in PRI7/PRI8 tests to match the
   intentional UX redesign without dropping coverage.
 

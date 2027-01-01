@@ -754,6 +754,22 @@ def create_app(config: ConsoleConfig) -> FastAPI:
         )
         return render(request, "smoke.html", {"view": view}, session=session, active_page="settings")
 
+    @app.get("/settings/smoke/poll")
+    async def settings_smoke_poll(request: Request):
+        session = get_session(request)
+        if session is None:
+            return JSONResponse({"code": "SESSION_REQUIRED", "message": "Sign in to poll proposal files."}, status_code=401)
+        if not session_has_permission(session, "view"):
+            return JSONResponse({"code": "PERMISSION_DENIED", "message": "This session cannot view this job."}, status_code=403)
+        job_id = str(request.query_params.get("job_id") or "").strip()
+        if not job_id:
+            return JSONResponse({"code": "QUEUE_JOB_UNKNOWN", "message": "A job_id is required."}, status_code=400)
+        try:
+            payload = app.state.service.poll_proposals(job_id)
+        except ConsoleActionError as exc:
+            return JSONResponse({"code": exc.code, "message": exc.message}, status_code=exc.status_code)
+        return JSONResponse(payload)
+
     # ------------------------------------------------------------------
     # State-changing actions (POST)
 
