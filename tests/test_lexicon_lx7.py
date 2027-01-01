@@ -35,8 +35,8 @@ def test_lx7_static_assets_load_order_privacy_and_service_worker_cache():
     assert "static_asset('/lexicon-interlinear.js') }}?v=20261227lx7" in template
     assert template.index("static_asset('/lexicon-alignment.js') }}?v=") < template.index("static_asset('/lexicon-interlinear.js') }}?v=20261227lx7")
     assert template.index("static_asset('/lexicon-interlinear.js') }}?v=20261227lx7") < template.index("static_asset('/htmx-lite.js') }}?v=20261228reader1")
-    assert "static_asset('/style.css') }}?v=20261228reader1" in template
-    assert "static_asset('/style.css') }}?v=20261228reader1" in offline_template
+    assert "static_asset('/style.css') }}?v=20261231guidup1" in template
+    assert "static_asset('/style.css') }}?v=20261231guidup1" in offline_template
     assert "static_asset('/htmx-lite.js') }}?v=20261228reader1" in template
     assert '@import url("./styles/lexicon.css?v=20261227lx7");' in style
     assert "const CACHE_VERSION = \"v90\";" in sw

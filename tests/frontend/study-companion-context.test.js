@@ -5,6 +5,7 @@ const vm = require("node:vm");
 const policy = require("../../bhf_web/static/narrative-presentation-policy.js");
 const discoveries = require("../../bhf_web/static/companion-discoveries.js");
 const narrativeExplorer = require("../../bhf_web/static/narrative-explorer.js");
+const navigation = require("../../bhf_web/static/research-navigation.js");
 
 
 function node() {
@@ -46,6 +47,14 @@ function loadCompanion(options = {}) {
   const exploreCatalogue = options.explore ? node() : null;
   const recommended = node();
   const deeper = node();
+  const digDeeperSubjects = node();
+  const narrativeTitle = node();
+  const narrativeDescription = node();
+  const narrativeEntry = node();
+  narrativeEntry.querySelector = (selector) => ({
+    "strong": narrativeTitle,
+    "small": narrativeDescription,
+  })[selector] || null;
   const backButton = node();
   const referenceHeading = node();
   const selectionText = node();
@@ -66,6 +75,8 @@ function loadCompanion(options = {}) {
     "[data-companion-explore-catalogue]": exploreCatalogue,
     "[data-companion-recommended]": recommended,
     "[data-companion-deeper]": deeper,
+    ".companion-dig-deeper-subjects": digDeeperSubjects,
+    '[data-testid="companion-narrative-explorer"]': narrativeEntry,
     "[data-companion-back]": backButton,
     "[data-companion-reference]": referenceHeading,
     "[data-companion-selected-text]": selectionText,
@@ -92,6 +103,7 @@ function loadCompanion(options = {}) {
       narrativeExplorerEnabled: options.narrativeExplorerEnabled !== false,
       editorialPreviewEnabled: options.editorialPreviewEnabled === true,
     },
+    BHFResearchNavigation: navigation,
     BHFReaderPresentationPolicy: policy,
     matchMedia: () => ({matches: false}),
     addEventListener() {},
@@ -205,6 +217,10 @@ function loadCompanion(options = {}) {
     exploreCatalogue,
     recommended,
     deeper,
+    digDeeperSubjects,
+    narrativeEntry,
+    narrativeTitle,
+    narrativeDescription,
     referenceHeading,
     selectionText,
     contextSelectionCalls,
@@ -1385,6 +1401,40 @@ test("Explore keeps passage research visible and refreshes it when the selection
   fixture.contextOptions.onLoading();
   assert.match(fixture.discoveryStatus.textContent, /Looking for research linked to this passage/);
   assert.equal(fixture.discoveryList.children.length, 0);
+});
+
+
+test("Explore hides the duplicate Dig Deeper subject navigation, relabels the primary card, and restores both for passage overview", () => {
+  const fixture = loadCompanion({explore: true});
+  fixture.companion.showOverview({mode: "explore", focus: false, history: false, reload: false});
+  assert.equal(fixture.digDeeperSubjects.hidden, true);
+  assert.equal(fixture.narrativeTitle.textContent, "Narrative Explorer");
+  assert.equal(fixture.narrativeDescription.textContent, "Open the passage Narrative Explorer and its research categories.");
+  assert.equal(fixture.recommended.children.length, 7);
+  const subjectLabels = fixture.recommended.children.map((child) => recursiveText(child));
+  assert.equal(new Set(subjectLabels).size, subjectLabels.length);
+  const subjectDestinations = fixture.recommended.children.map((child) => (
+    `${child.dataset.companionResource}|${child.dataset.companionResearchSubject || ""}`
+  ));
+  assert.equal(new Set(subjectDestinations).size, subjectDestinations.length);
+  assert.ok(fixture.deeper.children.length >= 6);
+  const collectionLabels = fixture.deeper.children.map((child) => recursiveText(child));
+  assert.equal(new Set(collectionLabels).size, collectionLabels.length);
+  const collectionDestinations = fixture.deeper.children.map((child) => (
+    child.tagName === "A"
+      ? `href:${child.href}`
+      : [
+        child.dataset.companionResource,
+        child.dataset.companionResourceMode || "",
+        child.dataset.companionResearchState || "",
+      ].join("|")
+  ));
+  assert.equal(new Set(collectionDestinations).size, collectionDestinations.length);
+
+  fixture.companion.showOverview({mode: "passage", focus: false, history: false, reload: false});
+  assert.equal(fixture.digDeeperSubjects.hidden, false);
+  assert.equal(fixture.narrativeTitle.textContent, "Biblical Narrative");
+  assert.equal(fixture.narrativeDescription.textContent, "Explore passage connections, evidence, and research subjects.");
 });
 
 

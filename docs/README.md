@@ -49,6 +49,9 @@ PLAISIO, BHF, and CKL.
 - [UI-07 reader-first research UX](ui-modernization/ui07/ux-change-report.md)
   and [UI-07A contrast polish](ui-modernization/ui07a/contrast-polish-report.md)
   — current reader/Study Companion layout and accessibility checks.
+- [GUI duplication audit and remediation](gui-duplication-audit-report.md)
+  — Explore subjects, Research Library collections/tools, responsive and
+  accessibility duplicate checks before podcast onboarding.
 - [Contextual presentation](contextual-presentation.md) and
   [deterministic narration](deterministic_narration.md).
 - [Testing guide](../tests/README.md),

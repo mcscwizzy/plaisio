@@ -101,15 +101,19 @@ test("Dig Deeper presents six Narrative Explorer subjects and Explore exposes li
   assert.match(overview, /data-companion-explore-catalogue[^>]*hidden/);
   const companionScript = fs.readFileSync(path.resolve(__dirname, "../../bhf_web/static/study-companion.js"), "utf8");
   const researchLibrary = fs.readFileSync(path.resolve(__dirname, "../../bhf_web/static/unified-research-library.js"), "utf8");
+  const researchNavigation = fs.readFileSync(path.resolve(__dirname, "../../bhf_web/static/research-navigation.js"), "utf8");
   const resourceRouter = fs.readFileSync(path.resolve(__dirname, "../../bhf_web/static/resource-router.js"), "utf8");
   for (const label of ["Archaeology & Ancient History", "Biblical Geography", "Tyndale Study Notes", "Naked Bible Podcast episode catalogue"]) {
-    assert.ok(`${companionScript}\n${researchLibrary}`.includes(label));
+    assert.ok(`${researchNavigation}\n${companionScript}\n${researchLibrary}`.includes(label));
   }
-  assert.match(companionScript, /\["language_text", "Language & Text"/);
+  assert.match(researchNavigation, /\["language_text", "Language & Text"/);
+  assert.match(companionScript, /BHFResearchNavigation/);
+  assert.match(researchLibrary, /BHFResearchNavigation/);
   assert.match(researchLibrary, /episode catalogue entries do not imply a research observation/);
   assert.match(researchLibrary, /request failed; matching records may be missing/);
   assert.match(resourceRouter, /librariesHeading\.textContent = "Collections and tools"/);
   assert.match(companionScript, /General Research & Hermeneutical Principles/);
+  assert.doesNotMatch(deeper, /href="\/research\/naked-bible\/editorial-preview"/);
 });
 
 

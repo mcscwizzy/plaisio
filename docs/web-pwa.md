@@ -161,10 +161,10 @@ profiles therefore request the current research interface instead of reusing
 stale versions, while upgrades remove only old shell/static caches and preserve
 `bhf-api-v*` responses and IndexedDB personal study data (notes, highlights,
 saved studies, imported translations, and offline packs). The current shell
-cache is `bhf-shell-v90` and `bhf-static-v90`. Reader accessibility refinements
-refresh `style.css`, `styles/fonts.css`, `styles/reader.css`,
-`styles/companion.css`, `reader-appearance.js`, `htmx-lite.js`, and
-`study-companion.js` with `20261228reader1` keys, and precache the self-hosted
+cache is `bhf-shell-v90` and `bhf-static-v90`. Reader accessibility
+refinements keep `20261228reader1` keys for `styles/fonts.css`,
+`styles/reader.css`, `reader-appearance.js`, and `htmx-lite.js`, and
+precache the self-hosted
 WOFF2 Scripture fonts (613.6 KiB). LX6 keeps its `20261227lx6` keys for
 `lexicon-workspace.js`, `lexicon-offline.js`, `lexicon-offline-pack.js`,
 `offline/db.js`, `api/http.js`, `pwa.js`, `resource-router.js`, and

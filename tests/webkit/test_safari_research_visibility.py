@@ -389,7 +389,7 @@ def test_webkit_existing_pwa_upgrade_preserves_api_cache_and_personal_data(
                   );
                   const staticCache = await caches.open('bhf-static-v90');
                   const refreshedScript = await staticCache.match(
-                    new Request(new URL('/static/study-companion.js?v=20261230pri9', location.origin))
+                    new Request(new URL('/static/study-companion.js?v=20261231guidup1', location.origin))
                   );
                   const notes = await window.BHFOfflineDB.allNotes();
                   return {

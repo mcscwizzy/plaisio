@@ -454,6 +454,8 @@
 
   function renderSelectionContext() {
     panel?.classList.remove("is-explore-mode");
+    setDigDeeperSubjectsVisible(true);
+    setPrimaryNarrativeEntryMode(false);
     renderPassageDiscovery(contextController?.getRecord?.());
     if (!selection) return;
     if (exploreCatalogue && currentMode !== "explore") exploreCatalogue.hidden = true;
@@ -932,8 +934,29 @@
     return item;
   }
 
+  function setPrimaryNarrativeEntryMode(explore) {
+    const entry = panel?.querySelector?.('[data-testid="companion-narrative-explorer"]')
+      || document.querySelector?.('[data-testid="companion-narrative-explorer"]');
+    if (!entry) return;
+    const title = entry.querySelector?.("strong");
+    const description = entry.querySelector?.("small");
+    if (title) title.textContent = explore ? "Narrative Explorer" : "Biblical Narrative";
+    if (description) {
+      description.textContent = explore
+        ? "Open the passage Narrative Explorer and its research categories."
+        : "Explore passage connections, evidence, and research subjects.";
+    }
+  }
+
+  function setDigDeeperSubjectsVisible(visible) {
+    const subjects = panel?.querySelector?.(".companion-dig-deeper-subjects");
+    if (subjects) subjects.hidden = !visible;
+  }
+
   function renderExploreOverview() {
     panel?.classList.add("is-explore-mode");
+    setDigDeeperSubjectsVisible(false);
+    setPrimaryNarrativeEntryMode(true);
     if (selection?.book && selection?.chapter) {
       const reference = selection.reference || `${selection.book} ${selection.chapter}`;
       setText("[data-companion-reference]", `Explore · ${reference}`);
@@ -941,20 +964,17 @@
     }
     renderPassageDiscovery();
     if (exploreCatalogue) exploreCatalogue.hidden = false;
-    const subjects = [
-      ["biblical_narrative", "Biblical Narrative", "Explore narrative observations and recorded literary relationships."],
-      ["archaeology_ancient_history", "Archaeology & Ancient History", "Explore material evidence and historical context."],
-      ["biblical_geography", "Biblical Geography", "Explore places, routes, and recorded geographical relationships."],
-      ["divine_council_cosmic_geography", "Divine Council & Cosmic Geography", "Explore recorded readings of divine assembly and sacred space."],
-      ["themes_biblical_connections", "Themes & Biblical Connections", "Explore themes and documented relationships between texts."],
-      ["people_events_relationships", "People, Events & Relationships", "Explore people, events, groups, and institutions."],
-      ["language_text", "Language & Text", "Explore language observations, translation questions, and textual evidence."],
-    ].map(([categoryId, label, description]) => ({
+    const navigation = window.BHFResearchNavigation;
+    const uniqueEntries = (entries) => navigation?.uniqueNavigationEntries
+      ? navigation.uniqueNavigationEntries(entries, {context: "explore"})
+      : entries;
+    const subjectDefinitions = navigation?.SUBJECTS || [];
+    const subjects = uniqueEntries(subjectDefinitions.map(([categoryId, label, description]) => ({
       id: "browse_research", researchSubject: categoryId, label, description, icon: "◇",
-    }));
+    })));
     const editorialTrails = runtime.editorialPreviewEnabled === true;
     const publicTrails = runtime.publicResearchTrailsAvailable === true;
-    const collections = [
+    const collections = uniqueEntries([
       {id: "browse_research", mode: "explore", label: "Research Library", description: "Search and filter records across available research sources.", icon: "⌕"},
       ...(editorialTrails || publicTrails ? [{
         id: "browse_research",
@@ -977,7 +997,7 @@
         description: "Local editorial preview · unpublished research.",
         icon: "◇",
       }] : []),
-    ];
+    ]);
     panel.querySelector("[data-companion-recommended]")?.replaceChildren(...subjects.map(resourceRow));
     panel.querySelector("[data-companion-deeper]")?.replaceChildren(...collections.map(resourceRow));
     setText("[data-companion-resource-count]", `${subjects.length} subjects · ${collections.length} source collections and tools`);

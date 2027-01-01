@@ -2,15 +2,9 @@
 (function (root) {
   "use strict";
 
-  const SUBJECTS = [
-    ["biblical_narrative", "Biblical Narrative"],
-    ["archaeology_ancient_history", "Archaeology & Ancient History"],
-    ["biblical_geography", "Biblical Geography"],
-    ["divine_council_cosmic_geography", "Divine Council & Cosmic Geography"],
-    ["themes_biblical_connections", "Themes & Biblical Connections"],
-    ["people_events_relationships", "People, Events & Relationships"],
-    ["language_text", "Language & Text"],
-  ];
+  const navigation = root.BHFResearchNavigation
+    || (typeof require === "function" ? require("./research-navigation.js") : null);
+  const SUBJECTS = (navigation?.SUBJECTS || []).map(([id, label]) => [id, label]);
 
   function create(options = {}) {
     const host = options.host;
@@ -48,38 +42,37 @@
         const browse = document.createElement("nav");
         browse.className = "unified-research-collections";
         browse.setAttribute("aria-label", "Research collections");
-        browse.append(
-          browseButton("All research", () => updateState({scope: "all", collection: "", cursor: "", previousCursors: []})),
-          browseButton("Community Review", () => updateState({scope: "community_review", collection: "community_review", cursor: "", previousCursors: []})),
-          browseButton("Archaeology collection", () => options.onOpenCollection?.("archaeology")),
-          browseButton("Biblical Geography", () => options.onOpenCollection?.("maps")),
-          browseButton("Tyndale Study Notes", () => options.onOpenCollection?.("commentary")),
-          browseButton("Naked Bible episode catalogue", () => options.onOpenExternal?.("/research/naked-bible")),
-        );
-        if (trailsAvailable || state.scope === "trails") {
-          const trailPreview = options.editorialPreviewEnabled === true;
-          browse.append(
-            browseButton(
-              trailPreview ? "Research Trails · local preview" : "Research Trails",
-              () => updateState({
-                scope: "trails",
-                preview: trailPreview,
-                subject: "",
-                source: "",
-                evidence_classification: "",
-                collection: "",
-                cursor: "",
-                previousCursors: [],
-              }),
-            ),
-          );
-        }
-        if (options.editorialPreviewEnabled === true) {
-          browse.append(
-            browseButton("General Research · local preview", () => updateState({scope: "general_research", collection: "general_research", preview: true, cursor: "", previousCursors: []})),
-            browseButton("Hermeneutical Principles · local preview", () => updateState({scope: "hermeneutical_principles", collection: "hermeneutical_principles", preview: true, cursor: "", previousCursors: []})),
-          );
-        }
+        const trailPreview = options.editorialPreviewEnabled === true;
+        const collectionEntries = [
+          {destination: "scope:all", label: "All research", onClick: () => updateState({scope: "all", collection: "", cursor: "", previousCursors: []})},
+          {destination: "scope:community_review", label: "Community Review", onClick: () => updateState({scope: "community_review", collection: "community_review", cursor: "", previousCursors: []})},
+          {destination: "resource:archaeology:explore", label: "Archaeology collection", onClick: () => options.onOpenCollection?.("archaeology")},
+          {destination: "resource:maps:explore", label: "Biblical Geography", onClick: () => options.onOpenCollection?.("maps")},
+          {destination: "resource:commentary:explore", label: "Tyndale Study Notes", onClick: () => options.onOpenCollection?.("commentary")},
+          {destination: "href:/research/naked-bible", label: "Naked Bible episode catalogue", onClick: () => options.onOpenExternal?.("/research/naked-bible")},
+          ...(trailsAvailable || state.scope === "trails" ? [{
+            destination: `scope:trails:${trailPreview ? "preview" : "public"}`,
+            label: trailPreview ? "Research Trails · local preview" : "Research Trails",
+            onClick: () => updateState({
+              scope: "trails",
+              preview: trailPreview,
+              subject: "",
+              source: "",
+              evidence_classification: "",
+              collection: "",
+              cursor: "",
+              previousCursors: [],
+            }),
+          }] : []),
+          ...(options.editorialPreviewEnabled === true ? [
+            {destination: "scope:general_research:preview", label: "General Research · local preview", onClick: () => updateState({scope: "general_research", collection: "general_research", preview: true, cursor: "", previousCursors: []})},
+            {destination: "scope:hermeneutical_principles:preview", label: "Hermeneutical Principles · local preview", onClick: () => updateState({scope: "hermeneutical_principles", collection: "hermeneutical_principles", preview: true, cursor: "", previousCursors: []})},
+          ] : []),
+        ];
+        const uniqueCollections = navigation?.uniqueNavigationEntries
+          ? navigation.uniqueNavigationEntries(collectionEntries, {context: "library"})
+          : collectionEntries;
+        uniqueCollections.forEach((entry) => browse.append(browseButton(entry.label, entry.onClick)));
         root.append(browse);
       }
 
@@ -164,17 +157,6 @@
       pagination.setAttribute("aria-label", "Research result pages");
       pagination.dataset.researchPagination = "";
       root.append(pagination);
-      const collectionLinks = document.createElement("div");
-      collectionLinks.className = "unified-research-footer-links";
-      if (state.scope !== "passage" && state.scope !== "trails") {
-        collectionLinks.append(
-          browseButton("Open the Naked Bible Podcast episode catalogue", () => options.onOpenExternal?.("/research/naked-bible")),
-          browseButton("Open Archaeology collection", () => options.onOpenCollection?.("archaeology")),
-          browseButton("Open Biblical Geography", () => options.onOpenCollection?.("maps")),
-          browseButton("Open Tyndale Study Notes", () => options.onOpenCollection?.("commentary")),
-        );
-      }
-      root.append(collectionLinks);
       if (state.scope !== "passage") {
         const catalogueNote = document.createElement("p");
         catalogueNote.className = "unified-research-catalogue-note";

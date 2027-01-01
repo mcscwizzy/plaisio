@@ -303,14 +303,14 @@ test("passage navigation and translation switching remain intact alongside compa
 
 test("updated reader assets and offline cache keys stay aligned", () => {
   const shellStyleVersion = template.match(/static_asset\('\/style\.css'\) \}\}\?v=([^"']+)/)?.[1];
-  assert.equal(shellStyleVersion, "20261228reader1");
+  assert.equal(shellStyleVersion, "20261231guidup1");
   assert.match(template, /static_asset\('\/reader-appearance\.js'\) \}\}\?v=20261228reader1/);
   assert.match(template, /static_asset\('\/reader-gesture\.js'\) \}\}\?v=20261225reader1/);
   assert.match(template, /static_asset\('\/htmx-lite\.js'\) \}\}\?v=20261228reader1/);
   assert.match(styleCss, /styles\/reader\.css\?v=20261228reader1/);
   assert.match(workerSource, /const CACHE_VERSION = "v90"/);
   for (const asset of [
-    "/static/style.css?v=20261228reader1",
+    "/static/style.css?v=20261231guidup1",
     "/static/styles/reader.css?v=20261228reader1",
     "/static/reader-gesture.js?v=20261225reader1",
     "/static/reader-appearance.js?v=20261228reader1",
