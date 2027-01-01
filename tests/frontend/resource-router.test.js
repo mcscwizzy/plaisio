@@ -579,6 +579,18 @@ test("secondary research browsing keeps CKL, Maps, archaeology, and passage rese
     "Archaeology for this Passage",
     "Open Biblical Geography",
   ].forEach((label) => assert.match(text, new RegExp(label.replaceAll("&", "&"))));
+  const sourceGroups = nodesWithin(value.host.content)
+    .filter((node) => node.className === "companion-research-source-group");
+  assert.equal(sourceGroups.length, 2);
+  for (const group of sourceGroups) {
+    const targets = nodesWithin(group)
+      .filter((node) => node.tagName === "A" || node.dataset?.companionResource)
+      .map((node) => node.tagName === "A"
+        ? `href:${node.href}`
+        : `${node.dataset.companionResource}|${node.dataset.companionResourceMode || ""}`);
+    assert.ok(targets.length >= 4);
+    assert.equal(new Set(targets).size, targets.length);
+  }
   assert.equal(value.records.sessions.length, sessionCount);
 
   const back = nodesWithin(value.host.content).find((node) => node.textContent === "Back to topics");

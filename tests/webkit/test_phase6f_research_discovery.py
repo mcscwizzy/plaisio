@@ -431,3 +431,47 @@ def test_webkit_stale_companion_response_cannot_replace_newer_explore_context(we
             )
             assert _discovery_ids(page) == ["nbp342-draft-01"]
             assert "Naked Bible 109" not in page.locator(DISCOVERY_SECTION).inner_text()
+
+
+def test_webkit_explore_hides_duplicate_subject_navigation_and_library_has_unique_collections(webkit_base_url):
+    with playwright_sync.sync_playwright() as playwright:
+        for mobile in (True, False):
+            with _webkit_page(playwright, base_url=webkit_base_url, mobile=mobile) as (page, errors):
+                _open_chapter(page, webkit_base_url, "John", 10)
+                _open_explore(page)
+
+                dig_deeper_nav = page.locator(".companion-dig-deeper-subjects")
+                assert dig_deeper_nav.get_attribute("hidden") is not None
+                assert page.locator(".companion-dig-deeper-subjects button:visible").count() == 0
+                assert page.locator(
+                    '.companion-dig-deeper-entry [data-testid="companion-narrative-explorer"] strong'
+                ).inner_text().strip() == "Narrative Explorer"
+                recommended_labels = page.locator(
+                    "[data-companion-recommended] [data-companion-resource] strong"
+                ).all_inner_texts()
+                assert len(recommended_labels) == 7
+                assert len(set(recommended_labels)) == 7
+                collection_labels = page.locator(
+                    "[data-companion-deeper] [data-companion-resource] strong, "
+                    "[data-companion-deeper] a[href] strong"
+                ).all_inner_texts()
+                assert len(set(collection_labels)) == len(collection_labels)
+                page.evaluate("document.documentElement.dataset.theme = 'dark'")
+                assert dig_deeper_nav.is_hidden()
+
+                catalogue = page.locator("[data-companion-explore-catalogue]")
+                catalogue.locator(
+                    '[data-companion-deeper] [data-companion-resource="browse_research"]'
+                ).filter(has_text="Research Library").first.click()
+                library = page.locator(
+                    "[data-companion-resource-host] .unified-research-library"
+                )
+                library.wait_for(state="visible")
+                nav_labels = library.locator(".unified-research-collections button").all_inner_texts()
+                assert len(nav_labels) >= 6
+                assert len(set(nav_labels)) == len(nav_labels)
+                assert library.locator(".unified-research-footer-links").count() == 0
+                subject_options = library.locator('select[name="subject"] option').all_inner_texts()
+                assert len(subject_options) == 8
+                assert len(set(subject_options)) == 8
+                _assert_no_security_or_script_errors(errors)

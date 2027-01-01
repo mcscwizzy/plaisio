@@ -233,9 +233,16 @@ def create_app() -> FastAPI:
         name="static",
     )
 
+    app_version_file = Path(__file__).resolve().parent.parent / "VERSION"
+    try:
+        app_version = app_version_file.read_text(encoding="utf-8").strip() or "0.0.0"
+    except OSError:
+        app_version = "0.0.0"
+
     def shared_context(extra: dict[str, object] | None = None) -> dict[str, object]:
         context: dict[str, object] = {
             "runtime_config": runtime_config,
+            "app_version": app_version,
         }
         if extra:
             context.update(extra)

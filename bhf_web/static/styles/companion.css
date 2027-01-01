@@ -1695,6 +1695,10 @@ body.companion-sheet-full {
   margin-top: 10px;
 }
 
+.companion-dig-deeper-subjects[hidden] {
+  display: none;
+}
+
 .companion-dig-deeper-subjects button {
   min-width: 0;
   min-height: 44px;
@@ -3916,6 +3920,7 @@ body.companion-sheet-full {
 /* Phase 6F: passage-aware Explore research and readable summary cards */
 [data-study-companion].is-explore-mode .companion-overview > .companion-passage-actions,
 [data-study-companion].is-explore-mode .companion-overview > .companion-study-notes,
+[data-study-companion].is-explore-mode .companion-dig-deeper-subjects,
 [data-study-companion].is-explore-mode .companion-dig-deeper > .companion-section-heading {
   display: none;
 }

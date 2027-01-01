@@ -16,17 +16,18 @@
   <script src="{{ static_asset('/theme-init.js') }}?v=phase6d1"></script>
   <script id="BHFRuntimeConfig" type="application/json">{{ {"config": runtime_config, "testMode": test_mode}|tojson }}</script>
   <script src="{{ static_asset('/runtime-config.js') }}?v=phase6d1"></script>
-  <link rel="stylesheet" href="{{ static_asset('/style.css') }}?v=20261228reader1">
+  <link rel="stylesheet" href="{{ static_asset('/style.css') }}?v=20261231ui1">
   <!-- Legacy cache-key references retained for clients that inspect the shell during upgrades. -->
   <!-- href="/static/style.css?v=20260906a" src="/static/htmx-lite.js?v=20260906a" -->
   {# static_asset('/style.css') }}?v=20260906a #}
   {# static_asset('/htmx-lite.js') }}?v=20260906a #}
-  <script src="{{ static_asset('/offline/db.js') }}?v=20261227lx6" defer></script>
+  <script src="{{ static_asset('/offline/db.js') }}?v=20261231ui1" defer></script>
+  <script src="{{ static_asset('/backup-restore.js') }}?v=20261231ui1" defer></script>
   <script src="{{ static_asset('/study-vault.js') }}?v=20261219brand1" defer></script>
   <script src="{{ static_asset('/api/backend-routing.js') }}?v=20260822a" defer></script>
   <script src="{{ static_asset('/api/http.js') }}?v=20261227lx6" defer></script>
   <script src="{{ static_asset('/htmx-status.js') }}?v=20260820a" defer></script>
-  <script src="{{ static_asset('/htmx-study-panels.js') }}?v=20261219personalstudy1" defer></script>
+  <script src="{{ static_asset('/htmx-study-panels.js') }}?v=20261231ui1" defer></script>
   <script src="{{ static_asset('/htmx-search.js') }}?v=20261225reader2" defer></script>
   <script src="{{ static_asset('/reader-selection.js') }}?v=20261227lx4" defer></script>
   <script src="{{ static_asset('/reader-gesture.js') }}?v=20261225reader1" defer></script>
@@ -48,17 +49,19 @@
   <script src="{{ static_asset('/companion-sheet.js') }}?v=20260811c" defer></script>
   <script src="{{ static_asset('/narrative-presentation-policy.js') }}?v=20261230pri9" defer></script>
   {% if runtime_config.narrativeExplorerEnabled %}
-    <script src="{{ static_asset('/narrative-explorer.js') }}?v=20261230pri9" defer></script>
+    <script src="{{ static_asset('/narrative-explorer.js') }}?v=20261231ui1" defer></script>
   {% endif %}
-  <script src="{{ static_asset('/unified-research-library.js') }}?v=20261230pri9" defer></script>
+  <script src="{{ static_asset('/research-navigation.js') }}?v=20261231guidup1" defer></script>
+  <script src="{{ static_asset('/unified-research-library.js') }}?v=20261231guidup1" defer></script>
   <script src="{{ static_asset('/research-trail-reader.js') }}?v=20261230pri9" defer></script>
   <script src="{{ static_asset('/resource-router.js') }}?v=20261230pri9" defer></script>
   <script src="{{ static_asset('/companion-discoveries.js') }}?v=20261230pri9" defer></script>
   <script src="{{ static_asset('/companion-locations.js') }}?v=20261026a" defer></script>
   <script src="{{ static_asset('/companion-places-locations.js') }}?v=20261221nav1" defer></script>
-  <script src="{{ static_asset('/study-companion.js') }}?v=20261230pri9" defer></script>
+  <script src="{{ static_asset('/study-companion.js') }}?v=20261231ui1" defer></script>
   <script src="{{ static_asset('/commentary.js') }}?v=20261030a" defer></script>
-  <script src="{{ static_asset('/pwa.js') }}?v=20261227lx6" defer></script>
+  <script src="{{ static_asset('/pwa.js') }}?v=20261231ui1" defer></script>
+  <script src="{{ static_asset('/user-guide.js') }}?v=20261231ui1" defer></script>
   {% if not test_mode %}
     <link rel="stylesheet" href="{{ static_asset('/vendor/leaflet/leaflet.css') }}">
     <script src="{{ static_asset('/vendor/leaflet/leaflet.js') }}" defer></script>
@@ -361,9 +364,6 @@
                 <div class="companion-resource-list" data-companion-recommended aria-live="polite"></div>
                 <h4>Collections and tools</h4>
                 <div class="companion-resource-list" data-companion-deeper></div>
-                {% if runtime_config.editorialPreviewEnabled %}
-                <a class="companion-text-button" href="/research/naked-bible/editorial-preview">General Research and Hermeneutical Principles · local preview</a>
-                {% endif %}
               </section>
           </section>
           </section>
@@ -390,6 +390,25 @@
               </button>
             </div>
           </div>
+
+          <nav class="my-study-subnav" data-my-study-subnav aria-label="My Study sections">
+            <button type="button" class="my-study-nav-item" data-my-study-nav="notes" data-testid="my-study-nav-notes" aria-current="page">
+              <span class="my-study-nav-label">Notes</span>
+              <small data-my-study-count="notes">All notes</small>
+            </button>
+            <button type="button" class="my-study-nav-item" data-my-study-nav="hear" data-testid="my-study-nav-hear">
+              <span class="my-study-nav-label">HEAR Journals</span>
+              <small>Reflection prompts</small>
+            </button>
+            <button type="button" class="my-study-nav-item" data-my-study-nav="highlights" data-testid="my-study-nav-highlights">
+              <span class="my-study-nav-label">Highlights</span>
+              <small>This chapter</small>
+            </button>
+            <button type="button" class="my-study-nav-item" data-my-study-nav="saved" data-testid="my-study-nav-saved">
+              <span class="my-study-nav-label">Saved Passages</span>
+              <small>This chapter</small>
+            </button>
+          </nav>
 
           <div class="workspace-pane-group">
             <section class="workspace-pane commentary-pane" id="workspace-pane-commentary" role="tabpanel" aria-labelledby="workspace-tab-commentary" data-workspace-pane="commentary">
@@ -652,17 +671,37 @@
                 <div class="notes-view-switcher" role="group" aria-label="Notes view">
                   <button type="button" class="secondary" data-notes-view="all" data-testid="all-notes-button" aria-label="Show all notes" title="Show all notes">All notes</button>
                   <button type="button" class="secondary" data-notes-view="passage" data-testid="passage-notes-button" aria-label="Show notes for this passage" title="Show notes for this passage">This passage</button>
+                  <button type="button" class="secondary" data-notes-view="hear" data-testid="hear-notes-button" aria-label="Show HEAR journals" title="Show HEAR journals">HEAR Journals</button>
                 </div>
                 <label class="notes-search-label" for="notes-search">Search notes</label>
-                <input id="notes-search" type="search" data-notes-search placeholder="Search note text or Scripture reference" autocomplete="off">
+                <input id="notes-search" type="search" data-notes-search placeholder="Search note text, Scripture reference, or journal entry" autocomplete="off">
+                <div class="notes-tools" role="group" aria-label="Filter and sort notes">
+                  <label class="notes-tool-field" for="notes-filter">
+                    <span>Filter</span>
+                    <select id="notes-filter" data-notes-filter aria-label="Filter notes">
+                      <option value="all" selected>All notes</option>
+                      <option value="passage">With Scripture reference</option>
+                      <option value="standalone">Standalone notes</option>
+                      <option value="hear">HEAR journals</option>
+                    </select>
+                  </label>
+                  <label class="notes-tool-field" for="notes-sort">
+                    <span>Sort</span>
+                    <select id="notes-sort" data-notes-sort aria-label="Sort notes">
+                      <option value="newest" selected>Newest first</option>
+                      <option value="oldest">Oldest first</option>
+                      <option value="reference">Scripture reference</option>
+                    </select>
+                  </label>
+                </div>
                 <span class="note-save-status" data-note-save-status role="status" aria-live="polite"></span>
                 <form id="note-editor" class="note-editor" hidden data-testid="note-editor">
                   <input type="hidden" name="id" value="">
                   <label>
                     <span id="note-reference">Note</span>
-                    <textarea name="body" rows="4" required data-testid="note-textarea"></textarea>
+                    <textarea name="body" rows="4" required data-testid="note-textarea" placeholder="Write what you notice, wonder about, or want to remember..." aria-describedby="note-editor-hint"></textarea>
                   </label>
-                  <p class="note-editor-hint">Verse links are stored as a continuous range. Nonconsecutive selections cannot be preserved exactly in the current note format.</p>
+                  <p id="note-editor-hint" class="note-editor-hint">Verse links are stored as a continuous range. Nonconsecutive selections cannot be preserved exactly in the current note format. Notes save automatically on this device.</p>
                   <button type="button" class="secondary hear-template-button" data-insert-hear-template>Insert optional HEAR prompts</button>
                   <div class="note-link-actions">
                     <button type="button" class="secondary" data-attach-note-selection>Attach current verse selection</button>
@@ -700,6 +739,8 @@
                   <h2 id="highlights-heading">Highlights</h2>
                   <span id="highlights-count" class="count">0</span>
                 </div>
+                <label class="pane-search-label" for="highlights-search">Search highlights</label>
+                <input id="highlights-search" type="search" data-highlights-search placeholder="Search highlighted text or Scripture reference" autocomplete="off">
                 <div id="highlights-list" class="highlights-list">
                   <p class="empty">No highlights for this chapter yet.</p>
                 </div>
@@ -709,9 +750,11 @@
             <section class="workspace-pane" id="workspace-pane-saved" role="tabpanel" aria-labelledby="workspace-tab-saved" data-workspace-pane="saved" hidden>
               <section class="saved-studies-panel" aria-labelledby="saved-studies-heading">
                 <div class="panel-heading">
-                  <h2 id="saved-studies-heading">Saved Studies</h2>
+                  <h2 id="saved-studies-heading">Saved Passages</h2>
                   <span id="saved-studies-count" class="count">0</span>
                 </div>
+                <label class="pane-search-label" for="saved-studies-search">Search saved passages</label>
+                <input id="saved-studies-search" type="search" data-saved-studies-search placeholder="Search saved studies or Scripture reference" autocomplete="off">
                 <div id="saved-studies-list" class="saved-studies-list">
                   <p class="empty">No saved studies for this chapter yet.</p>
                 </div>
@@ -889,246 +932,549 @@
         <h2 id="reader-controls-sheet-title">Settings</h2>
         <button type="button" class="secondary reader-controls-sheet-close" data-reader-controls-close aria-label="Close settings">×</button>
       </header>
-      <p class="reader-settings-intro">Organized by what you want to change. Hover a <span class="settings-help settings-help-inline" role="img" aria-label="Help: Hover an icon like this, or focus a setting, for an explanation." data-tooltip="Hover an icon like this, or focus a setting, for an explanation.">?</span> icon—or focus a setting—for quick guidance.</p>
+      <p class="reader-settings-intro">Settings are grouped by task. Open <button type="button" class="reader-settings-guide-link" data-open-user-guide data-testid="settings-user-guide-shortcut">How to Use PLAISIO</button> for short answers and screenshots.</p>
       <div class="reader-settings-list">
-        <section class="reader-settings-group" aria-labelledby="settings-appearance-title">
+        <section class="reader-settings-group" aria-labelledby="settings-appearance-title" data-settings-section="reading">
           <div class="reader-settings-group-heading">
-            <p class="eyebrow">Display</p>
-            <h3 id="settings-appearance-title">Appearance & reading</h3>
-            <p>Set the theme and reading layout.</p>
+            <p class="eyebrow">1 · Reading</p>
+            <h3 id="settings-appearance-title">Reading &amp; Appearance</h3>
+            <p>Theme, Scripture font, text size, line spacing, and reader preferences.</p>
           </div>
           <button type="button" class="reader-setting-action" data-reader-appearance-open data-testid="mobile-reader-appearance" aria-haspopup="dialog" aria-controls="reader-appearance-dialog" aria-describedby="help-reading-appearance">
-          <span class="reader-setting-copy">
-            <span class="reader-setting-title">Reading appearance <span id="help-reading-appearance" class="settings-help" tabindex="0" role="img" aria-label="Help: Change the Scripture font, text size, and line spacing. These settings affect Scripture only." data-tooltip="Change the Scripture font, text size, and line spacing. These settings affect Scripture only.">?</span></span>
-            <span class="reader-setting-status" data-reader-appearance-status>Classic Serif · 18 px · 1.8 spacing</span>
-          </span>
-          <span class="reader-setting-value">Adjust</span>
-        </button>
+            <span class="reader-setting-copy">
+              <span class="reader-setting-title">Scripture appearance <span id="help-reading-appearance" class="settings-help" tabindex="0" role="img" aria-label="Help: Change the Scripture font, text size, and line spacing. These settings affect Scripture only." data-tooltip="Change the Scripture font, text size, and line spacing. These settings affect Scripture only.">?</span></span>
+              <span class="reader-setting-status" data-reader-appearance-status>Classic Serif · 18 px · 1.8 spacing</span>
+            </span>
+            <span class="reader-setting-value">Adjust</span>
+          </button>
           <button type="button" class="reader-setting-action" data-theme-toggle data-testid="mobile-theme-toggle" aria-pressed="false" aria-describedby="help-theme-toggle">
-          <span class="reader-setting-copy">
-            <span class="reader-setting-title">Appearance <span id="help-theme-toggle" class="settings-help" tabindex="0" role="img" aria-label="Help: Switch between light and dark color themes. This does not change your saved studies." data-tooltip="Switch between light and dark color themes. This does not change your saved studies.">?</span></span>
-            <span class="reader-setting-status" data-control-status>Current value: Light</span>
-          </span>
-          <span class="reader-setting-value" data-control-label>Dark mode</span>
-        </button>
+            <span class="reader-setting-copy">
+              <span class="reader-setting-title">Theme <span id="help-theme-toggle" class="settings-help" tabindex="0" role="img" aria-label="Help: Switch between light and dark color themes. This does not change your saved studies." data-tooltip="Switch between light and dark color themes. This does not change your saved studies.">?</span></span>
+              <span class="reader-setting-status" data-control-status>Current value: Light</span>
+            </span>
+            <span class="reader-setting-value" data-control-label>Dark mode</span>
+          </button>
           <button type="button" class="reader-setting-action" data-reader-mode-toggle data-testid="mobile-reader-mode-toggle" aria-pressed="false" aria-describedby="help-reader-mode">
-          <span class="reader-setting-copy">
-            <span class="reader-setting-title">Reader mode <span id="help-reader-mode" class="settings-help" tabindex="0" role="img" aria-label="Help: Keep Scripture as the focus and collapse the study workspace until you need it." data-tooltip="Keep Scripture as the focus and collapse the study workspace until you need it.">?</span></span>
-            <span class="reader-setting-status" data-control-status>Current value: Off</span>
-          </span>
-          <span class="reader-setting-value" data-control-label>Reader mode</span>
-        </button>
+            <span class="reader-setting-copy">
+              <span class="reader-setting-title">Reader mode <span id="help-reader-mode" class="settings-help" tabindex="0" role="img" aria-label="Help: Keep Scripture as the focus and collapse the study workspace until you need it." data-tooltip="Keep Scripture as the focus and collapse the study workspace until you need it.">?</span></span>
+              <span class="reader-setting-status" data-control-status>Current value: Off</span>
+            </span>
+            <span class="reader-setting-value" data-control-label>Reader mode</span>
+          </button>
         </section>
-        <section class="reader-settings-group" aria-labelledby="settings-app-title">
+
+        <section class="reader-settings-group" aria-labelledby="settings-study-title" data-settings-section="study">
           <div class="reader-settings-group-heading">
-            <p class="eyebrow">App & storage</p>
-            <h3 id="settings-app-title">Install & offline data</h3>
-            <p>Manage the app shell, local cache, and device-only recovery files.</p>
+            <p class="eyebrow">2 · Study</p>
+            <h3 id="settings-study-title">Study &amp; Research</h3>
+            <p>Study Companion behavior. Research sources and packs stay under Offline &amp; Storage.</p>
           </div>
-        <button type="button" class="reader-setting-action" data-pwa-install data-testid="pwa-install">
-          <span class="reader-setting-copy">
-            <span class="reader-setting-title">Install app <span class="settings-help" tabindex="0" role="img" aria-label="Help: Add PLAISIO to this device so it opens like an app and can support offline use." data-tooltip="Add PLAISIO to this device so it opens like an app and can support offline use.">?</span></span>
-            <span class="reader-setting-status" data-pwa-install-status>Choose Add to Home Screen in your browser</span>
-          </span>
-          <span class="reader-setting-value" data-pwa-install-label>How to install</span>
-        </button>
-        <button type="button" class="reader-setting-action" data-pwa-update data-testid="pwa-update">
-          <span class="reader-setting-copy">
-            <span class="reader-setting-title">App update <span class="settings-help" tabindex="0" role="img" aria-label="Help: Check for a PLAISIO update. Your notes and saved studies are not changed." data-tooltip="Check for a PLAISIO update. Your notes and saved studies are not changed.">?</span></span>
-            <span class="reader-setting-status" data-pwa-update-status aria-live="polite">Service worker starting</span>
-          </span>
-          <span class="reader-setting-value" data-pwa-update-label>Check</span>
-        </button>
-        <button type="button" class="reader-setting-action" data-offline-storage-refresh data-testid="offline-storage">
-          <span class="reader-setting-copy">
-            <span class="reader-setting-title">Offline storage <span class="settings-help" tabindex="0" role="img" aria-label="Help: Review browser storage used by PLAISIO on this device." data-tooltip="Review browser storage used by PLAISIO on this device.">?</span></span>
-            <span class="reader-setting-status" data-offline-storage-status>Checking storage...</span>
-          </span>
-          <span class="reader-setting-value" data-offline-storage-label>Refresh</span>
-        </button>
-        <button type="button" class="reader-setting-action" data-offline-readiness-refresh data-testid="offline-readiness">
-          <span class="reader-setting-copy">
-            <span class="reader-setting-title">Offline readiness <span class="settings-help" tabindex="0" role="img" aria-label="Help: Check whether the app and required study content are available without an internet connection." data-tooltip="Check whether the app and required study content are available without an internet connection.">?</span></span>
-            <span class="reader-setting-status" data-offline-readiness-status>Checking readiness...</span>
-          </span>
-          <span class="reader-setting-value" data-offline-readiness-label>Refresh</span>
-        </button>
-        <details class="offline-readiness-details" data-offline-readiness-details>
-          <summary>Readiness checklist</summary>
-          <ul class="offline-readiness-list" data-offline-readiness-list data-testid="offline-readiness-list">
-            <li class="offline-readiness-item is-warn">
-              <span class="offline-readiness-label">Offline database</span>
-              <span class="offline-readiness-value">Checking</span>
-            </li>
-          </ul>
-        </details>
-        <button type="button" class="reader-setting-action" data-offline-refresh-all data-testid="offline-refresh-all">
-          <span class="reader-setting-copy">
-            <span class="reader-setting-title">Refresh offline data <span class="settings-help" tabindex="0" role="img" aria-label="Help: Rebuild downloaded content packs. Your personal notes and studies stay in place." data-tooltip="Rebuild downloaded content packs. Your personal notes and studies stay in place.">?</span></span>
-            <span class="reader-setting-status" data-offline-refresh-all-status>Rebuild cached packs</span>
-          </span>
-          <span class="reader-setting-value" data-offline-refresh-all-label>Refresh</span>
-        </button>
-        <button type="button" class="reader-setting-action" data-offline-clear-caches data-testid="offline-clear-caches">
-          <span class="reader-setting-copy">
-            <span class="reader-setting-title">Clear offline cache <span class="settings-help" tabindex="0" role="img" aria-label="Help: Remove downloaded, rebuildable content to free space. Personal records are preserved." data-tooltip="Remove downloaded, rebuildable content to free space. Personal records are preserved.">?</span></span>
-            <span class="reader-setting-status" data-offline-clear-caches-status>Preserve local records</span>
-          </span>
-          <span class="reader-setting-value" data-offline-clear-caches-label>Clear</span>
-        </button>
-        <button type="button" class="reader-setting-action" data-offline-snapshot-export data-testid="offline-snapshot-export">
-          <span class="reader-setting-copy">
-            <span class="reader-setting-title">Export offline data <span class="settings-help" tabindex="0" role="img" aria-label="Help: Download a device recovery file. Unlike a study vault, this file is not protected with a vault passphrase." data-tooltip="Download a device recovery file. Unlike a study vault, this file is not protected with a vault passphrase.">?</span></span>
-            <span class="reader-setting-status" data-offline-snapshot-export-status>Save a local backup</span>
-          </span>
-          <span class="reader-setting-value" data-offline-snapshot-export-label>Export</span>
-        </button>
-        <button type="button" class="reader-setting-action" data-offline-snapshot-import data-testid="offline-snapshot-import">
-          <span class="reader-setting-copy">
-            <span class="reader-setting-title">Import offline data <span class="settings-help" tabindex="0" role="img" aria-label="Help: Restore a previously exported device recovery file." data-tooltip="Restore a previously exported device recovery file.">?</span></span>
-            <span class="reader-setting-status" data-offline-snapshot-import-status>Restore a local backup</span>
-          </span>
-          <span class="reader-setting-value" data-offline-snapshot-import-label>Import</span>
-        </button>
-        <input type="file" class="reader-setting-file-input" data-offline-snapshot-file accept="application/json,.json" hidden>
+          <button type="button" class="reader-setting-action" data-companion-auto-open-toggle data-testid="companion-auto-open-toggle" aria-pressed="true">
+            <span class="reader-setting-copy">
+              <span class="reader-setting-title">Open Study Companion on verse selection</span>
+              <span class="reader-setting-status" data-companion-auto-open-status>Show a quick preview when you select a verse on a small screen</span>
+            </span>
+            <span class="reader-setting-value" data-companion-auto-open-label>On</span>
+          </button>
+          <button type="button" class="reader-setting-action" data-companion-text-size-toggle data-testid="companion-text-size-toggle" aria-pressed="false">
+            <span class="reader-setting-copy">
+              <span class="reader-setting-title">Larger Study Companion text</span>
+              <span class="reader-setting-status" data-companion-text-size-status>Use larger text in the Study Companion</span>
+            </span>
+            <span class="reader-setting-value" data-companion-text-size-label>Off</span>
+          </button>
         </section>
-        <section class="reader-settings-group reader-settings-vault" aria-labelledby="settings-vault-title">
+
+        <section class="reader-settings-group" aria-labelledby="settings-translations-title" data-settings-section="translations">
           <div class="reader-settings-group-heading">
-            <p class="eyebrow">Your study records</p>
-            <h3 id="settings-vault-title">Private study vault</h3>
-            <p>Back up and restore privately, or send a readable copy to another app.</p>
+            <p class="eyebrow">3 · Bible translations</p>
+            <h3 id="settings-translations-title">Bible Translations</h3>
+            <p>Choose, import, or remove translations stored on this device.</p>
           </div>
-        <button type="button" class="reader-setting-action" data-study-vault-export data-vault-status="study-vault-status" data-vault-label="study-vault-label" data-testid="study-vault-export">
-          <span class="reader-setting-copy">
-            <span class="reader-setting-title">Back up encrypted study vault <span class="settings-help" tabindex="0" role="img" aria-label="Help: Create an encrypted .bhfvault backup of notes, highlights, saved studies, and map studies. You need its passphrase to restore it." data-tooltip="Create an encrypted .bhfvault backup of notes, highlights, saved studies, and map studies. You need its passphrase to restore it.">?</span></span>
-            <span class="reader-setting-status" data-study-vault-status>Private backup: encrypted before it leaves this device</span>
-          </span>
-          <span class="reader-setting-value" data-study-vault-label>Export</span>
-        </button>
-        <button type="button" class="reader-setting-action" data-study-vault-import data-vault-status="study-vault-import-status" data-vault-label="study-vault-import-label" data-testid="study-vault-import">
-          <span class="reader-setting-copy">
-            <span class="reader-setting-title">Restore encrypted study vault <span class="settings-help" tabindex="0" role="img" aria-label="Help: Unlock a .bhfvault backup with its passphrase and merge it with this device. Newer local work is kept." data-tooltip="Unlock a .bhfvault backup with its passphrase and merge it with this device. Newer local work is kept.">?</span></span>
-            <span class="reader-setting-status" data-study-vault-import-status>Unlock with its passphrase; newer local work is kept</span>
-          </span>
-          <span class="reader-setting-value" data-study-vault-import-label>Import</span>
-        </button>
-        <input type="file" class="reader-setting-file-input" data-study-vault-file accept="application/json,.bhfvault" hidden>
-        <button type="button" class="reader-setting-action" data-study-vault-share data-vault-status="study-vault-share-status" data-vault-label="study-vault-share-label" data-testid="study-vault-share">
-          <span class="reader-setting-copy">
-            <span class="reader-setting-title">Share notes & studies <span class="settings-help" tabindex="0" role="img" aria-label="Help: Send a readable Markdown or text copy through your device’s share sheet. This copy is not encrypted and cannot restore a vault." data-tooltip="Send a readable Markdown or text copy through your device’s share sheet. This copy is not encrypted and cannot restore a vault.">?</span></span>
-            <span class="reader-setting-status" data-study-vault-share-status>Readable copy for Notes, Keep, email, or another app — not a backup</span>
-          </span>
-          <span class="reader-setting-value" data-study-vault-share-label>Share</span>
-        </button>
-        <details class="offline-readiness-details vault-sync-details" data-study-vault-details>
-          <summary>Cloud vault sync <span class="settings-help" tabindex="0" role="img" aria-label="Help: Sync the same encrypted vault through OneDrive or iCloud after connecting an account. The service never receives your vault passphrase." data-tooltip="Sync the same encrypted vault through OneDrive or iCloud after connecting an account. The service never receives your vault passphrase.">?</span></summary>
-          <p class="field-help">OneDrive and iCloud store an encrypted vault, never its passphrase. Apple Notes and Google Keep receive readable shared copies only; they do not provide two-way sync.</p>
-          <div class="vault-provider-actions">
-            <button type="button" class="secondary" data-vault-onedrive-connect data-testid="vault-onedrive-connect" title="Connect the OneDrive app folder where PLAISIO will store its encrypted vault.">Connect OneDrive</button>
-            <button type="button" class="secondary" data-vault-onedrive-sync data-vault-status="study-vault-status" data-vault-label="study-vault-label" data-testid="vault-onedrive-sync" disabled title="Upload or download the current encrypted vault after OneDrive is connected.">Sync encrypted vault</button>
-            <button type="button" class="secondary" data-vault-cloudkit-connect data-testid="vault-cloudkit-connect" title="Connect the private iCloud database for this study vault.">Connect iCloud</button>
-            <button type="button" class="secondary" data-vault-cloudkit-sync data-vault-status="study-vault-status" data-vault-label="study-vault-label" data-testid="vault-cloudkit-sync" disabled title="Upload or download the current encrypted vault after iCloud is connected.">Sync encrypted vault</button>
-          </div>
-          <span id="study-vault-cloudkit-signin" class="field-help"></span>
-        </details>
+          <button type="button" class="reader-setting-action" data-reader-translation-manage data-testid="library-manage-translations" aria-haspopup="dialog">
+            <span class="reader-setting-copy">
+              <span class="reader-setting-title">Manage translations <span class="settings-help" tabindex="0" role="img" aria-label="Help: Select, set the default for, install, or remove Bible translations." data-tooltip="Select, set the default for, install, or remove Bible translations.">?</span></span>
+              <span class="reader-setting-status">Manage installed and imported Bibles</span>
+            </span>
+            <span class="reader-setting-value">Manage</span>
+          </button>
+          <button type="button" class="reader-setting-action" data-reader-translation-import data-testid="library-import-bible">
+            <span class="reader-setting-copy">
+              <span class="reader-setting-title">Import Bible <span class="settings-help" tabindex="0" role="img" aria-label="Help: Import an available Bible translation into this app for offline reading." data-tooltip="Import an available Bible translation into this app for offline reading.">?</span></span>
+              <span class="reader-setting-status" data-reader-translation-import-status>Add another translation</span>
+            </span>
+            <span class="reader-setting-value">Import</span>
+          </button>
         </section>
-        <section class="reader-settings-group" aria-labelledby="settings-library-title">
+
+        <section class="reader-settings-group" aria-labelledby="settings-offline-title" data-settings-section="offline">
           <div class="reader-settings-group-heading">
-            <p class="eyebrow">Downloaded content</p>
-            <h3 id="settings-library-title">Offline library</h3>
-            <p>Choose which reference material stays available without a connection.</p>
+            <p class="eyebrow">4 · Offline</p>
+            <h3 id="settings-offline-title">Offline &amp; Storage</h3>
+            <p>Install the app, manage downloaded packs and the lexicon, and review device storage.</p>
           </div>
-        <button type="button" class="reader-setting-action" data-reader-translation-manage data-testid="library-manage-translations" aria-haspopup="dialog">
-          <span class="reader-setting-copy">
-            <span class="reader-setting-title">Manage translations <span class="settings-help" tabindex="0" role="img" aria-label="Help: Select, set the default for, install, or remove Bible translations." data-tooltip="Select, set the default for, install, or remove Bible translations.">?</span></span>
-            <span class="reader-setting-status">Manage installed and imported Bibles</span>
-          </span>
-          <span class="reader-setting-value">Manage</span>
-        </button>
-        <button type="button" class="reader-setting-action" data-reader-translation-import data-testid="library-import-bible">
-          <span class="reader-setting-copy">
-            <span class="reader-setting-title">Import Bible <span class="settings-help" tabindex="0" role="img" aria-label="Help: Import an available Bible translation into this app for offline reading." data-tooltip="Import an available Bible translation into this app for offline reading.">?</span></span>
-            <span class="reader-setting-status" data-reader-translation-import-status>Add another translation</span>
-          </span>
-          <span class="reader-setting-value">Import</span>
-        </button>
-        <button type="button" class="reader-setting-action" data-offline-pack="study" data-testid="offline-pack-study">
-          <span class="reader-setting-copy">
-            <span class="reader-setting-title">Study pack <span class="settings-help" tabindex="0" role="img" aria-label="Help: Download study reference content for offline use on this device." data-tooltip="Download study reference content for offline use on this device.">?</span></span>
-            <span class="reader-setting-status" data-offline-pack-status>Not installed</span>
-          </span>
-          <span class="reader-setting-value" data-offline-pack-label>Install</span>
-        </button>
-        <button type="button" class="reader-setting-action" data-offline-pack="maps" data-testid="offline-pack-maps">
-          <span class="reader-setting-copy">
-            <span class="reader-setting-title">Maps pack <span class="settings-help" tabindex="0" role="img" aria-label="Help: Download map data for offline study on this device." data-tooltip="Download map data for offline study on this device.">?</span></span>
-            <span class="reader-setting-status" data-offline-pack-status>Not installed</span>
-          </span>
-          <span class="reader-setting-value" data-offline-pack-label>Install</span>
-        </button>
-        <button type="button" class="reader-setting-action" data-offline-pack="sources" data-testid="offline-pack-sources">
-          <span class="reader-setting-copy">
-            <span class="reader-setting-title">Sources pack <span class="settings-help" tabindex="0" role="img" aria-label="Help: Download source material for offline use on this device." data-tooltip="Download source material for offline use on this device.">?</span></span>
-            <span class="reader-setting-status" data-offline-pack-status>Not installed</span>
-          </span>
-          <span class="reader-setting-value" data-offline-pack-label>Install</span>
-        </button>
-        <button type="button" class="reader-setting-action" data-offline-pack="podcast_public" data-testid="offline-pack-podcast-research">
-          <span class="reader-setting-copy">
-            <span class="reader-setting-title">Podcast research pack <span class="settings-help" tabindex="0" role="img" aria-label="Help: Download published podcast research for offline reading on this device." data-tooltip="Download published podcast research for offline reading on this device.">?</span></span>
-            <span class="reader-setting-status" data-offline-pack-status>Not installed</span>
-          </span>
-          <span class="reader-setting-value" data-offline-pack-label>Install</span>
-        </button>
-        <button type="button" class="reader-setting-action" data-offline-sync-retry data-testid="offline-sync-retry">
-          <span class="reader-setting-copy">
-            <span class="reader-setting-title">Offline sync <span class="settings-help" tabindex="0" role="img" aria-label="Help: Retry personal changes queued while the device was offline." data-tooltip="Retry personal changes queued while the device was offline.">?</span></span>
-            <span class="reader-setting-status" data-offline-sync-status>Queue ready</span>
-          </span>
-          <span class="reader-setting-value" data-offline-sync-label>Retry</span>
-        </button>
-        <details class="offline-sync-details" data-offline-sync-details>
-          <summary>Queued changes</summary>
-          <div class="offline-sync-list" data-offline-sync-list data-testid="offline-sync-list">
-            <p class="offline-sync-empty">No queued offline changes.</p>
+          <button type="button" class="reader-setting-action" data-pwa-install data-testid="pwa-install">
+            <span class="reader-setting-copy">
+              <span class="reader-setting-title">Install app <span class="settings-help" tabindex="0" role="img" aria-label="Help: Add PLAISIO to this device so it opens like an app and can support offline use." data-tooltip="Add PLAISIO to this device so it opens like an app and can support offline use.">?</span></span>
+              <span class="reader-setting-status" data-pwa-install-status>Choose Add to Home Screen in your browser</span>
+            </span>
+            <span class="reader-setting-value" data-pwa-install-label>How to install</span>
+          </button>
+          <button type="button" class="reader-setting-action" data-pwa-update data-testid="pwa-update">
+            <span class="reader-setting-copy">
+              <span class="reader-setting-title">App update <span class="settings-help" tabindex="0" role="img" aria-label="Help: Check for a PLAISIO update. Your notes and saved studies are not changed." data-tooltip="Check for a PLAISIO update. Your notes and saved studies are not changed.">?</span></span>
+              <span class="reader-setting-status" data-pwa-update-status aria-live="polite">Service worker starting</span>
+            </span>
+            <span class="reader-setting-value" data-pwa-update-label>Check</span>
+          </button>
+          <button type="button" class="reader-setting-action" data-offline-storage-refresh data-testid="offline-storage">
+            <span class="reader-setting-copy">
+              <span class="reader-setting-title">Storage management <span class="settings-help" tabindex="0" role="img" aria-label="Help: Review browser storage used by PLAISIO on this device." data-tooltip="Review browser storage used by PLAISIO on this device.">?</span></span>
+              <span class="reader-setting-status" data-offline-storage-status>Checking storage...</span>
+            </span>
+            <span class="reader-setting-value" data-offline-storage-label>Refresh</span>
+          </button>
+          <button type="button" class="reader-setting-action" data-offline-readiness-refresh data-testid="offline-readiness">
+            <span class="reader-setting-copy">
+              <span class="reader-setting-title">Offline readiness <span class="settings-help" tabindex="0" role="img" aria-label="Help: Check whether the app and required study content are available without an internet connection." data-tooltip="Check whether the app and required study content are available without an internet connection.">?</span></span>
+              <span class="reader-setting-status" data-offline-readiness-status>Checking readiness...</span>
+            </span>
+            <span class="reader-setting-value" data-offline-readiness-label>Refresh</span>
+          </button>
+          <details class="offline-readiness-details" data-offline-readiness-details>
+            <summary>Readiness checklist</summary>
+            <ul class="offline-readiness-list" data-offline-readiness-list data-testid="offline-readiness-list">
+              <li class="offline-readiness-item is-warn">
+                <span class="offline-readiness-label">Offline database</span>
+                <span class="offline-readiness-value">Checking</span>
+              </li>
+            </ul>
+          </details>
+          <button type="button" class="reader-setting-action" data-offline-pack="study" data-testid="offline-pack-study">
+            <span class="reader-setting-copy">
+              <span class="reader-setting-title">Study pack <span class="settings-help" tabindex="0" role="img" aria-label="Help: Download study reference content for offline use on this device." data-tooltip="Download study reference content for offline use on this device.">?</span></span>
+              <span class="reader-setting-status" data-offline-pack-status>Not installed</span>
+            </span>
+            <span class="reader-setting-value" data-offline-pack-label>Install</span>
+          </button>
+          <button type="button" class="reader-setting-action" data-offline-pack="maps" data-testid="offline-pack-maps">
+            <span class="reader-setting-copy">
+              <span class="reader-setting-title">Maps pack <span class="settings-help" tabindex="0" role="img" aria-label="Help: Download map data for offline study on this device." data-tooltip="Download map data for offline study on this device.">?</span></span>
+              <span class="reader-setting-status" data-offline-pack-status>Not installed</span>
+            </span>
+            <span class="reader-setting-value" data-offline-pack-label>Install</span>
+          </button>
+          <button type="button" class="reader-setting-action" data-offline-pack="sources" data-testid="offline-pack-sources">
+            <span class="reader-setting-copy">
+              <span class="reader-setting-title">Sources pack <span class="settings-help" tabindex="0" role="img" aria-label="Help: Download source material for offline use on this device." data-tooltip="Download source material for offline use on this device.">?</span></span>
+              <span class="reader-setting-status" data-offline-pack-status>Not installed</span>
+            </span>
+            <span class="reader-setting-value" data-offline-pack-label>Install</span>
+          </button>
+          <button type="button" class="reader-setting-action" data-offline-pack="podcast_public" data-testid="offline-pack-podcast-research">
+            <span class="reader-setting-copy">
+              <span class="reader-setting-title">Podcast research pack <span class="settings-help" tabindex="0" role="img" aria-label="Help: Download published podcast research for offline reading on this device." data-tooltip="Download published podcast research for offline reading on this device.">?</span></span>
+              <span class="reader-setting-status" data-offline-pack-status>Not installed</span>
+            </span>
+            <span class="reader-setting-value" data-offline-pack-label>Install</span>
+          </button>
+          <button type="button" class="reader-setting-action" data-offline-refresh-all data-testid="offline-refresh-all">
+            <span class="reader-setting-copy">
+              <span class="reader-setting-title">Refresh offline data <span class="settings-help" tabindex="0" role="img" aria-label="Help: Rebuild downloaded content packs. Your personal notes and studies stay in place." data-tooltip="Rebuild downloaded content packs. Your personal notes and studies stay in place.">?</span></span>
+              <span class="reader-setting-status" data-offline-refresh-all-status>Rebuild cached packs</span>
+            </span>
+            <span class="reader-setting-value" data-offline-refresh-all-label>Refresh</span>
+          </button>
+          <button type="button" class="reader-setting-action" data-offline-clear-caches data-testid="offline-clear-caches">
+            <span class="reader-setting-copy">
+              <span class="reader-setting-title">Clear offline cache <span class="settings-help" tabindex="0" role="img" aria-label="Help: Remove downloaded, rebuildable content to free space. Personal records are preserved." data-tooltip="Remove downloaded, rebuildable content to free space. Personal records are preserved.">?</span></span>
+              <span class="reader-setting-status" data-offline-clear-caches-status>Preserve local records</span>
+            </span>
+            <span class="reader-setting-value" data-offline-clear-caches-label>Clear</span>
+          </button>
+          <div class="lexicon-offline-manager" aria-labelledby="settings-lexicon-offline-title" data-lexicon-offline-manager data-testid="lexicon-offline-manager">
+            <div class="reader-settings-group-heading">
+              <p class="eyebrow">Lexicon pack</p>
+              <h4 id="settings-lexicon-offline-title">Offline Lexicon</h4>
+              <p>Download a compact lexical dataset for offline Strong's, lemma, transliteration, concordance, Word Study, and alignment use. PLAISIO never downloads the full lexical database automatically.</p>
+            </div>
+            <dl class="lexicon-offline-facts">
+              <div><dt>Download size</dt><dd data-lexicon-offline-size data-testid="lexicon-offline-size">Checking...</dd></div>
+              <div><dt>Status</dt><dd data-lexicon-offline-status data-testid="lexicon-offline-status" role="status" aria-live="polite">Not installed</dd></div>
+              <div><dt>Dataset version</dt><dd data-lexicon-offline-version>Not installed</dd></div>
+              <div><dt>Installed version</dt><dd data-lexicon-offline-installed-version>Not installed</dd></div>
+              <div><dt>Latest version</dt><dd data-lexicon-offline-latest-version>Not checked</dd></div>
+            </dl>
+            <p class="lexicon-offline-update" data-lexicon-offline-update data-testid="lexicon-offline-update" role="status" hidden></p>
+            <div class="lexicon-offline-actions">
+              <button type="button" class="secondary" data-lexicon-offline-install data-testid="lexicon-offline-install" aria-describedby="lexicon-offline-privacy">Download offline lexicon</button>
+              <button type="button" class="secondary" data-lexicon-offline-cancel data-testid="lexicon-offline-cancel" hidden>Cancel download</button>
+              <button type="button" class="secondary" data-lexicon-offline-remove data-testid="lexicon-offline-remove" hidden>Remove offline lexicon</button>
+            </div>
+            <progress class="lexicon-offline-progress" data-lexicon-offline-progress data-testid="lexicon-offline-progress" max="100" value="0" aria-label="Offline lexicon download progress" hidden></progress>
+            <p class="lexicon-offline-progress-text" data-lexicon-offline-progress-text aria-live="polite" hidden></p>
+            <p class="lexicon-offline-error" data-lexicon-offline-error data-testid="lexicon-offline-error" role="alert" hidden></p>
+            <p id="lexicon-offline-privacy" class="lexicon-offline-note">Only public lexical data is stored for offline use. Imported Bible translations, notes, highlights, saved passages, and other personal study data remain device-local and are never uploaded or synchronized. Removing the offline lexicon deletes only the lexical pack and never deletes your personal study data.</p>
+            <p class="lexicon-offline-note">Offline scope: the pack includes the committed lexical dataset and expanded source depth. Semantic domains, curated CKL research links, and other online-only content remain unavailable offline.</p>
           </div>
-        </details>
         </section>
-        <section class="reader-settings-group lexicon-offline-manager" aria-labelledby="settings-lexicon-offline-title" data-lexicon-offline-manager data-testid="lexicon-offline-manager">
+
+        <section class="reader-settings-group reader-settings-backup" aria-labelledby="settings-backup-title" data-settings-section="backup">
           <div class="reader-settings-group-heading">
-            <p class="eyebrow">Optional offline pack</p>
-            <h3 id="settings-lexicon-offline-title">Offline Lexicon</h3>
-            <p>Download a compact lexical dataset for offline Strong's, lemma, transliteration, concordance, Word Study, and alignment use. PLAISIO never downloads the full lexical database automatically.</p>
+            <p class="eyebrow">5 · Backup</p>
+            <h3 id="settings-backup-title">Backup &amp; Restore</h3>
+            <p>Your notes, highlights, saved passages, HEAR journals, and map studies stay on this device. Backups are plain files you control.</p>
           </div>
-          <dl class="lexicon-offline-facts">
-            <div><dt>Download size</dt><dd data-lexicon-offline-size data-testid="lexicon-offline-size">Checking...</dd></div>
-            <div><dt>Status</dt><dd data-lexicon-offline-status data-testid="lexicon-offline-status" role="status" aria-live="polite">Not installed</dd></div>
-            <div><dt>Dataset version</dt><dd data-lexicon-offline-version>Not installed</dd></div>
-            <div><dt>Installed version</dt><dd data-lexicon-offline-installed-version>Not installed</dd></div>
-            <div><dt>Latest version</dt><dd data-lexicon-offline-latest-version>Not checked</dd></div>
-          </dl>
-          <p class="lexicon-offline-update" data-lexicon-offline-update data-testid="lexicon-offline-update" role="status" hidden></p>
-          <div class="lexicon-offline-actions">
-            <button type="button" class="secondary" data-lexicon-offline-install data-testid="lexicon-offline-install" aria-describedby="lexicon-offline-privacy">Download offline lexicon</button>
-            <button type="button" class="secondary" data-lexicon-offline-cancel data-testid="lexicon-offline-cancel" hidden>Cancel download</button>
-            <button type="button" class="secondary" data-lexicon-offline-remove data-testid="lexicon-offline-remove" hidden>Remove offline lexicon</button>
+          <div class="backup-summary" data-backup-summary>
+            <p class="backup-summary-line"><strong>Last successful backup:</strong> <span data-last-backup-status>No backup created yet on this device</span></p>
+            <div class="backup-contents" aria-label="Backup contents">
+              <p class="backup-contents-title">Backup contents</p>
+              <ul class="backup-contents-list" data-backup-contents-list>
+                <li><span>Notes</span><strong data-backup-count="notes">0</strong></li>
+                <li><span>Highlights</span><strong data-backup-count="highlights">0</strong></li>
+                <li><span>Saved Passages</span><strong data-backup-count="savedStudies">0</strong></li>
+                <li><span>HEAR Journals</span><strong data-backup-count="hearJournals">0</strong></li>
+                <li><span>Map studies</span><strong data-backup-count="mapStudies">0</strong></li>
+              </ul>
+            </div>
           </div>
-          <progress class="lexicon-offline-progress" data-lexicon-offline-progress data-testid="lexicon-offline-progress" max="100" value="0" aria-label="Offline lexicon download progress" hidden></progress>
-          <p class="lexicon-offline-progress-text" data-lexicon-offline-progress-text aria-live="polite" hidden></p>
-          <p class="lexicon-offline-error" data-lexicon-offline-error data-testid="lexicon-offline-error" role="alert" hidden></p>
-          <p id="lexicon-offline-privacy" class="lexicon-offline-note">Only public lexical data is stored for offline use. Imported Bible translations, notes, highlights, saved passages, and other personal study data remain device-local and are never uploaded or synchronized. Removing the offline lexicon deletes only the lexical pack and never deletes your personal study data.</p>
-          <p class="lexicon-offline-note">Offline scope: the pack includes the committed lexical dataset and expanded source depth. Semantic domains, curated CKL research links, and other online-only content remain unavailable offline.</p>
+          <button type="button" class="reader-setting-action" data-offline-snapshot-export data-backup-create data-testid="offline-snapshot-export">
+            <span class="reader-setting-copy">
+              <span class="reader-setting-title">Create Backup <span class="settings-help" tabindex="0" role="img" aria-label="Help: Download a JSON backup of your personal study records. The file is not encrypted and stays under your control." data-tooltip="Download a JSON backup of your personal study records. The file is not encrypted and stays under your control.">?</span></span>
+              <span class="reader-setting-status" data-offline-snapshot-export-status>Save notes, highlights, saved passages, and HEAR journals to a local file</span>
+            </span>
+            <span class="reader-setting-value" data-offline-snapshot-export-label>Create</span>
+          </button>
+          <button type="button" class="reader-setting-action" data-offline-snapshot-import data-backup-restore data-testid="offline-snapshot-import">
+            <span class="reader-setting-copy">
+              <span class="reader-setting-title">Restore Backup <span class="settings-help" tabindex="0" role="img" aria-label="Help: Choose a PLAISIO backup file, review its contents, then merge it or replace this device's records." data-tooltip="Choose a PLAISIO backup file, review its contents, then merge it or replace this device's records.">?</span></span>
+              <span class="reader-setting-status" data-offline-snapshot-import-status>Review a backup before merging or replacing</span>
+            </span>
+            <span class="reader-setting-value" data-offline-snapshot-import-label>Restore</span>
+          </button>
+          <input type="file" class="reader-setting-file-input" data-offline-snapshot-file accept="application/json,.json" hidden>
+          <p class="backup-status-message" data-backup-status role="status" aria-live="polite"></p>
+          <details class="backup-encrypted-details">
+            <summary>Optional encrypted backup (.bhfvault)</summary>
+            <p class="field-help">Encrypt a copy with a passphrase before storing or sharing it. PLAISIO cannot recover a lost passphrase.</p>
+            <button type="button" class="reader-setting-action" data-study-vault-export data-vault-status="study-vault-status" data-vault-label="study-vault-label" data-testid="study-vault-export">
+              <span class="reader-setting-copy">
+                <span class="reader-setting-title">Back up encrypted study vault</span>
+                <span class="reader-setting-status" data-study-vault-status>Private backup: encrypted before it leaves this device</span>
+              </span>
+              <span class="reader-setting-value" data-study-vault-label>Export</span>
+            </button>
+            <button type="button" class="reader-setting-action" data-study-vault-import data-vault-status="study-vault-import-status" data-vault-label="study-vault-import-label" data-testid="study-vault-import">
+              <span class="reader-setting-copy">
+                <span class="reader-setting-title">Restore encrypted study vault</span>
+                <span class="reader-setting-status" data-study-vault-import-status>Unlock with its passphrase</span>
+              </span>
+              <span class="reader-setting-value" data-study-vault-import-label>Restore</span>
+            </button>
+            <button type="button" class="reader-setting-action" data-study-vault-share data-vault-status="study-vault-share-status" data-vault-label="study-vault-share-label" data-testid="study-vault-share">
+              <span class="reader-setting-copy">
+                <span class="reader-setting-title">Share readable copy</span>
+                <span class="reader-setting-status" data-study-vault-share-status>Send a plain-text copy to another app</span>
+              </span>
+              <span class="reader-setting-value" data-study-vault-share-label>Share</span>
+            </button>
+          </details>
+          <p class="backup-device-note">Backups include personal study records only. Downloaded translation files, study packs, and app caches are not included. Nothing is uploaded to a PLAISIO account or cloud service.</p>
         </section>
-        <section class="reader-settings-group" aria-labelledby="settings-about-title">
+
+        <section class="reader-settings-group" aria-labelledby="settings-help-title" data-settings-section="help">
           <div class="reader-settings-group-heading">
-            <h3 id="settings-about-title">About PLAISIO</h3>
-            <p>Read. Explore. Reflect.</p>
+            <p class="eyebrow">6 · Help</p>
+            <h3 id="settings-help-title">Help &amp; About</h3>
+            <p>Guide, version, sources, attribution, and licenses.</p>
+          </div>
+          <button type="button" class="reader-setting-action" data-open-user-guide data-testid="settings-user-guide" aria-haspopup="dialog" aria-controls="plaisio-guide-dialog">
+            <span class="reader-setting-copy">
+              <span class="reader-setting-title">How to Use PLAISIO</span>
+              <span class="reader-setting-status">Open the built-in guide · works offline</span>
+            </span>
+            <span class="reader-setting-value">Open</span>
+          </button>
+          <div class="reader-about-card">
+            <p><strong>Version</strong> <span data-app-version>{{ app_version }}</span></p>
             <p>PLAISIO takes its name from πλαίσιο, Greek for framework or context. It is built on the Biblical Hermeneutics Framework (BHF).</p>
+            <p><a href="/sources">Sources, attribution, and licenses</a> · <a href="{{ static_asset('/fonts/README.md') }}" target="_blank" rel="noopener noreferrer">Font licenses</a></p>
             <p>Report an <a href="https://github.com/mcscwizzy/plaisio/issues/new?template=app-bug.yml" target="_blank" rel="noopener noreferrer">application bug</a>, <a href="https://github.com/mcscwizzy/plaisio/issues/new?template=scripture-association.yml" target="_blank" rel="noopener noreferrer">incorrect Scripture association</a>, <a href="https://github.com/mcscwizzy/plaisio/issues/new?template=source-attribution.yml" target="_blank" rel="noopener noreferrer">source attribution concern</a>, or <a href="https://github.com/mcscwizzy/plaisio/issues/new?template=research-inaccuracy.yml" target="_blank" rel="noopener noreferrer">research inaccuracy</a>. GitHub issues are public; do not include private notes or personal study data.</p>
           </div>
         </section>
+
+        <section class="reader-settings-group" aria-labelledby="settings-advanced-title" data-settings-section="advanced">
+          <div class="reader-settings-group-heading">
+            <p class="eyebrow">7 · Advanced</p>
+            <h3 id="settings-advanced-title">Advanced</h3>
+            <p>Diagnostics, offline change queue, and encrypted vault sync.</p>
+          </div>
+          <button type="button" class="reader-setting-action" data-offline-sync-retry data-testid="offline-sync-retry">
+            <span class="reader-setting-copy">
+              <span class="reader-setting-title">Offline sync queue <span class="settings-help" tabindex="0" role="img" aria-label="Help: Retry personal changes queued while the device was offline." data-tooltip="Retry personal changes queued while the device was offline.">?</span></span>
+              <span class="reader-setting-status" data-offline-sync-status>Queue ready</span>
+            </span>
+            <span class="reader-setting-value" data-offline-sync-label>Retry</span>
+          </button>
+          <details class="offline-sync-details" data-offline-sync-details>
+            <summary>Queued changes</summary>
+            <div class="offline-sync-list" data-offline-sync-list data-testid="offline-sync-list">
+              <p class="offline-sync-empty">No queued offline changes.</p>
+            </div>
+          </details>
+          <details class="offline-readiness-details vault-sync-details" data-study-vault-details>
+            <summary>Cloud vault sync <span class="settings-help" tabindex="0" role="img" aria-label="Help: Sync the same encrypted vault through OneDrive or iCloud after connecting an account. The service never receives your vault passphrase." data-tooltip="Sync the same encrypted vault through OneDrive or iCloud after connecting an account. The service never receives your vault passphrase.">?</span></summary>
+            <p class="field-help">OneDrive and iCloud store an encrypted vault, never its passphrase. Apple Notes and Google Keep receive readable shared copies only; they do not provide two-way sync.</p>
+            <div class="vault-provider-actions">
+              <button type="button" class="secondary" data-vault-onedrive-connect data-testid="vault-onedrive-connect" title="Connect the OneDrive app folder where PLAISIO will store its encrypted vault.">Connect OneDrive</button>
+              <button type="button" class="secondary" data-vault-onedrive-sync data-vault-status="study-vault-status" data-vault-label="study-vault-label" data-testid="vault-onedrive-sync" disabled title="Upload or download the current encrypted vault after OneDrive is connected.">Sync encrypted vault</button>
+              <button type="button" class="secondary" data-vault-cloudkit-connect data-testid="vault-cloudkit-connect" title="Connect the private iCloud database for this study vault.">Connect iCloud</button>
+              <button type="button" class="secondary" data-vault-cloudkit-sync data-vault-status="study-vault-status" data-vault-label="study-vault-label" data-testid="vault-cloudkit-sync" disabled title="Upload or download the current encrypted vault after iCloud is connected.">Sync encrypted vault</button>
+            </div>
+            <span id="study-vault-cloudkit-signin" class="field-help"></span>
+          </details>
+        </section>
       </div>
     </div>
+  </dialog>
+  <dialog id="plaisio-guide-dialog" class="plaisio-guide-dialog" data-plaisio-guide aria-labelledby="plaisio-guide-title">
+    <div class="plaisio-guide-panel">
+      <header class="plaisio-guide-header">
+        <div>
+          <p class="eyebrow">Built-in guide</p>
+          <h2 id="plaisio-guide-title">How to Use PLAISIO</h2>
+          <p class="plaisio-guide-subtitle">Short, practical answers for reading Scripture, exploring context, and keeping your own study. This guide works offline.</p>
+        </div>
+        <button type="button" class="secondary plaisio-guide-close" data-guide-close aria-label="Close How to Use PLAISIO">×</button>
+      </header>
+      <nav class="plaisio-guide-nav" aria-label="Guide topics">
+        <a href="#guide-getting-started" data-guide-jump="getting-started">Getting Started</a>
+        <a href="#guide-reading-scripture" data-guide-jump="reading-scripture">Reading Scripture</a>
+        <a href="#guide-importing-translations" data-guide-jump="importing-translations">Importing Bible Translations</a>
+        <a href="#guide-study-companion" data-guide-jump="study-companion">Study Companion</a>
+        <a href="#guide-biblical-narrative" data-guide-jump="biblical-narrative">Biblical Narrative</a>
+        <a href="#guide-research-library" data-guide-jump="research-library">Research Library</a>
+        <a href="#guide-word-study" data-guide-jump="word-study">Word Study &amp; Lexicon</a>
+        <a href="#guide-compare-translations" data-guide-jump="compare-translations">Comparing Translations</a>
+        <a href="#guide-archaeology-maps" data-guide-jump="archaeology-maps">Archaeology &amp; Maps</a>
+        <a href="#guide-podcast-research" data-guide-jump="podcast-research">Podcast Research</a>
+        <a href="#guide-research-trails" data-guide-jump="research-trails">Research Trails</a>
+        <a href="#guide-notes-highlights" data-guide-jump="notes-highlights">Notes &amp; Highlights</a>
+        <a href="#guide-hear-journals" data-guide-jump="hear-journals">HEAR Journals</a>
+        <a href="#guide-offline" data-guide-jump="offline">Offline Reading &amp; Research</a>
+        <a href="#guide-backup" data-guide-jump="backup">Backup &amp; Restore</a>
+        <a href="#guide-accessibility" data-guide-jump="accessibility">Reader Accessibility</a>
+      </nav>
+      <div class="plaisio-guide-body" data-guide-body>
+        <details class="guide-section" id="guide-getting-started" data-guide-section="getting-started" open>
+          <summary><span class="guide-section-number">01</span><span><strong>Getting Started</strong><small>Find your way around the four main destinations.</small></span></summary>
+          <div class="guide-content">
+            <ul class="guide-steps">
+              <li><strong>Bible</strong> opens Scripture. Choose a book and chapter, or search for a passage.</li>
+              <li><strong>My Study</strong> keeps your notes, HEAR journals, highlights, and saved passages together.</li>
+              <li><strong>Explore</strong> opens the Research Library and Narrative Explorer for reviewed research.</li>
+              <li><strong>More</strong> opens Settings for appearance, translations, offline packs, backup, and this guide.</li>
+            </ul>
+            <figure class="guide-figure"><img src="{{ static_asset('/guide/reading.png') }}?v=20261231ui1" alt="PLAISIO reader with a chapter of Scripture open beside the Study Companion." loading="lazy"><figcaption>Read Scripture on the left and open the Study Companion when you want context.</figcaption></figure>
+          </div>
+        </details>
+        <details class="guide-section" id="guide-reading-scripture" data-guide-section="reading-scripture">
+          <summary><span class="guide-section-number">02</span><span><strong>Reading Scripture</strong><small>Navigate passages, versions, and reading focus.</small></span></summary>
+          <div class="guide-content">
+            <ul class="guide-steps">
+              <li>Use the book and chapter selectors, the previous/next arrows, or the passage search box.</li>
+              <li>Change the Bible version from the version selector; imported translations appear there after installation.</li>
+              <li>Select a verse or passage to see available actions and open the Study Companion.</li>
+              <li>Turn on <strong>Reader mode</strong> in Settings to keep Scripture in focus and collapse the study workspace.</li>
+            </ul>
+          </div>
+        </details>
+        <details class="guide-section" id="guide-importing-translations" data-guide-section="importing-translations">
+          <summary><span class="guide-section-number">03</span><span><strong>Importing Bible Translations</strong><small>Add and manage translations on this device.</small></span></summary>
+          <div class="guide-content">
+            <ol class="guide-steps">
+              <li>Open <strong>Settings → Bible Translations</strong>.</li>
+              <li>Choose <strong>Import Bible</strong> and follow the available import options.</li>
+              <li>Use <strong>Installed &amp; imported translations</strong> to select a default, review installed Bibles, or remove an imported translation.</li>
+            </ol>
+            <p class="guide-note">Imported translations and your reading preferences stay on this device.</p>
+          </div>
+        </details>
+        <details class="guide-section" id="guide-study-companion" data-guide-section="study-companion">
+          <summary><span class="guide-section-number">04</span><span><strong>Using the Study Companion</strong><small>Context, Study Notes, and Dig Deeper tools for a passage.</small></span></summary>
+          <div class="guide-content">
+            <ul class="guide-steps">
+              <li>Select a verse or passage. On smaller screens, the Study Companion previews automatically; adjust that under <strong>Settings → Study &amp; Research</strong>.</li>
+              <li>Use the study tabs for <strong>Study Notes</strong>, <strong>Lexicon</strong>, <strong>Context</strong>, and your personal study panes.</li>
+              <li>Passage actions include <strong>Word Study</strong>, <strong>Compare Translations</strong>, and six Dig Deeper categories.</li>
+              <li>Use minimize or expand to make room for Scripture. Your reading position is kept.</li>
+            </ul>
+            <figure class="guide-figure"><img src="{{ static_asset('/guide/study-companion.png') }}?v=20261231ui1" alt="Study Companion overview with passage actions and Dig Deeper categories." loading="lazy"><figcaption>The passage view keeps actions and research categories together.</figcaption></figure>
+          </div>
+        </details>
+        <details class="guide-section" id="guide-biblical-narrative" data-guide-section="biblical-narrative">
+          <summary><span class="guide-section-number">05</span><span><strong>Exploring Biblical Narrative</strong><small>Follow the passage into connected research subjects.</small></span></summary>
+          <div class="guide-content">
+            <ul class="guide-steps">
+              <li>Open <strong>Explore</strong> to switch the Study Companion to exploration mode.</li>
+              <li>Use the <strong>Narrative Explorer</strong> card or choose one of the research subjects, including Biblical Narrative, Archaeology &amp; Ancient History, and Biblical Geography.</li>
+              <li>Open a subject or evidence record to read its summary, source coverage, and related topics.</li>
+              <li>Use Back and Forward to retrace your route through the research.</li>
+            </ul>
+          </div>
+        </details>
+        <details class="guide-section" id="guide-research-library" data-guide-section="research-library">
+          <summary><span class="guide-section-number">06</span><span><strong>Research Library and Collections</strong><small>Browse reviewed research by subject and collection.</small></span></summary>
+          <div class="guide-content">
+            <ul class="guide-steps">
+              <li>From <strong>Explore</strong>, open <strong>Research Library</strong>.</li>
+              <li>Browse the seven research subjects or open a collection to read its records.</li>
+              <li>Coverage notes show which sources are represented and where evidence is incomplete.</li>
+              <li>Record details keep source identity and attribution available for review.</li>
+            </ul>
+            <figure class="guide-figure"><img src="{{ static_asset('/guide/research.png') }}?v=20261231ui1" alt="Explore view with the Narrative Explorer and research subjects." loading="lazy"><figcaption>Explore brings the Research Library and Narrative Explorer together.</figcaption></figure>
+          </div>
+        </details>
+        <details class="guide-section" id="guide-word-study" data-guide-section="word-study">
+          <summary><span class="guide-section-number">07</span><span><strong>Word Study and the Interlinear Lexicon</strong><small>Look at original-language words and lexical entries.</small></span></summary>
+          <div class="guide-content">
+            <ul class="guide-steps">
+              <li>Select a word or verse and choose <strong>Word Study</strong>, or open the <strong>Lexicon</strong> tab in the study workspace.</li>
+              <li>Review Strong's entries, lemmas, transliterations, concordance references, and interlinear alignment where available.</li>
+              <li>For offline use, download the optional <strong>Offline Lexicon</strong> pack under <strong>Settings → Offline &amp; Storage</strong>.</li>
+            </ul>
+          </div>
+        </details>
+        <details class="guide-section" id="guide-compare-translations" data-guide-section="compare-translations">
+          <summary><span class="guide-section-number">08</span><span><strong>Comparing Translations</strong><small>Read wording across installed Bible versions.</small></span></summary>
+          <div class="guide-content">
+            <ul class="guide-steps">
+              <li>Open <strong>Compare Translations</strong> from the Study Companion for the selected passage.</li>
+              <li>Installed translations appear in parallel so you can compare wording and phrasing.</li>
+              <li>Install another translation from <strong>Settings → Bible Translations</strong> if you want more versions available.</li>
+            </ul>
+          </div>
+        </details>
+        <details class="guide-section" id="guide-archaeology-maps" data-guide-section="archaeology-maps">
+          <summary><span class="guide-section-number">09</span><span><strong>Archaeology and Biblical Maps</strong><small>Explore places, routes, and historical context.</small></span></summary>
+          <div class="guide-content">
+            <ul class="guide-steps">
+              <li>Open the <strong>Archaeology &amp; Ancient History</strong> or <strong>Biblical Geography</strong> subject in Explore.</li>
+              <li>Open the <strong>Maps</strong> workspace to search places and journeys and study them on the map.</li>
+              <li>Download the <strong>Maps pack</strong> in Settings for offline map study.</li>
+            </ul>
+          </div>
+        </details>
+        <details class="guide-section" id="guide-podcast-research" data-guide-section="podcast-research">
+          <summary><span class="guide-section-number">10</span><span><strong>Podcast Research</strong><small>Read published podcast research alongside other sources.</small></span></summary>
+          <div class="guide-content">
+            <ul class="guide-steps">
+              <li>Published podcast research appears in the Research Library and Narrative Explorer alongside other reviewed sources.</li>
+              <li>Download the <strong>Podcast research pack</strong> under <strong>Settings → Offline &amp; Storage</strong> to keep published podcast research available offline.</li>
+              <li>Podcast records keep their own source attribution and review status; read coverage notes before relying on a record.</li>
+            </ul>
+          </div>
+        </details>
+        <details class="guide-section" id="guide-research-trails" data-guide-section="research-trails">
+          <summary><span class="guide-section-number">11</span><span><strong>Research Trails</strong><small>Follow an ordered pathway through research.</small></span></summary>
+          <div class="guide-content">
+            <ul class="guide-steps">
+              <li>When a passage appears in a Research Trail, the Study Companion offers matching trails you can follow.</li>
+              <li>Each trail lists ordered steps with availability and review status.</li>
+              <li>Use the trail controls to move through steps, return to the passage, or open the Research Library for more trails.</li>
+            </ul>
+          </div>
+        </details>
+        <details class="guide-section" id="guide-notes-highlights" data-guide-section="notes-highlights">
+          <summary><span class="guide-section-number">12</span><span><strong>Personal Notes and Highlights</strong><small>Capture observations and mark passages.</small></span></summary>
+          <div class="guide-content">
+            <ul class="guide-steps">
+              <li>Select a verse or passage, or open <strong>My Study → Notes</strong> and choose <strong>New Note</strong>.</li>
+              <li>Notes save automatically on this device. Use Edit to revise, or attach or clear a Scripture reference in the editor.</li>
+              <li>Use the search, filter, and sort controls to find notes. Open a Scripture reference to return straight to the passage.</li>
+              <li>Create highlights from selected verses in the reader and review them under <strong>My Study → Highlights</strong>.</li>
+            </ul>
+            <figure class="guide-figure"><img src="{{ static_asset('/guide/my-study.png') }}?v=20261231ui1" alt="My Study notes view with search, filters, and a note card." loading="lazy"><figcaption>My Study keeps notes, HEAR journals, highlights, and saved passages one step apart.</figcaption></figure>
+          </div>
+        </details>
+        <details class="guide-section" id="guide-hear-journals" data-guide-section="hear-journals">
+          <summary><span class="guide-section-number">13</span><span><strong>HEAR Journals</strong><small>Use optional reflection prompts inside a note.</small></span></summary>
+          <div class="guide-content">
+            <ul class="guide-steps">
+              <li>Open a note in the editor and choose <strong>Insert optional HEAR prompts</strong>.</li>
+              <li>PLAISIO adds the prompts Highlight, Explain, Apply, and Respond to the note so you can write under each one.</li>
+              <li>HEAR journals are notes with those prompts. Find them under <strong>My Study → HEAR Journals</strong> and search, sort, edit, or open their Scripture reference.</li>
+            </ul>
+            <p class="guide-note">HEAR prompts are optional. A note becomes a HEAR journal when the prompts are present in its text.</p>
+          </div>
+        </details>
+        <details class="guide-section" id="guide-offline" data-guide-section="offline">
+          <summary><span class="guide-section-number">14</span><span><strong>Offline Reading and Research</strong><small>Keep the app and study content available without a connection.</small></span></summary>
+          <div class="guide-content">
+            <ul class="guide-steps">
+              <li>Install PLAISIO from <strong>Settings → Offline &amp; Storage</strong> when your browser offers installation.</li>
+              <li>Download the <strong>Study pack</strong>, <strong>Maps pack</strong>, <strong>Sources pack</strong>, <strong>Podcast research pack</strong>, and optional <strong>Offline Lexicon</strong>.</li>
+              <li>Check <strong>Offline readiness</strong> to see what is available without a connection.</li>
+              <li>Changes made offline are queued and retried from Advanced when you reconnect. <strong>Clear offline cache</strong> removes rebuildable content but keeps your personal study records.</li>
+            </ul>
+          </div>
+        </details>
+        <details class="guide-section" id="guide-backup" data-guide-section="backup">
+          <summary><span class="guide-section-number">15</span><span><strong>Backing Up and Restoring Personal Study Data</strong><small>Create a local backup, then restore it safely.</small></span></summary>
+          <div class="guide-content">
+            <ol class="guide-steps">
+              <li>Open <strong>Settings → Backup &amp; Restore</strong> and choose <strong>Create Backup</strong>. PLAISIO downloads a JSON file with your notes, highlights, saved passages, HEAR journals, and map studies.</li>
+              <li>To restore, choose <strong>Restore Backup</strong>, select the file, and review its contents and counts.</li>
+              <li><strong>Merge (recommended)</strong> keeps newer records on this device, adds records from the backup, and keeps conflicting copies under new IDs.</li>
+              <li><strong>Replace</strong> deletes personal study records currently on this device and restores exactly what is in the backup. Use it only when you are sure.</li>
+            </ol>
+            <p class="guide-note">Invalid or incompatible files are rejected before anything changes. Your personal study data stays device-local; no account is required.</p>
+            <figure class="guide-figure"><img src="{{ static_asset('/guide/backup.png') }}?v=20261231ui1" alt="Backup and Restore section in Settings showing backup contents and Create Backup." loading="lazy"><figcaption>Backup &amp; Restore shows what is included and when your last backup ran.</figcaption></figure>
+          </div>
+        </details>
+        <details class="guide-section" id="guide-accessibility" data-guide-section="accessibility">
+          <summary><span class="guide-section-number">16</span><span><strong>Reader Accessibility</strong><small>Make reading comfortable with display and keyboard options.</small></span></summary>
+          <div class="guide-content">
+            <ul class="guide-steps">
+              <li>Open <strong>Settings → Reading &amp; Appearance</strong> to switch between light and dark themes.</li>
+              <li>Use <strong>Scripture appearance</strong> to change the Scripture font, font size, and line spacing. The preview updates as you adjust it.</li>
+              <li>All controls can be reached with a keyboard and show a visible focus indicator. Press Escape to close dialogs.</li>
+              <li>For easier reading on small screens, increase browser zoom or text size; the reader and panels wrap to fit.</li>
+            </ul>
+          </div>
+        </details>
+      </div>
+    </div>
+  </dialog>
+  <dialog id="backup-restore-dialog" class="backup-restore-dialog" data-backup-restore-dialog aria-labelledby="backup-restore-title">
+    <form method="dialog" class="backup-restore-panel">
+      <header class="backup-restore-header">
+        <div>
+          <p class="eyebrow">Backup &amp; Restore</p>
+          <h2 id="backup-restore-title">Restore personal study backup</h2>
+        </div>
+        <button type="button" class="secondary backup-restore-close" data-backup-restore-close aria-label="Close restore backup">×</button>
+      </header>
+      <p data-backup-restore-summary></p>
+      <div class="backup-restore-contents" data-backup-restore-contents aria-label="Backup contents"></div>
+      <fieldset class="backup-mode-choice">
+        <legend>How should PLAISIO restore this backup?</legend>
+        <label class="backup-mode-option">
+          <input type="radio" name="backup-restore-mode" value="merge" checked>
+          <span><strong>Merge (recommended)</strong><small>Adds records from the backup and keeps newer records already on this device. Conflicting copies are kept under new IDs instead of overwritten.</small></span>
+        </label>
+        <label class="backup-mode-option">
+          <input type="radio" name="backup-restore-mode" value="replace">
+          <span><strong>Replace</strong><small>Deletes personal study records currently on this device, then restores exactly what is in this backup. Use only if you are sure.</small></span>
+        </label>
+      </fieldset>
+      <p class="backup-device-note">Personal study data stays on this device. PLAISIO does not upload it to an account or cloud service.</p>
+      <p class="backup-restore-error" role="alert" data-backup-restore-error hidden></p>
+      <div class="dialog-actions">
+        <button type="button" class="secondary" data-backup-restore-cancel>Cancel</button>
+        <button type="submit" data-backup-restore-confirm>Merge backup</button>
+      </div>
+    </form>
   </dialog>
   <dialog id="reader-appearance-dialog" class="reader-appearance-dialog" data-reader-appearance-dialog aria-labelledby="reader-appearance-title">
     <div class="reader-appearance-panel">

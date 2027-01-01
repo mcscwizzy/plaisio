@@ -317,8 +317,12 @@ def test_explore_passage_research_updates_for_chapter_verse_and_noncontiguous_se
         "return window.BHFStudyCompanion?.getState?.().resource === 'browse_research' "
         "&& Boolean(document.querySelector('.unified-research-library')?.offsetParent);"
     ))
-    assert "John 10:11,34" in driver.find_element(
-        By.CSS_SELECTOR, ".unified-research-header h3"
-    ).text
+    wait.until(lambda browser: "John 10:11,34" in browser.execute_script(
+        "return document.querySelector('.unified-research-header h3')?.textContent || '';"
+    ))
+    header_text = driver.execute_script(
+        "return document.querySelector('.unified-research-header h3')?.textContent || '';"
+    )
+    assert "John 10:11,34" in header_text
     assert _selection(driver).get("reference") == "John 10:11,34"
     assert _selection(driver).get("selectedVerses") == [11, 34]
