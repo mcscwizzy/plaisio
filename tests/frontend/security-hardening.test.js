@@ -184,7 +184,7 @@ test("service worker precache contains the hardened shell modules and no private
   worker.listeners.get("install")({ waitUntil: (promise) => { installPromise = promise; } });
   await installPromise;
 
-  assert.equal(CURRENT_CACHE_VERSION, "v91");
+  assert.equal(CURRENT_CACHE_VERSION, "v92");
   assert.ok(CURRENT_SHELL_CACHE.length > 0);
   assert.ok(CURRENT_STATIC_CACHE.length > 0);
   assert.match(workerSource, /"\/static\/theme-init\.js"/);

@@ -698,6 +698,16 @@
   min-height: 44px;
 }
 
+.data-protection-options {
+  display: grid;
+  gap: 8px;
+}
+
+.data-protection-options button {
+  min-height: 44px;
+  text-align: left;
+}
+
 /* ---------- My Study navigation ---------- */
 .my-study-subnav {
   display: none;

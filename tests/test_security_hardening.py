@@ -203,11 +203,14 @@ def test_content_security_policy_is_restrictive_and_includes_remote_backend() ->
     assert directives["object-src"] == "object-src 'none'"
     assert directives["frame-ancestors"] == "frame-ancestors 'none'"
     assert directives["form-action"] == "form-action 'self'"
-    assert directives["script-src"] == "script-src 'self' https://cdn.apple-cloudkit.com"
+    assert directives["script-src"] == "script-src 'self'"
     assert "unsafe-inline" not in directives["script-src"]
     assert "unsafe-eval" not in policy
     assert "https://backend.example.com" in directives["connect-src"]
-    assert "https://login.microsoftonline.com" in directives["connect-src"]
+    assert "https://login.microsoftonline.com" not in directives["connect-src"]
+    assert "https://graph.microsoft.com" not in directives["connect-src"]
+    assert "https://api.apple-cloudkit.com" not in directives["connect-src"]
+    assert "apple-cloudkit.com" not in directives.get("frame-src", "")
 
 
 def test_security_headers_cover_html_static_https_and_private_responses(
@@ -220,7 +223,8 @@ def test_security_headers_cover_html_static_https_and_private_responses(
     assert "default-src 'self'" in csp
     assert "object-src 'none'" in csp
     assert "frame-ancestors 'none'" in csp
-    assert "script-src 'self' https://cdn.apple-cloudkit.com" in csp
+    assert "script-src 'self'" in csp
+    assert "cdn.apple-cloudkit.com" not in csp
     script_directive = next(part for part in csp.split("; ") if part.startswith("script-src"))
     assert "unsafe-inline" not in script_directive
     assert index.headers["x-content-type-options"] == "nosniff"

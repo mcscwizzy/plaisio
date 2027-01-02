@@ -14,6 +14,7 @@ def test_webkit_visible_word_study_lexicon_search_entry_and_rtl_concordance(webk
     with playwright_sync.sync_playwright() as playwright:
         browser = playwright.webkit.launch()
         context = browser.new_context(viewport={"width": 1366, "height": 900}, device_scale_factor=1)
+        context.add_init_script("try { localStorage.setItem('bhf-data-protection-onboarded', 'test'); } catch (error) {}")
         page = context.new_page()
         page.set_default_timeout(45000)
         page_errors: list[str] = []

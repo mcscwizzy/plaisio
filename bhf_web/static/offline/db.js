@@ -27,6 +27,7 @@
   const SNAPSHOT_STORES = PORTABLE_STORES;
   const REBUILDABLE_STORES = ["apiResponses", "translations", "canonicalObjects", "sources", "chapters", "searches"];
   const REQUIRED_OFFLINE_PACKS = ["study", "maps"];
+  const TRACKED_MUTATION_STORES = new Set(PORTABLE_STORES);
 
   let dbPromise = null;
 
@@ -111,12 +112,27 @@
     return withStore(storeName, "readonly", (store) => requestToPromise(store.get(id)));
   }
 
+  function notifyPersonalDataChanged(storeName) {
+    if (!TRACKED_MUTATION_STORES.has(storeName)) return;
+    try {
+      window.dispatchEvent(new CustomEvent("bhf:personal-data-changed", {
+        detail: { store: storeName },
+      }));
+    } catch (_error) {
+      // Backup scheduling is optional; saved data must still complete.
+    }
+  }
+
   async function put(storeName, value) {
-    return withStore(storeName, "readwrite", (store) => requestToPromise(store.put(value)));
+    const result = await withStore(storeName, "readwrite", (store) => requestToPromise(store.put(value)));
+    notifyPersonalDataChanged(storeName);
+    return result;
   }
 
   async function remove(storeName, id) {
-    return withStore(storeName, "readwrite", (store) => requestToPromise(store.delete(id)));
+    const result = await withStore(storeName, "readwrite", (store) => requestToPromise(store.delete(id)));
+    notifyPersonalDataChanged(storeName);
+    return result;
   }
 
   async function list(storeName) {

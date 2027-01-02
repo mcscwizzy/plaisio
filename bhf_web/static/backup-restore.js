@@ -19,12 +19,31 @@
   "use strict";
 
   const APP_ID = "bhf-bible-reader";
-  const SCHEMA_VERSIONS = [1, 2];
+  const SCHEMA_VERSIONS = [1, 2, 3];
   const PERSONAL_STORES = Object.freeze(["notes", "highlights", "savedStudies", "mapStudies"]);
   const PORTABLE_STORES = Object.freeze([...PERSONAL_STORES, "mutationQueue", "tombstones"]);
   const LEGACY_DEVICE_STORES = Object.freeze(["metadata"]);
   const SNAPSHOT_STORES = PORTABLE_STORES;
   const KNOWN_STORES = new Set([...PORTABLE_STORES, ...LEGACY_DEVICE_STORES]);
+  const PREFERENCE_KEYS = Object.freeze([
+    "bhf-theme",
+    "bhf-reader-appearance",
+    "bhf-reader-translation",
+    "bhf-reader-mode",
+    "bhf-reader-tabs",
+    "bhf-reader-speech-rate",
+    "bhf-reader-speech-voice",
+    "bhf-reader-speech-auto-next",
+    "bhf-companion-auto-open",
+    "bhf-companion-text-size",
+  ]);
+  const READING_PROGRESS_KEYS = Object.freeze([
+    "bhf-reader-location",
+    "bhf-recent-passages",
+    "bhf-app-section",
+    "bhf-mobile-section",
+  ]);
+  const MAX_PREFERENCE_VALUE_LENGTH = 250000;
   const STORE_LABELS = Object.freeze({
     notes: "Notes",
     highlights: "Highlights",
@@ -118,6 +137,26 @@
     }
   }
 
+  function validatePreferenceGroup(value, label, allowedKeys, errors) {
+    if (value === undefined) return;
+    if (!isObject(value)) {
+      errors.push(`The backup ${label} are not valid.`);
+      return;
+    }
+    for (const key of Object.keys(value)) {
+      if (!allowedKeys.includes(key)) {
+        errors.push(`The backup contains an unsupported ${label} entry: ${key}.`);
+        continue;
+      }
+      const entry = value[key];
+      if (typeof entry !== "string") {
+        errors.push(`The backup ${label} entry "${key}" is not valid.`);
+      } else if (entry.length > MAX_PREFERENCE_VALUE_LENGTH) {
+        errors.push(`The backup ${label} entry "${key}" is too large.`);
+      }
+    }
+  }
+
   function validateSnapshot(payload) {
     const errors = [];
     if (!isObject(payload)) {
@@ -150,7 +189,7 @@
         }
         validateStoreRecords(storeName, value, errors);
       }
-      if (schemaVersion === 2) {
+      if (schemaVersion === 2 || schemaVersion === 3) {
         for (const storeName of PORTABLE_STORES) {
           if (!Object.prototype.hasOwnProperty.call(payload.stores, storeName)) {
             errors.push(`The backup is incomplete: missing ${STORE_LABELS[storeName] || storeName}.`);
@@ -161,6 +200,10 @@
           errors.push("The backup contains no personal study stores.");
         }
       }
+    }
+    if (schemaVersion === 3) {
+      validatePreferenceGroup(payload.preferences, "preferences", PREFERENCE_KEYS, errors);
+      validatePreferenceGroup(payload.reading_progress, "reading progress", READING_PROGRESS_KEYS, errors);
     }
     return {
       ok: errors.length === 0,
@@ -191,6 +234,8 @@
       mutationQueue: 0,
       metadata: 0,
       tombstones: 0,
+      preferences: isObject(snapshot?.preferences) ? Object.keys(snapshot.preferences).length : 0,
+      readingProgress: isObject(snapshot?.reading_progress) ? Object.keys(snapshot.reading_progress).length : 0,
       personalRecords: 0,
       records: 0,
     };
@@ -232,6 +277,53 @@
     throw new Error("Backup restore is unavailable on this device. No records were changed.");
   }
 
+  function applyPreferenceGroup(target, values, allowedKeys, mode) {
+    const applied = [];
+    const removed = [];
+    if (!isObject(values)) return { applied, removed };
+    if (mode === "replace") {
+      for (const key of allowedKeys) {
+        if (Object.prototype.hasOwnProperty.call(values, key)) continue;
+        try {
+          if (typeof target.getItem === "function" && target.getItem(key) === null) continue;
+          target.removeItem(key);
+          removed.push(key);
+        } catch (_error) {
+          // A blocked or full storage must not hide a committed restore.
+        }
+      }
+    }
+    for (const key of allowedKeys) {
+      if (!Object.prototype.hasOwnProperty.call(values, key)) continue;
+      const value = values[key];
+      if (typeof value !== "string") continue;
+      try {
+        target.setItem(key, value);
+        applied.push(key);
+      } catch (_error) {
+        // A blocked or full storage must not hide a committed restore.
+      }
+    }
+    return { applied, removed };
+  }
+
+  function applyPreferences(storage, snapshot, mode = "merge") {
+    const target = getStorage(storage);
+    if (!target) {
+      return { applied_count: 0, removed_count: 0, applied_keys: [], removed_keys: [] };
+    }
+    const preferences = applyPreferenceGroup(target, snapshot?.preferences, PREFERENCE_KEYS, mode);
+    const progress = applyPreferenceGroup(target, snapshot?.reading_progress, READING_PROGRESS_KEYS, mode);
+    const appliedKeys = [...preferences.applied, ...progress.applied];
+    const removedKeys = [...preferences.removed, ...progress.removed];
+    return {
+      applied_count: appliedKeys.length,
+      removed_count: removedKeys.length,
+      applied_keys: appliedKeys,
+      removed_keys: removedKeys,
+    };
+  }
+
   function formatDateTime(value) {
     const date = new Date(value || "");
     if (Number.isNaN(date.getTime())) return "";
@@ -263,6 +355,8 @@
       filename: String(info.filename || ""),
       records: Number(info.records || 0),
       mode: String(info.mode || "backup"),
+      destination: String(info.destination || ""),
+      encrypted: info.encrypted === undefined ? undefined : Boolean(info.encrypted),
     };
     if (target) {
       try {
@@ -285,6 +379,8 @@
         filename: String(parsed.filename || ""),
         records: Number(parsed.records || 0),
         mode: String(parsed.mode || "backup"),
+        destination: String(parsed.destination || ""),
+        encrypted: parsed.encrypted === undefined ? undefined : Boolean(parsed.encrypted),
       };
     } catch (_error) {
       return null;
@@ -296,7 +392,15 @@
     const when = formatDateTime(info.at);
     if (!when) return "No backup created yet on this device";
     const records = info.records > 0 ? ` · ${formatRecordCount(info.records)}` : "";
-    return `${when}${records}`;
+    let target = "";
+    if (info.mode === "directory") {
+      target = ` · saved to ${info.destination || "backup folder"}`;
+    } else if (info.mode === "manual-export") {
+      target = info.encrypted === false
+        ? " · readable JSON file downloaded"
+        : " · encrypted backup file downloaded";
+    }
+    return `${when}${records}${target}`;
   }
 
   function showBackupStatus(message, kind = "info") {
@@ -362,6 +466,8 @@
         ["HEAR Journals", counts.hearJournals],
         [STORE_LABELS.mapStudies, counts.mapStudies],
         [STORE_LABELS.mutationQueue, counts.mutationQueue],
+        ["Preferences", counts.preferences],
+        ["Reading progress", counts.readingProgress],
       ];
       for (const [label, value] of items) {
         const row = document.createElement("span");
@@ -561,12 +667,15 @@
     PERSONAL_STORES,
     PORTABLE_STORES,
     SNAPSHOT_STORES,
+    PREFERENCE_KEYS,
+    READING_PROGRESS_KEYS,
     STORE_LABELS,
     LAST_BACKUP_KEY,
     isHearJournalRecord,
     validateSnapshot,
     parseBackupText,
     summarizeSnapshot,
+    applyPreferences,
     restoreSnapshot,
     formatDateTime,
     formatRecordCount,

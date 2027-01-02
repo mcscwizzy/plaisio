@@ -35,6 +35,7 @@ def _webkit_page(playwright, *, base_url: str, mobile: bool, block_service_worke
     if block_service_workers:
         options["service_workers"] = "block"
     context = browser.new_context(**options)
+    context.add_init_script("try { localStorage.setItem('bhf-data-protection-onboarded', 'test'); } catch (error) {}")
     page = context.new_page()
     page.set_default_timeout(45000)
     errors = {"console": [], "page": [], "requests": []}

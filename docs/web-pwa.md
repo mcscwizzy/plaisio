@@ -171,7 +171,7 @@ profiles therefore request the current research interface instead of reusing
 stale versions, while upgrades remove only old shell/static caches and preserve
 `bhf-api-v*` responses and IndexedDB personal study data (notes, highlights,
 saved studies, imported translations, and offline packs). The current shell
-cache is `bhf-shell-v91` and `bhf-static-v91`. Reader accessibility
+cache is `bhf-shell-v92` and `bhf-static-v92`. Reader accessibility
 refinements keep `20261228reader1` keys for `styles/fonts.css`,
 `styles/reader.css`, `reader-appearance.js`, and `htmx-lite.js`, and
 precache the self-hosted
@@ -191,35 +191,54 @@ navigation, an existing PWA upgrade on an iPhone-sized viewport, and the Phase
 ## Manage offline storage
 
 The settings sheet is grouped by task: **Reading & Appearance**, **Study &
-Research**, **Bible Translations**, **Offline & Storage**, **Backup & Restore**,
+Research**, **Bible Translations**, **Offline & Storage**, **Data & Backup**,
 **Help & About**, and **Advanced**. Only implemented settings are shown; help
 text and advanced controls stay behind progressive disclosure.
 
-**Backup & Restore** keeps personal study data device-local:
+**Data & Backup** keeps personal study data local-first and uses the user's
+own storage folder instead of a PLAISIO cloud account:
 
-- **Last successful backup** — shows the latest local backup time and record
-  count when known.
+- **Local storage** — shows that personal study data saves in this browser on
+  this device. Normal study saves never depend on backup availability.
+- **Backup destination** — shows the selected folder when the browser supports
+  persistent folder access, or states that folder backup is not available.
+- **Automatic backups** — explains whether automatic backups are on, need a
+  relative folder permission, or are unavailable. Restricted browsers keep
+  manual export and file import.
+- **Last successful backup**, **Backup status**, and **Encryption** — report
+  the last good backup, pending changes, failures, and passphrase encryption.
 - **Backup contents** — shows the current counts of notes, highlights, saved
-  passages, HEAR journals, and map studies.
-- **Create Backup** — downloads a JSON backup of notes, highlights, saved
-  passages, HEAR journals, and map studies. Downloaded translations, lexicon or
-  study packs, device-local offline pack installation metadata, caches, and
-  provider credentials are not included. The backup is not uploaded to a
-  PLAISIO account or cloud service.
-- **Restore Backup** — validates the file before showing a preview of its
-  contents. Empty, incomplete, malformed, invalid-ID, duplicate-ID, or
-  incompatible files are rejected before any record changes. **Merge
-  (recommended)** adds records from the backup and keeps newer records already
-  on this device, retaining conflict copies instead of silently overwriting
-  them. **Replace** deletes personal study records in the stores contained in
-  the backup and restores those records after an explicit warning. Older schema
-  version 1 backups remain compatible; stores omitted from a legacy backup are
-  preserved locally rather than cleared. Merge and Replace commit as a single
-  transaction or roll back together with an accurate error. Device-local
-  translation, research, map, and Lexicon pack installations are never imported
-  or cleared by a restore. While restoring, the dialog blocks dismissal and
-  duplicate submissions, and successful restores refresh open personal study
-  views.
+  passages, HEAR journals, and map studies. Backups also include preferences,
+  reading progress, tombstone deletion markers, and portable mutation metadata.
+- **Back Up Now** — writes an encrypted versioned backup file to the selected
+  folder when available. When the browser cannot use a persistent folder, it
+  downloads an encrypted portable backup file that asks for the backup
+  passphrase. Downloaded translations, lexicon or study packs, device-local
+  pack metadata, caches, credentials, browser filesystem handles, and private
+  podcast ingestion data are not included.
+- **Export readable JSON backup** — a separate, explicit option under
+  **Readable JSON backup (not encrypted)**. It writes an unencrypted file and
+  shows a privacy notice that anyone with the file can read personal data.
+- **Change Backup Location** — lets the user choose any writable folder,
+  including folders managed by iCloud Drive, OneDrive, Google Drive, Dropbox,
+  local storage, or external storage. PLAISIO does not authenticate with or
+  integrate directly with those providers; the operating system handles sync.
+- **Restore from Backup** — validates the file, verifies integrity, decrypts
+  encrypted backups when needed, shows a content summary, creates a recovery
+  snapshot of current data, and requires explicit confirmation. Empty,
+  incomplete, malformed, invalid-ID, duplicate-ID, corrupted, encrypted with a
+  wrong passphrase, or incompatible files are rejected before any record
+  changes. **Merge (recommended)** adds records from the backup and keeps newer
+  records already on this device, retaining conflict copies instead of silently
+  overwriting them. **Replace** deletes personal study records in the stores
+  contained in the backup and restores those records after an explicit warning.
+  Older plain schema version 1 and 2 backups and legacy encrypted `.bhfvault`
+  files remain compatible; stores omitted from a legacy backup are preserved
+  locally rather than cleared. Merge and Replace commit as a single transaction
+  or roll back together with an accurate error. Device-local translation,
+  research, map, and Lexicon pack installations are never imported or cleared
+  by a restore. While restoring, the dialog blocks dismissal and duplicate
+  submissions, and successful restores refresh open personal study views.
 
 The **Offline & Storage** and **Advanced** sections provide:
 
@@ -243,17 +262,17 @@ The **Offline & Storage** and **Advanced** sections provide:
 - **Clear offline cache** — removes rebuildable cache entries while preserving
   notes, highlights, saved work, queued map mutations, and device-imported
   translations.
-- **Encrypted study vault** — downloads or restores an end-to-end encrypted
-  portable copy of notes, highlights, saved studies, and map studies. Restores
-  merge newer records and retain an explicit conflict copy if needed.
+- **Optional encrypted vault file** — exports or opens an older `.bhfvault`
+  end-to-end encrypted portable copy with a passphrase. Restores merge newer
+  records and retain an explicit conflict copy if needed.
 - **Share notes and studies** — sends a readable copy to Apple Notes, Google
   Keep, or another installed sharing target. This is an export, not two-way
   sync.
-- **Cloud study sync** — synchronizes the encrypted vault with configured
-  OneDrive or iCloud/CloudKit accounts. A deployment must enable a provider
-  before its connection control becomes available.
 
-Exported snapshots intentionally exclude provider credentials.
+Backup files use the versioned `plaisio-backup` format with a device-specific
+identifier, integrity digest, and rolling per-device history. Exported snapshots
+intentionally exclude provider credentials, filesystem handles, and device
+secrets.
 
 ## Updates and stale content
 
@@ -265,11 +284,13 @@ when the shell or installed data packs need to be rebuilt.
 
 ## Privacy and data boundaries
 
-- PWA storage belongs to the current browser profile and origin until the user
-  explicitly creates a Study Vault or connects a configured cloud provider.
-- Cloud providers receive the encrypted Study Vault, not the passphrase or PLAISIO
-  AI credentials. Apple Notes and Google Keep receive only the readable copy a
-  person explicitly shares.
+- PWA storage belongs to the current browser profile and origin. PLAISIO saves
+  personal study data locally and does not require an account or cloud service.
+- If the user selects a backup folder inside a provider such as iCloud Drive,
+  OneDrive, Google Drive, or Dropbox, that provider receives the backup file
+  from the operating system. Automatic folder backups are encrypted with the
+  user's passphrase; the provider never receives the passphrase. Apple Notes
+  and Google Keep receive only the readable copy a person explicitly shares.
 - Device-imported translations and offline records are not included in Git or
   a Docker image.
 - Imported Bible translations remain entirely device-local. Offline Word Study
@@ -307,5 +328,5 @@ complete.
 cache data, checks for a new shell, and reloads the app. Reload all PLAISIO windows
 if one still shows the old shell. Refresh the data packs afterward if needed.
 
-For provider configuration, encryption details, and recovery guidance, see
-[Study Vault Sync](study-vault-sync.md).
+For backup format, encryption details, and recovery guidance, see
+[Local Data & Backup](study-vault-sync.md).

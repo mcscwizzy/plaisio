@@ -67,6 +67,7 @@ def test_webkit_reader_alignment_confirmation_mobile_and_reference_only_requests
             viewport={"width": 1366, "height": 900},
             device_scale_factor=1,
         )
+        context.add_init_script("try { localStorage.setItem('bhf-data-protection-onboarded', 'test'); } catch (error) {}")
         page = context.new_page()
         page.set_default_timeout(45000)
         page_errors: list[str] = []

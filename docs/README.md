@@ -23,8 +23,8 @@ PLAISIO, BHF, and CKL.
   workflow, installation, and offline behavior.
 - [Install and run with Docker](docker.md) — local install, configuration,
   persistent data, updates, and operations.
-- [Study Vault Sync](study-vault-sync.md) — personal study record backup and
-  optional encrypted sync.
+- [Local Data & Backup](study-vault-sync.md) — personal study record backup,
+  user-selected backup folders, encryption, and restore guidance.
 - [Tyndale Open Study Notes](tyndale-study-notes.md) — active, separately
   attributed notes service and reader.
 - [Word study](word-study.md), [Maps and archaeology](archaeology.md),
@@ -41,6 +41,9 @@ PLAISIO, BHF, and CKL.
 
 - [PLAISIO architecture](architecture.md) — runtime, evidence flow, services,
   and packaging boundaries.
+- [Local-first Data & Backup report](local-data-backup-report.md) —
+  provider-agnostic backup architecture, migration, verification, and deferred
+  browser checks.
 - [Local build and development](local-development.md) — setup, databases,
   tests, packaging, and maintainer tools.
 - [Frontend and backend routing](deployment-routing.md) — same-origin and
@@ -50,7 +53,7 @@ PLAISIO, BHF, and CKL.
   and [UI-07A contrast polish](ui-modernization/ui07a/contrast-polish-report.md)
   — current reader/Study Companion layout and accessibility checks.
 - [UI refinement acceptance report](ui-refinement-acceptance-report.md) —
-  built-in How to Use PLAISIO guide, grouped Settings, Backup & Restore, My
+  built-in How to Use PLAISIO guide, grouped Settings, Data & Backup, My
   Study navigation, responsive/accessibility polish, before/after screenshots,
   and verification evidence.
 - [GUI duplication audit and remediation](gui-duplication-audit-report.md)

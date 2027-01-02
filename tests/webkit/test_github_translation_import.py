@@ -46,6 +46,7 @@ def test_webkit_github_translation_import_and_offline_reading(webkit_base_url):
     with playwright_sync.sync_playwright() as playwright:
         browser = playwright.webkit.launch()
         context = browser.new_context(service_workers="block")
+        context.add_init_script("try { localStorage.setItem('bhf-data-protection-onboarded', 'test'); } catch (error) {}")
         page = context.new_page()
         page.set_default_timeout(45000)
         page_errors: list[str] = []

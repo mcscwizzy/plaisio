@@ -42,14 +42,10 @@ PRIVATE_PATH_PREFIXES = (
     "/api/map-notes",
     "/research/naked-bible/editorial-preview",
 )
-# Third-party origins used by existing optional features (map tiles, study
-# vault OneDrive and CloudKit). Static scripts remain same-origin except the
-# optional CloudKit loader already referenced by study-vault.js.
+# Third-party origins used by existing optional features (map tiles and
+# user-initiated translation downloads). Local data backups use the user's
+# filesystem folder and do not require cloud-provider origins.
 BASE_CONNECT_SRC_ORIGINS = (
-    "https://login.microsoftonline.com",
-    "https://graph.microsoft.com",
-    "https://api.apple-cloudkit.com",
-    "https://cdn.apple-cloudkit.com",
     # User-initiated direct XML downloads for the third-party GitHub translation
     # import feature. PLAISIO never proxies these requests through its servers.
     "https://raw.githubusercontent.com",
@@ -138,12 +134,12 @@ def build_content_security_policy(extra_connect_origins: tuple[str, ...] | list[
             "object-src 'none'",
             "frame-ancestors 'none'",
             "form-action 'self'",
-            "script-src 'self' https://cdn.apple-cloudkit.com",
+            "script-src 'self'",
             "style-src 'self' 'unsafe-inline'",
             "img-src 'self' data: blob: https:",
             "font-src 'self' data:",
             f"connect-src {' '.join(connect_sources)}",
-            "frame-src 'self' https://*.apple-cloudkit.com https://appleid.apple.com",
+            "frame-src 'self'",
             "manifest-src 'self'",
             "worker-src 'self'",
         )

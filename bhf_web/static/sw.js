@@ -1,4 +1,4 @@
-const CACHE_VERSION = "v91";
+const CACHE_VERSION = "v92";
 const SHELL_CACHE = `bhf-shell-${CACHE_VERSION}`;
 const STATIC_CACHE = `bhf-static-${CACHE_VERSION}`;
 // Shell-only release. Keep the existing offline API and pack responses.
@@ -33,6 +33,7 @@ const STATIC_ASSETS = [
   "/static/offline/db.js?v=20261231ui1",
   "/static/backup-restore.js?v=20261231ui1",
   "/static/study-vault.js?v=20261219brand1",
+  "/static/data-backup.js?v=20270101data1",
   "/static/api/backend-routing.js?v=20260822a",
   "/static/api/http.js?v=20261227lx6",
   "/static/htmx-status.js?v=20260820a",
@@ -112,6 +113,7 @@ const STATIC_ASSETS = [
   "/static/offline/db.js",
   "/static/backup-restore.js",
   "/static/study-vault.js",
+  "/static/data-backup.js",
   "/static/github-translation-import.js",
   "/static/lexicon-alignment.js",
   "/static/lexicon-interlinear.js",

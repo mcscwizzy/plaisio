@@ -37,11 +37,11 @@ Vercel/deployment/production markers in
 `SecurityHeadersMiddleware` adds headers to every HTTP response:
 
 - `Content-Security-Policy` with `default-src 'self'`, `object-src 'none'`,
-  `frame-ancestors 'none'`, `form-action 'self'`, strict `script-src 'self'
-  https://cdn.apple-cloudkit.com`, `style-src 'self' 'unsafe-inline'`,
-  `img-src 'self' data: blob: https:`, and `connect-src` limited to the app,
-  configured remote backend origin, and the existing optional study-vault
-  endpoints (OneDrive/Graph and CloudKit).
+  `frame-ancestors 'none'`, `form-action 'self'`, strict `script-src 'self'`,
+  `style-src 'self' 'unsafe-inline'`, `img-src 'self' data: blob: https:`, and
+  `connect-src` limited to the app and any configured remote backend origin.
+  The retired OneDrive/Graph and CloudKit provider origins were removed when
+  local-first Data & Backup replaced Cloud Sync.
 - `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
   `Referrer-Policy: strict-origin-when-cross-origin`, and a restrictive
   `Permissions-Policy`.

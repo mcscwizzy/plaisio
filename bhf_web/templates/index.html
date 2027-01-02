@@ -24,6 +24,7 @@
   <script src="{{ static_asset('/offline/db.js') }}?v=20261231ui1" defer></script>
   <script src="{{ static_asset('/backup-restore.js') }}?v=20261231ui1" defer></script>
   <script src="{{ static_asset('/study-vault.js') }}?v=20261219brand1" defer></script>
+  <script src="{{ static_asset('/data-backup.js') }}?v=20270101data1" defer></script>
   <script src="{{ static_asset('/api/backend-routing.js') }}?v=20260822a" defer></script>
   <script src="{{ static_asset('/api/http.js') }}?v=20261227lx6" defer></script>
   <script src="{{ static_asset('/htmx-status.js') }}?v=20260820a" defer></script>
@@ -1114,19 +1115,24 @@
             <progress class="lexicon-offline-progress" data-lexicon-offline-progress data-testid="lexicon-offline-progress" max="100" value="0" aria-label="Offline lexicon download progress" hidden></progress>
             <p class="lexicon-offline-progress-text" data-lexicon-offline-progress-text aria-live="polite" hidden></p>
             <p class="lexicon-offline-error" data-lexicon-offline-error data-testid="lexicon-offline-error" role="alert" hidden></p>
-            <p id="lexicon-offline-privacy" class="lexicon-offline-note">Only public lexical data is stored for offline use. Imported Bible translations, notes, highlights, saved passages, and other personal study data remain device-local and are never uploaded or synchronized. Removing the offline lexicon deletes only the lexical pack and never deletes your personal study data.</p>
+            <p id="lexicon-offline-privacy" class="lexicon-offline-note">Only public lexical data is stored for offline use. Imported Bible translations and personal study data stay on this device and are never uploaded or synchronized by PLAISIO. If you choose a backup folder, PLAISIO writes only your encrypted backup file there. Removing the offline lexicon deletes only the lexical pack and never deletes your personal study data.</p>
             <p class="lexicon-offline-note">Offline scope: the pack includes the committed lexical dataset and expanded source depth. Semantic domains, curated CKL research links, and other online-only content remain unavailable offline.</p>
           </div>
         </section>
 
         <section class="reader-settings-group reader-settings-backup" aria-labelledby="settings-backup-title" data-settings-section="backup">
           <div class="reader-settings-group-heading">
-            <p class="eyebrow">5 · Backup</p>
-            <h3 id="settings-backup-title">Backup &amp; Restore</h3>
-            <p>Your notes, highlights, saved passages, HEAR journals, and map studies stay on this device. Backups are plain files you control.</p>
+            <p class="eyebrow">5 · Data</p>
+            <h3 id="settings-backup-title">Data &amp; Backup</h3>
+            <p>Your personal study data saves on this device as you work. Choose where PLAISIO keeps backups; your operating system and storage provider can sync that folder between devices.</p>
           </div>
           <div class="backup-summary" data-backup-summary>
+            <p class="backup-summary-line"><strong>Local storage:</strong> <span data-local-storage-status>Saved in this browser on this device</span></p>
+            <p class="backup-summary-line"><strong>Backup destination:</strong> <span data-backup-destination>No backup folder selected</span></p>
+            <p class="backup-summary-line"><strong>Automatic backups:</strong> <span data-auto-backup-status data-auto-backup-state="off">Checking...</span></p>
             <p class="backup-summary-line"><strong>Last successful backup:</strong> <span data-last-backup-status>No backup created yet on this device</span></p>
+            <p class="backup-summary-line"><strong>Backup status:</strong> <span data-backup-pending-status data-backup-state="empty">No backup created yet</span></p>
+            <p class="backup-summary-line"><strong>Encryption:</strong> <span data-backup-encryption-status>Checking...</span></p>
             <div class="backup-contents" aria-label="Backup contents">
               <p class="backup-contents-title">Backup contents</p>
               <ul class="backup-contents-list" data-backup-contents-list>
@@ -1138,25 +1144,51 @@
               </ul>
             </div>
           </div>
-          <button type="button" class="reader-setting-action" data-offline-snapshot-export data-backup-create data-testid="offline-snapshot-export">
+          <p class="field-help" data-auto-backup-explanation hidden></p>
+          <button type="button" class="reader-setting-action" data-offline-snapshot-export data-backup-now data-backup-create data-testid="offline-snapshot-export">
             <span class="reader-setting-copy">
-              <span class="reader-setting-title">Create Backup <span class="settings-help" tabindex="0" role="img" aria-label="Help: Download a JSON backup of your personal study records. The file is not encrypted and stays under your control." data-tooltip="Download a JSON backup of your personal study records. The file is not encrypted and stays under your control.">?</span></span>
-              <span class="reader-setting-status" data-offline-snapshot-export-status>Save notes, highlights, saved passages, and HEAR journals to a local file</span>
+              <span class="reader-setting-title">Back Up Now <span class="settings-help" tabindex="0" role="img" aria-label="Help: Write an encrypted backup to your chosen folder, or download an encrypted portable backup file when no folder is configured or the browser cannot choose a folder." data-tooltip="Write an encrypted backup to your chosen folder, or download an encrypted portable backup file when no folder is configured or the browser cannot choose a folder.">?</span></span>
+              <span class="reader-setting-status" data-offline-snapshot-export-status>Save a portable encrypted backup copy that you control</span>
             </span>
-            <span class="reader-setting-value" data-offline-snapshot-export-label>Create</span>
+            <span class="reader-setting-value" data-offline-snapshot-export-label>Back Up</span>
+          </button>
+          <button type="button" class="reader-setting-action" data-backup-location data-testid="backup-location">
+            <span class="reader-setting-copy">
+              <span class="reader-setting-title">Change Backup Location <span class="settings-help" tabindex="0" role="img" aria-label="Help: Choose any writable folder, including a folder inside iCloud Drive, OneDrive, Google Drive, Dropbox, local storage, or external storage." data-tooltip="Choose any writable folder, including a folder inside iCloud Drive, OneDrive, Google Drive, Dropbox, local storage, or external storage.">?</span></span>
+              <span class="reader-setting-status">Choose a folder managed by your operating system or storage provider</span>
+            </span>
+            <span class="reader-setting-value">Choose</span>
+          </button>
+          <button type="button" class="reader-setting-action" data-backup-reconnect data-testid="backup-reconnect" hidden>
+            <span class="reader-setting-copy">
+              <span class="reader-setting-title">Reconnect backup folder</span>
+              <span class="reader-setting-status">Restore access after a browser permission change</span>
+            </span>
+            <span class="reader-setting-value">Reconnect</span>
           </button>
           <button type="button" class="reader-setting-action" data-offline-snapshot-import data-backup-restore data-testid="offline-snapshot-import">
             <span class="reader-setting-copy">
-              <span class="reader-setting-title">Restore Backup <span class="settings-help" tabindex="0" role="img" aria-label="Help: Choose a PLAISIO backup file, review its contents, then merge it or replace this device's records." data-tooltip="Choose a PLAISIO backup file, review its contents, then merge it or replace this device's records.">?</span></span>
+              <span class="reader-setting-title">Restore from Backup <span class="settings-help" tabindex="0" role="img" aria-label="Help: Choose a PLAISIO backup file, review its contents, then merge it or replace this device's records." data-tooltip="Choose a PLAISIO backup file, review its contents, then merge it or replace this device's records.">?</span></span>
               <span class="reader-setting-status" data-offline-snapshot-import-status>Review a backup before merging or replacing</span>
             </span>
             <span class="reader-setting-value" data-offline-snapshot-import-label>Restore</span>
           </button>
-          <input type="file" class="reader-setting-file-input" data-offline-snapshot-file accept="application/json,.json" hidden>
+          <input type="file" class="reader-setting-file-input" data-offline-snapshot-file accept="application/json,.json,.bhfvault,.bhfbackup" hidden>
           <p class="backup-status-message" data-backup-status role="status" aria-live="polite"></p>
           <details class="backup-encrypted-details">
-            <summary>Optional encrypted backup (.bhfvault)</summary>
-            <p class="field-help">Encrypt a copy with a passphrase before storing or sharing it. PLAISIO cannot recover a lost passphrase.</p>
+            <summary>Readable JSON backup (not encrypted)</summary>
+            <p class="field-help">Privacy notice: a readable JSON backup file is not encrypted. Anyone who gets the file can read your notes, highlights, saved studies, preferences, and reading progress. Choose this option only when you accept an unencrypted file. Back Up Now encrypts backups with your passphrase.</p>
+            <button type="button" class="reader-setting-action" data-backup-readable-export data-testid="backup-readable-export">
+              <span class="reader-setting-copy">
+                <span class="reader-setting-title">Export readable JSON backup</span>
+                <span class="reader-setting-status">Unencrypted file: anyone with the file can read your personal data</span>
+              </span>
+              <span class="reader-setting-value">Export</span>
+            </button>
+          </details>
+          <details class="backup-encrypted-details">
+            <summary>Optional encrypted vault file (.bhfvault)</summary>
+            <p class="field-help">Export or restore an older encrypted vault file with a passphrase. PLAISIO cannot recover a lost passphrase.</p>
             <button type="button" class="reader-setting-action" data-study-vault-export data-vault-status="study-vault-status" data-vault-label="study-vault-label" data-testid="study-vault-export">
               <span class="reader-setting-copy">
                 <span class="reader-setting-title">Back up encrypted study vault</span>
@@ -1166,8 +1198,8 @@
             </button>
             <button type="button" class="reader-setting-action" data-study-vault-import data-vault-status="study-vault-import-status" data-vault-label="study-vault-import-label" data-testid="study-vault-import">
               <span class="reader-setting-copy">
-                <span class="reader-setting-title">Restore encrypted study vault</span>
-                <span class="reader-setting-status" data-study-vault-import-status>Unlock with its passphrase</span>
+                <span class="reader-setting-title">Open encrypted vault file</span>
+                <span class="reader-setting-status" data-study-vault-import-status>Uses Restore from Backup with its passphrase</span>
               </span>
               <span class="reader-setting-value" data-study-vault-import-label>Restore</span>
             </button>
@@ -1179,7 +1211,7 @@
               <span class="reader-setting-value" data-study-vault-share-label>Share</span>
             </button>
           </details>
-          <p class="backup-device-note">Backups include personal study records only. Downloaded translation files, study packs, and app caches are not included. Nothing is uploaded to a PLAISIO account or cloud service.</p>
+          <p class="backup-device-note">Backups include personal study records, preferences, reading progress, and deletion markers. Downloaded translation files, study packs, app caches, credentials, filesystem handles, and private podcast ingestion data are not included. PLAISIO does not upload personal study data to its own servers or accounts. If you choose a backup folder inside iCloud Drive, OneDrive, Google Drive, or Dropbox, that provider syncs your encrypted backup file under its own terms.</p>
         </section>
 
         <section class="reader-settings-group" aria-labelledby="settings-help-title" data-settings-section="help">
@@ -1207,7 +1239,7 @@
           <div class="reader-settings-group-heading">
             <p class="eyebrow">7 · Advanced</p>
             <h3 id="settings-advanced-title">Advanced</h3>
-            <p>Diagnostics, offline change queue, and encrypted vault sync.</p>
+            <p>Diagnostics and offline change queue.</p>
           </div>
           <button type="button" class="reader-setting-action" data-offline-sync-retry data-testid="offline-sync-retry">
             <span class="reader-setting-copy">
@@ -1221,17 +1253,6 @@
             <div class="offline-sync-list" data-offline-sync-list data-testid="offline-sync-list">
               <p class="offline-sync-empty">No queued offline changes.</p>
             </div>
-          </details>
-          <details class="offline-readiness-details vault-sync-details" data-study-vault-details>
-            <summary>Cloud vault sync <span class="settings-help" tabindex="0" role="img" aria-label="Help: Sync the same encrypted vault through OneDrive or iCloud after connecting an account. The service never receives your vault passphrase." data-tooltip="Sync the same encrypted vault through OneDrive or iCloud after connecting an account. The service never receives your vault passphrase.">?</span></summary>
-            <p class="field-help">OneDrive and iCloud store an encrypted vault, never its passphrase. Apple Notes and Google Keep receive readable shared copies only; they do not provide two-way sync.</p>
-            <div class="vault-provider-actions">
-              <button type="button" class="secondary" data-vault-onedrive-connect data-testid="vault-onedrive-connect" title="Connect the OneDrive app folder where PLAISIO will store its encrypted vault.">Connect OneDrive</button>
-              <button type="button" class="secondary" data-vault-onedrive-sync data-vault-status="study-vault-status" data-vault-label="study-vault-label" data-testid="vault-onedrive-sync" disabled title="Upload or download the current encrypted vault after OneDrive is connected.">Sync encrypted vault</button>
-              <button type="button" class="secondary" data-vault-cloudkit-connect data-testid="vault-cloudkit-connect" title="Connect the private iCloud database for this study vault.">Connect iCloud</button>
-              <button type="button" class="secondary" data-vault-cloudkit-sync data-vault-status="study-vault-status" data-vault-label="study-vault-label" data-testid="vault-cloudkit-sync" disabled title="Upload or download the current encrypted vault after iCloud is connected.">Sync encrypted vault</button>
-            </div>
-            <span id="study-vault-cloudkit-signin" class="field-help"></span>
           </details>
         </section>
       </div>
@@ -1262,7 +1283,7 @@
         <a href="#guide-notes-highlights" data-guide-jump="notes-highlights">Notes &amp; Highlights</a>
         <a href="#guide-hear-journals" data-guide-jump="hear-journals">HEAR Journals</a>
         <a href="#guide-offline" data-guide-jump="offline">Offline Reading &amp; Research</a>
-        <a href="#guide-backup" data-guide-jump="backup">Backup &amp; Restore</a>
+        <a href="#guide-backup" data-guide-jump="backup">Data &amp; Backup</a>
         <a href="#guide-accessibility" data-guide-jump="accessibility">Reader Accessibility</a>
       </nav>
       <div class="plaisio-guide-body" data-guide-body>
@@ -1420,16 +1441,18 @@
           </div>
         </details>
         <details class="guide-section" id="guide-backup" data-guide-section="backup">
-          <summary><span class="guide-section-number">15</span><span><strong>Backing Up and Restoring Personal Study Data</strong><small>Create a local backup, then restore it safely.</small></span></summary>
+          <summary><span class="guide-section-number">15</span><span><strong>Backing Up and Restoring Personal Study Data</strong><small>Choose a backup folder, then restore safely.</small></span></summary>
           <div class="guide-content">
             <ol class="guide-steps">
-              <li>Open <strong>Settings → Backup &amp; Restore</strong> and choose <strong>Create Backup</strong>. PLAISIO downloads a JSON file with your notes, highlights, saved passages, HEAR journals, and map studies.</li>
-              <li>To restore, choose <strong>Restore Backup</strong>, select the file, and review its contents and counts.</li>
+              <li>Open <strong>Settings → Data &amp; Backup</strong>. Your notes, highlights, saved passages, HEAR journals, and map studies save on this device automatically.</li>
+              <li>Choose <strong>Change Backup Location</strong> to select any writable folder, such as a folder in iCloud Drive, OneDrive, Google Drive, Dropbox, local storage, or external storage. Your operating system syncs that folder; PLAISIO does not connect to a cloud account.</li>
+              <li>When this browser cannot write to a folder automatically, choose <strong>Back Up Now</strong> to download a backup file, then save it through your device's Files interface.</li>
+              <li>To restore, choose <strong>Restore from Backup</strong>, select the file, and review its contents and counts. PLAISIO saves a recovery snapshot of current data before restoring.</li>
               <li><strong>Merge (recommended)</strong> keeps newer records on this device, adds records from the backup, and keeps conflicting copies under new IDs.</li>
               <li><strong>Replace</strong> deletes personal study records currently on this device and restores exactly what is in the backup. Use it only when you are sure.</li>
             </ol>
-            <p class="guide-note">Invalid or incompatible files are rejected before anything changes. Your personal study data stays device-local; no account is required.</p>
-            <figure class="guide-figure"><img src="{{ static_asset('/guide/backup.png') }}?v=20261231ui1" alt="Backup and Restore section in Settings showing backup contents and Create Backup." loading="lazy"><figcaption>Backup &amp; Restore shows what is included and when your last backup ran.</figcaption></figure>
+            <p class="guide-note">Invalid or incompatible files are rejected before anything changes, including corrupted or incomplete files. Your personal study data stays on this device; no account is required.</p>
+            <figure class="guide-figure"><img src="{{ static_asset('/guide/backup.png') }}?v=20261231ui1" alt="Data and Backup section in Settings showing backup status and Back Up Now." loading="lazy"><figcaption>Data &amp; Backup shows where backups are stored, when the last backup ran, and whether changes are pending.</figcaption></figure>
           </div>
         </details>
         <details class="guide-section" id="guide-accessibility" data-guide-section="accessibility">
@@ -1450,7 +1473,7 @@
     <form method="dialog" class="backup-restore-panel">
       <header class="backup-restore-header">
         <div>
-          <p class="eyebrow">Backup &amp; Restore</p>
+          <p class="eyebrow">Restore from Backup</p>
           <h2 id="backup-restore-title">Restore personal study backup</h2>
         </div>
         <button type="button" class="secondary backup-restore-close" data-backup-restore-close aria-label="Close restore backup">×</button>
@@ -1468,7 +1491,7 @@
           <span><strong>Replace</strong><small>Deletes personal study records currently on this device, then restores exactly what is in this backup. Use only if you are sure.</small></span>
         </label>
       </fieldset>
-      <p class="backup-device-note">Personal study data stays on this device. PLAISIO does not upload it to an account or cloud service.</p>
+      <p class="backup-device-note">PLAISIO saves a recovery snapshot of current data on this device before restoring. PLAISIO does not upload personal study data to its own servers or accounts.</p>
       <p class="backup-restore-error" role="alert" data-backup-restore-error hidden></p>
       <div class="dialog-actions">
         <button type="button" class="secondary" data-backup-restore-cancel>Cancel</button>
@@ -1527,10 +1550,29 @@
       </footer>
     </div>
   </dialog>
+  <dialog id="data-protection-dialog" class="backup-restore-dialog data-protection-dialog" data-data-protection-dialog aria-labelledby="data-protection-title">
+    <div class="backup-restore-panel">
+      <header class="backup-restore-header">
+        <div>
+          <p class="eyebrow">Personal data protection</p>
+          <h2 id="data-protection-title">Set up personal data protection</h2>
+        </div>
+        <button type="button" class="secondary backup-restore-close" data-data-protection-close aria-label="Close personal data protection setup">×</button>
+      </header>
+      <p data-data-protection-guidance>Your personal study data belongs to you. Choose where PLAISIO stores your backups. We recommend using a folder in iCloud Drive, OneDrive, or another cloud-backed directory to keep your backups accessible across your devices.</p>
+      <div class="data-protection-options">
+        <button type="button" class="secondary" data-data-protection-start data-testid="data-protection-start">Start fresh and configure a backup destination</button>
+        <button type="button" class="secondary" data-data-protection-restore data-testid="data-protection-restore">Restore from an existing PLAISIO backup</button>
+        <button type="button" class="secondary" data-data-protection-skip data-testid="data-protection-skip">Continue without an external backup</button>
+      </div>
+      <p class="field-help" data-data-protection-status role="status" aria-live="polite"></p>
+      <p class="backup-device-note">This setup is optional. You can change it later in Settings → Data &amp; Backup. PLAISIO does not require an account or a backup. If you choose a folder synced by iCloud Drive, OneDrive, Google Drive, or Dropbox, that provider syncs your encrypted backup file.</p>
+    </div>
+  </dialog>
   <dialog class="study-vault-passphrase-dialog" data-study-vault-passphrase-dialog aria-labelledby="study-vault-passphrase-title">
     <form method="dialog">
-      <h2 id="study-vault-passphrase-title">Unlock study vault</h2>
-      <p class="field-help">This passphrase encrypts your vault before it leaves this device. PLAISIO cannot recover it.</p>
+      <h2 id="study-vault-passphrase-title">Backup passphrase</h2>
+      <p class="field-help">This passphrase encrypts your backups before they leave this device. PLAISIO cannot recover it.</p>
       <label>
         <span>Passphrase</span>
         <input type="password" autocomplete="new-password" minlength="12" data-study-vault-passphrase required>

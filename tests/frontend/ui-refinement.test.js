@@ -22,7 +22,7 @@ test("settings present seven ordered task sections while preserving existing con
     "Study &amp; Research",
     "Bible Translations",
     "Offline &amp; Storage",
-    "Backup &amp; Restore",
+    "Data &amp; Backup",
     "Help &amp; About",
     "Advanced",
   ]) {
@@ -49,16 +49,29 @@ test("settings present seven ordered task sections while preserving existing con
     'data-testid="study-vault-export"',
     'data-testid="study-vault-import"',
     'data-testid="offline-sync-retry"',
-    'data-vault-onedrive-connect',
-    'data-vault-cloudkit-connect',
+    'data-backup-now',
+    'data-backup-location',
+    'data-backup-reconnect',
+    'data-backup-destination',
+    'data-local-storage-status',
+    'data-auto-backup-status',
+    'data-backup-pending-status',
+    'data-backup-encryption-status',
+    'data-auto-backup-explanation',
   ]) {
     assert.ok(indexSource.includes(hook), `settings lost existing hook ${hook}`);
   }
   assert.ok(indexSource.includes("data-lexicon-offline-status"));
   assert.ok(indexSource.includes('id="lexicon-offline-privacy"'));
   assert.ok(indexSource.includes("data-offline-snapshot-file"));
-  assert.ok(indexSource.includes("data-study-vault-details"));
-  assert.ok(indexSource.includes("vault-sync-details"));
+  assert.ok(indexSource.includes("data-data-protection-dialog"));
+  assert.ok(indexSource.includes("Your personal study data belongs to you. Choose where PLAISIO stores your backups."));
+  assert.ok(indexSource.includes("Continue without an external backup"));
+  assert.equal(indexSource.includes("data-vault-onedrive-connect"), false);
+  assert.equal(indexSource.includes("data-vault-cloudkit-connect"), false);
+  assert.equal(indexSource.includes("data-vault-onedrive-sync"), false);
+  assert.equal(indexSource.includes("data-vault-cloudkit-sync"), false);
+  assert.equal(indexSource.includes("Cloud vault sync"), false);
   assert.ok(indexSource.indexOf("data-settings-section=\"backup\"") < indexSource.indexOf("data-settings-section=\"help\""));
   assert.ok(indexSource.indexOf("data-settings-section=\"help\"") < indexSource.indexOf("data-settings-section=\"advanced\""));
 });
@@ -124,12 +137,14 @@ test("built-in guide contains all sixteen required expandable topics and offline
 
 test("guide and refinement assets are imported and precached for offline upgrades", () => {
   assert.ok(styleSource.includes('./styles/guide.css?v=20261231ui1'));
-  assert.ok(swSource.includes('const CACHE_VERSION = "v91"'));
+  assert.ok(swSource.includes('const CACHE_VERSION = "v92"'));
   for (const asset of [
     "/static/styles/guide.css?v=20261231ui1",
     "/static/styles/guide.css",
     "/static/backup-restore.js?v=20261231ui1",
     "/static/backup-restore.js",
+    "/static/data-backup.js?v=20270101data1",
+    "/static/data-backup.js",
     "/static/user-guide.js?v=20261231ui1",
     "/static/user-guide.js",
     "/static/offline/db.js?v=20261231ui1",
@@ -149,13 +164,14 @@ test("backup and restore dialog explains merge and replace with validation and d
   assert.match(indexSource, /data-last-backup-status/);
   assert.match(indexSource, /Last successful backup/);
   assert.match(indexSource, /Backup contents/);
-  assert.match(indexSource, /Create Backup/);
-  assert.match(indexSource, /Restore Backup/);
+  assert.match(indexSource, /Back Up Now/);
+  assert.match(indexSource, /Restore from Backup/);
   assert.match(indexSource, /name="backup-restore-mode" value="merge" checked/);
   assert.match(indexSource, /name="backup-restore-mode" value="replace"/);
   assert.match(indexSource, /Merge \(recommended\)/);
   assert.match(indexSource, /Deletes personal study records currently on this device/);
-  assert.match(indexSource, /Nothing is uploaded to a PLAISIO account or cloud service/);
+  assert.match(indexSource, /PLAISIO does not upload personal study data to its own servers or accounts/);
+  assert.match(indexSource, /iCloud Drive, OneDrive, Google Drive, or Dropbox/);
   assert.match(indexSource, /data-backup-restore-error/);
   assert.match(indexSource, /data-backup-contents-list/);
   assert.ok(indexSource.includes("HEAR Journals"));
