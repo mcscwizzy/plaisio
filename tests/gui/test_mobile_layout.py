@@ -158,7 +158,7 @@ def test_reader_settings_sheet_does_not_scroll_horizontally(driver, wait, base_u
 
     wait.until(EC.element_to_be_clickable((By.CSS_SELECTOR, '[data-testid="reader-controls-trigger"]'))).click()
     sheet = wait.until(EC.visibility_of_element_located((By.CSS_SELECTOR, "#reader-controls-sheet[open]")))
-    sheet.find_element(By.CSS_SELECTOR, ".vault-sync-details summary").click()
+    sheet.find_element(By.CSS_SELECTOR, "[data-settings-section=\"backup\"] details summary").click()
 
     widths = driver.execute_script(
         """

@@ -179,10 +179,10 @@ changed by the repository owner:
   If a multi-user or high-traffic deployment is planned, add an authenticated
   edge/reverse proxy, rate limits, and shared-state controls; keep maintainer
   tools disabled in production.
-- **Optional third-party browser integrations:** the CSP allows the existing
-  optional CloudKit loader and OneDrive/Graph/CloudKit endpoints. If Study Vault
-  cloud sync is not used in a deployment, remove those origins and the external
-  script allowance to narrow policy further.
+- **Retired third-party browser integrations:** the CloudKit loader and
+  OneDrive/Graph/CloudKit origins were removed from the CSP when Cloud Sync was
+  retired in favor of local-first Data & Backup. The policy no longer includes
+  external script origins for provider integrations.
 
 ## Verification
 

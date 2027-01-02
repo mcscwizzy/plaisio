@@ -264,6 +264,32 @@
     }
     setLifecycleButtonState(button, "Building backup...", "Working", true, "offlineSnapshotExport");
     try {
+      if (window.BHFDataBackup?.backUpNow) {
+        const result = await window.BHFDataBackup.backUpNow({ trigger: "manual" });
+        const records = Number(result?.records || 0);
+        const recordLabel = `${records} ${records === 1 ? "record" : "records"}`;
+        if (result?.mode === "directory") {
+          const destination = result.destination || "backup folder";
+          window.BHFBackup?.showBackupStatus?.(
+            `External backup saved to ${destination} with ${recordLabel}. Keep the backup safe.`,
+            "success",
+          );
+          setLifecycleButtonState(button, `${records} records backed up`, "Back Up", false, "offlineSnapshotExport");
+        } else if (result?.encrypted === false) {
+          window.BHFBackup?.showBackupStatus?.(
+            `Readable JSON backup downloaded with ${recordLabel}. This file is not encrypted.`,
+            "success",
+          );
+          setLifecycleButtonState(button, `${records} records exported`, "Export", false, "offlineSnapshotExport");
+        } else {
+          window.BHFBackup?.showBackupStatus?.(
+            `Encrypted backup downloaded with ${recordLabel}. Keep the file and passphrase safe.`,
+            "success",
+          );
+          setLifecycleButtonState(button, `${records} records exported`, "Export", false, "offlineSnapshotExport");
+        }
+        return result;
+      }
       const snapshot = await offlineDb.exportSnapshot();
       const filename = `bhf-offline-snapshot-${new Date().toISOString().slice(0, 10)}.json`;
       downloadJson(snapshot, filename);
@@ -279,6 +305,11 @@
       backup?.showBackupStatus?.(`Backup created with ${records} ${records === 1 ? "record" : "records"}. Keep the file somewhere safe.`, "success");
       setLifecycleButtonState(button, `${records} records exported`, "Export", false, "offlineSnapshotExport");
     } catch (error) {
+      if (error?.code === "passphrase_cancelled") {
+        window.BHFBackup?.showBackupStatus?.(error?.message || "Backup cancelled.", "info");
+        setLifecycleButtonState(button, "Backup cancelled", "Back Up", false, "offlineSnapshotExport");
+        return;
+      }
       window.BHFBackup?.showBackupStatus?.(error?.message || "Backup could not be created.", "error");
       setLifecycleButtonState(button, error?.message || "Export failed", "Retry", false, "offlineSnapshotExport");
     }
@@ -288,13 +319,15 @@
     for (const button of buttons) {
       setLifecycleButtonState(button, mode === "replace" ? "Replacing study records..." : "Merging backup...", "Working", true, "offlineSnapshotImport");
     }
-    const result = window.BHFBackup?.restoreSnapshot
-      ? await window.BHFBackup.restoreSnapshot(offlineDb, snapshot, mode)
-      : mode === "replace" && typeof offlineDb.replaceSnapshot === "function"
-        ? await offlineDb.replaceSnapshot(snapshot)
-        : typeof offlineDb.mergeSnapshot === "function"
-          ? await offlineDb.mergeSnapshot(snapshot)
-          : await offlineDb.importSnapshot(snapshot);
+    const result = window.BHFDataBackup?.restoreSnapshotWithSafeguards
+      ? await window.BHFDataBackup.restoreSnapshotWithSafeguards(snapshot, mode, { filename })
+      : window.BHFBackup?.restoreSnapshot
+        ? await window.BHFBackup.restoreSnapshot(offlineDb, snapshot, mode)
+        : mode === "replace" && typeof offlineDb.replaceSnapshot === "function"
+          ? await offlineDb.replaceSnapshot(snapshot)
+          : typeof offlineDb.mergeSnapshot === "function"
+            ? await offlineDb.mergeSnapshot(snapshot)
+            : await offlineDb.importSnapshot(snapshot);
     for (const button of buttons) {
       setLifecycleButtonState(button, `${result.imported_count} records restored`, "Restore", false, "offlineSnapshotImport");
     }
@@ -337,7 +370,12 @@
     let validation;
     try {
       const text = await file.text();
-      if (window.BHFBackup?.parseBackupText) {
+      if (window.BHFDataBackup?.prepareRestore) {
+        const prepared = await window.BHFDataBackup.prepareRestore(text);
+        validation = prepared.validation;
+        snapshot = prepared.snapshot;
+        if (!validation?.ok) throw new Error((validation?.errors || []).join(" "));
+      } else if (window.BHFBackup?.parseBackupText) {
         validation = window.BHFBackup.parseBackupText(text);
         if (!validation.ok) throw new Error(validation.errors.join(" "));
         snapshot = validation.snapshot;
@@ -347,6 +385,13 @@
       }
     } catch (error) {
       const message = error?.message || "That backup could not be read.";
+      if (error?.code === "restore_cancelled") {
+        window.BHFBackup?.showBackupStatus?.(message, "info");
+        for (const button of buttons) {
+          setLifecycleButtonState(button, "Restore cancelled", "Restore", false, "offlineSnapshotImport");
+        }
+        return;
+      }
       const status = /No records were changed/i.test(message)
         ? `Backup rejected: ${message}`
         : `Backup rejected: ${message} Your current study records were not changed.`;

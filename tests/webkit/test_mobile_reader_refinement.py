@@ -14,6 +14,7 @@ def test_webkit_mobile_reader_refinements_with_blocked_storage(webkit_base_url):
     with playwright_sync.sync_playwright() as playwright:
         browser = playwright.webkit.launch()
         context = browser.new_context(**playwright.devices["iPhone 13"])
+        context.add_init_script("try { localStorage.setItem('bhf-data-protection-onboarded', 'test'); } catch (error) {}")
         context.add_init_script(
             """
             Object.defineProperty(window, 'localStorage', {

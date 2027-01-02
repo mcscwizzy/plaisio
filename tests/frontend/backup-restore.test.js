@@ -199,6 +199,18 @@ test("last successful backup is stored locally and formatted for display", () =>
   assert.equal(stored.at, "2026-12-31T12:00:00.000Z");
   assert.equal(stored.records, 5);
   assert.match(backup.formatLastBackup(stored), /5 records/);
+  assert.match(
+    backup.formatLastBackup({ ...stored, mode: "directory", destination: "PLAISIO Backups" }),
+    /saved to PLAISIO Backups/,
+  );
+  assert.match(
+    backup.formatLastBackup({ ...stored, mode: "manual-export", encrypted: true }),
+    /encrypted backup file downloaded/,
+  );
+  assert.match(
+    backup.formatLastBackup({ ...stored, mode: "manual-export", encrypted: false }),
+    /readable JSON file downloaded/,
+  );
   storage.setItem(backup.LAST_BACKUP_KEY, "{broken");
   assert.equal(backup.readLastBackup(storage), null);
 });

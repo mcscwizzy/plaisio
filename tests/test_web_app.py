@@ -1474,7 +1474,7 @@ class WebAppTests(unittest.TestCase):
         for path, version in sorted(versioned):
             self.assertIn(f'"/static{path}?v={version}"', service_worker)
 
-        self.assertIn('const CACHE_VERSION = "v91"', service_worker)
+        self.assertIn('const CACHE_VERSION = "v92"', service_worker)
         for obsolete in (
             "phase5d5",
             "/static/style.css?v=20261221nav1",
@@ -1511,11 +1511,13 @@ class WebAppTests(unittest.TestCase):
         http_script = asgi_request("GET", "/static/api/http.js")
         offline_db = asgi_request("GET", "/static/offline/db.js")
         study_vault = asgi_request("GET", "/static/study-vault.js")
+        data_backup = asgi_request("GET", "/static/data-backup.js")
         pwa_script = asgi_request("GET", "/static/pwa.js")
 
         self.assertEqual(index["status"], 200)
         self.assertIn("/static/offline/db.js", index["body"])
         self.assertIn("/static/study-vault.js", index["body"])
+        self.assertIn("/static/data-backup.js", index["body"])
         self.assertLess(index["body"].index("/static/offline/db.js"), index["body"].index("/static/api/http.js"))
         self.assertIn("data-offline-pack=\"study\"", index["body"])
         self.assertIn("data-offline-pack=\"maps\"", index["body"])
@@ -1536,7 +1538,19 @@ class WebAppTests(unittest.TestCase):
         self.assertIn("data-study-vault-export", index["body"])
         self.assertIn("data-study-vault-import", index["body"])
         self.assertIn("data-study-vault-share", index["body"])
-        self.assertIn("data-vault-onedrive-connect", index["body"])
+        self.assertIn("data-backup-now", index["body"])
+        self.assertIn("data-backup-location", index["body"])
+        self.assertIn("data-backup-reconnect", index["body"])
+        self.assertIn("data-backup-destination", index["body"])
+        self.assertIn("data-local-storage-status", index["body"])
+        self.assertIn("data-auto-backup-status", index["body"])
+        self.assertIn("data-backup-pending-status", index["body"])
+        self.assertIn("data-backup-encryption-status", index["body"])
+        self.assertIn("data-data-protection-dialog", index["body"])
+        self.assertIn("Data &amp; Backup", index["body"])
+        self.assertNotIn("data-vault-onedrive-connect", index["body"])
+        self.assertNotIn("data-vault-cloudkit-connect", index["body"])
+        self.assertNotIn("Cloud vault sync", index["body"])
 
         self.assertEqual(http_script["status"], 200)
         self.assertIn("offlineFallback", http_script["body"])
@@ -1581,10 +1595,21 @@ class WebAppTests(unittest.TestCase):
         self.assertEqual(study_vault["status"], 200)
         self.assertIn("encryptSnapshot", study_vault["body"])
         self.assertIn("decryptVault", study_vault["body"])
-        self.assertIn("Files.ReadWrite.AppFolder", study_vault["body"])
         self.assertIn("navigator.share", study_vault["body"])
-        self.assertIn("privateCloudDatabase", study_vault["body"])
-        self.assertIn("CloudKit.js", study_vault["body"])
+        self.assertNotIn("Files.ReadWrite.AppFolder", study_vault["body"])
+        self.assertNotIn("privateCloudDatabase", study_vault["body"])
+        self.assertNotIn("CloudKit.js", study_vault["body"])
+        self.assertNotIn("login.microsoftonline.com", study_vault["body"])
+
+        self.assertEqual(data_backup["status"], 200)
+        self.assertIn("plaisio-backup", data_backup["body"])
+        self.assertIn("showDirectoryPicker", data_backup["body"])
+        self.assertIn("createWritable", data_backup["body"])
+        self.assertIn("queryPermission", data_backup["body"])
+        self.assertIn("writeVerifiedFile", data_backup["body"])
+        self.assertIn("verifyEnvelopeIntegrity", data_backup["body"])
+        self.assertIn("createRecoverySnapshot", data_backup["body"])
+        self.assertIn("onboarding", data_backup["body"].lower())
 
         self.assertEqual(pwa_script["status"], 200)
         self.assertIn("replayQueuedMutations", pwa_script["body"])

@@ -684,7 +684,7 @@ def test_offline_pwa_precaches_self_hosted_reader_fonts(
     )
     cached_fonts = page.evaluate(
         """async () => {
-          const cache = await caches.open('bhf-static-v91');
+          const cache = await caches.open('bhf-static-v92');
           const requests = await cache.keys();
           return requests
             .map((request) => request.url)

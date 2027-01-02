@@ -147,7 +147,7 @@ def test_settings_sections_guide_persistence_and_accessibility(
         "Study & Research",
         "Bible Translations",
         "Offline & Storage",
-        "Backup & Restore",
+        "Data & Backup",
         "Help & About",
         "Advanced",
     ]
@@ -173,9 +173,16 @@ def test_settings_sections_guide_persistence_and_accessibility(
         '[data-testid="lexicon-offline-manager"]',
         '[data-testid="study-vault-export"]',
         '[data-testid="study-vault-import"]',
+        '[data-testid="backup-location"]',
+        '[data-testid="backup-reconnect"]',
     ):
         expect(page.locator(selector)).to_be_attached()
-    expect(page.locator(".vault-sync-details summary")).to_be_visible()
+    expect(page.locator('[data-backup-destination]')).to_be_attached()
+    expect(page.locator('[data-local-storage-status]')).to_be_attached()
+    expect(page.locator('[data-auto-backup-status]')).to_be_attached()
+    expect(page.locator('[data-backup-pending-status]')).to_be_attached()
+    expect(page.locator('[data-backup-encryption-status]')).to_be_attached()
+    expect(page.locator("#data-protection-dialog")).to_be_attached()
     expect(page.locator("#lexicon-offline-privacy")).to_be_attached()
 
     # Theme persists in storage and the control status reflects the stored value.
@@ -240,7 +247,7 @@ def test_settings_sections_guide_persistence_and_accessibility(
     expect(guide.locator("details[data-guide-section]").first).to_have_attribute(
         "open", ""
     )
-    guide.locator("[data-guide-jump]").filter(has_text="Backup & Restore").click()
+    guide.locator("[data-guide-jump]").filter(has_text="Data & Backup").click()
     expect(guide.locator('details[data-guide-section="backup"]')).to_have_attribute(
         "open", ""
     )
@@ -490,12 +497,18 @@ def test_backup_restore_round_trip_merge_replace_and_invalid_rejection(
         "No backup created yet"
     )
 
+    # Readable JSON export is an explicit, unencrypted option with a privacy notice.
+    page.locator("[data-settings-section='backup'] details summary").filter(
+        has_text="Readable JSON backup (not encrypted)"
+    ).click()
     with page.expect_download() as download_info:
-        page.locator('[data-testid="offline-snapshot-export"]').click()
+        page.locator('[data-testid="backup-readable-export"]').click()
     download = download_info.value
     payload = _parse_download_json(download)
     assert payload["app"] == "bhf-bible-reader"
-    assert payload["schema_version"] == 2
+    assert payload["format"] == "plaisio-backup"
+    assert payload["encrypted"] is False
+    assert payload["schema_version"] == 3
     assert len(payload["stores"]["notes"]) == 3
     assert len(payload["stores"]["highlights"]) == 1
     assert len(payload["stores"]["savedStudies"]) == 1
@@ -505,7 +518,7 @@ def test_backup_restore_round_trip_merge_replace_and_invalid_rejection(
     )
     backup_path = _write_snapshot_file(tmp_path, "valid-backup.json", payload)
     page.wait_for_function(
-        "() => document.querySelector('[data-backup-status]')?.textContent?.includes('Backup created')"
+        "() => document.querySelector('[data-backup-status]')?.textContent?.includes('Readable JSON backup downloaded')"
     )
     expect(page.locator("[data-last-backup-status]")).not_to_contain_text(
         "No backup created yet"
@@ -604,8 +617,11 @@ def test_backup_restore_round_trip_merge_replace_and_invalid_rejection(
     )
 
     # Older schema version 1 backups remain compatible and merge through the same dialog.
-    legacy_payload = json.loads(json.dumps(payload))
-    legacy_payload["schema_version"] = 1
+    legacy_payload = {
+        "app": payload["app"],
+        "schema_version": 1,
+        "stores": {"notes": []},
+    }
     legacy_payload["stores"]["notes"] = [
         {
             "id": "legacy-note",
